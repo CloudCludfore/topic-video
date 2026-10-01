@@ -1,0 +1,86 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5")
+# "cli": gọi Claude Code (`claude -p`), tính vào gói Claude Pro/Max, không cần API key
+# "api": gọi Anthropic API bằng ANTHROPIC_API_KEY
+# "auto": có API key thì dùng api, không thì cli
+SCRIPT_BACKEND = os.getenv("SCRIPT_BACKEND", "auto").lower()
+# Model cho backend cli (vd: opus, sonnet); để trống thì dùng model mặc định của Claude Code
+CLAUDE_CLI_MODEL = os.getenv("CLAUDE_CLI_MODEL", "")
+
+# Chạy Claude Code qua proxy tương thích Anthropic (vd. CLIProxyAPI). Để trống = dùng gói đăng nhập.
+CLAUDE_CLI_BASE_URL = os.getenv("CLAUDE_CLI_BASE_URL", "")
+# Token cho proxy; để trống thì lấy từ biến môi trường CLIPROXY_API_KEY
+CLAUDE_CLI_AUTH_TOKEN = os.getenv("CLAUDE_CLI_AUTH_TOKEN", "") or os.getenv("CLIPROXY_API_KEY", "")
+CLAUDE_CLI_OPUS_MODEL = os.getenv("CLAUDE_CLI_OPUS_MODEL", "claude-opus-5.5")
+CLAUDE_CLI_SONNET_MODEL = os.getenv("CLAUDE_CLI_SONNET_MODEL", "claude-sonnet-5")
+CLAUDE_CLI_HAIKU_MODEL = os.getenv("CLAUDE_CLI_HAIKU_MODEL", "claude-haiku-4.5")
+# Template video: classic | gradient | flow | meme (chỉ áp dụng khi RENDERER=remotion)
+DEFAULT_TEMPLATE = os.getenv("DEFAULT_TEMPLATE", "classic").lower()
+# Cách tạo ảnh minh họa: "gemini" (qua CLIProxyAPI) hoặc "pollinations" (miễn phí, không cần key)
+IMAGE_BACKEND = os.getenv("IMAGE_BACKEND", "gemini").lower()
+# Base URL Gemini-compatible; dùng chung CLIProxyAPI với backend cli của script_gen
+GEMINI_IMAGE_BASE_URL = os.getenv("GEMINI_IMAGE_BASE_URL", CLAUDE_CLI_BASE_URL or "http://127.0.0.1:8317")
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY", "") or CLAUDE_CLI_AUTH_TOKEN
+
+TTS_VOICE = os.getenv("TTS_VOICE", "vi-VN-HoaiMyNeural")
+# F5-TTS: clone giọng từ file mẫu, chạy GPU trong venv riêng tts_engine/.venv (chỉ dùng phi thương mại)
+F5_VOICE_ID = "f5-clone"
+TTS_ENGINE_DIR = ROOT / "tts_engine"
+# Đường dẫn không đuôi: nhận ref.wav/.m4a/.mp3...; nội dung câu đọc đặt ở ref.txt (hoặc F5_REF_TEXT)
+F5_REF_AUDIO = ROOT / os.getenv("F5_REF_AUDIO", "assets/voice/ref")
+F5_REF_TEXT = os.getenv("F5_REF_TEXT", "")
+F5_SPEED = float(os.getenv("F5_SPEED", "1.0"))
+# Cách dựng video mặc định: "ffmpeg" (nhanh) hoặc "remotion" (đẹp hơn, chậm hơn)
+RENDERER = os.getenv("RENDERER", "remotion").lower()
+REMOTION_DIR = ROOT / "remotion"
+# Remotion dựng khung dọc 9:16 cho Shorts/Reels (phải khớp WIDTH/HEIGHT trong remotion/src/Shared.tsx)
+REMOTION_W, REMOTION_H = 1080, 1920
+# Độ dài intro tiêu đề của bản Remotion (phải khớp INTRO = 36 frame @30fps trong remotion/src/Shared.tsx)
+INTRO_SEC = 36 / 30
+# Nhạc nền: bỏ file .mp3/.m4a/.wav không bản quyền vào đây, mỗi video chọn ngẫu nhiên một bài
+MUSIC_DIR = ROOT / os.getenv("MUSIC_DIR", "assets/music")
+MUSIC_VOLUME = float(os.getenv("MUSIC_VOLUME", "0.18"))
+# Mood nhạc có sẵn: assets/music/<mood>/*.mp3, dùng khi không tạo được nhạc bằng AI
+MUSIC_MOODS = ("epic", "calm", "tense", "upbeat", "lofi", "dark")
+# Tạo nhạc mới bằng Stable Audio Open (GPU, venv tts_engine); "0" để chỉ dùng nhạc có sẵn
+MUSIC_GEN_ENABLED = os.getenv("MUSIC_GEN_ENABLED", "1") != "0"
+MUSIC_GEN_SECONDS = float(os.getenv("MUSIC_GEN_SECONDS", "45"))
+# Token Hugging Face (model Stable Audio Open là gated repo, cần chấp nhận giấy phép trước)
+HF_TOKEN = os.getenv("HF_TOKEN", "")
+# Cache model tạo nhạc (~5GB); mặc định trong tts_engine vì ổ chứa HF_HOME có thể không đủ chỗ
+MUSIC_HF_HOME = Path(os.getenv("MUSIC_HF_HOME", "") or ROOT / "tts_engine" / "hf-cache")
+# SFX (whoosh/pop) tự sinh bằng ffmpeg nếu chưa có; có thể thay bằng file của bạn cùng tên
+SFX_DIR = ROOT / "assets" / "sfx"
+# Video b-roll từ Pexels cho template classic và meme; để trống thì dùng ảnh AI như cũ
+PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
+# Cắt cảnh thật (trailer/gameplay) từ YouTube bằng yt-dlp cho chủ đề game/phim; "0" để tắt
+FOOTAGE_ENABLED = os.getenv("FOOTAGE_ENABLED", "1") != "0"
+# Từ điển phát âm riêng: {"Elden Ring": "en đần rinh"}; ưu tiên hơn phiên âm Claude sinh ra
+PRONUNCIATIONS_FILE = ROOT / os.getenv("PRONUNCIATIONS_FILE", "assets/pronunciations.json")
+OUTPUT_DIR = (ROOT / os.getenv("OUTPUT_DIR", "output")).resolve()
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+VIDEO_W, VIDEO_H, FPS = 1280, 720, 25
+# Khoảng lặng thêm vào cuối mỗi cảnh cho nhịp đọc tự nhiên hơn
+SCENE_PADDING_SEC = 0.4
+
+VOICES = {
+    "vi-VN-HoaiMyNeural": "Hoài My (nữ)",
+    "vi-VN-NamMinhNeural": "Nam Minh (nam)",
+    F5_VOICE_ID: "Giọng của tôi (F5-TTS, GPU)",
+}
+
+# Font có đủ dấu tiếng Việt, được copy vào thư mục job để libass dùng
+FONT_CANDIDATES = [
+    Path("C:/Windows/Fonts/arial.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    Path("/Library/Fonts/Arial.ttf"),
+]

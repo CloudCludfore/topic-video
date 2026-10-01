@@ -1,0 +1,127 @@
+"""Dựng video bằng FFmpeg: ảnh (hiệu ứng Ken Burns) + giọng đọc + phụ đề ASS."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import imageio_ffmpeg
+
+from .config import FONT_CANDIDATES, FPS, VIDEO_H, VIDEO_W
+from .tts import Cue
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def run_ffmpeg(args: list[str], cwd: Path) -> None:
+    proc = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *args],
+                          cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg lỗi: {proc.stderr.strip()[-1500:]}")
+
+
+def audio_duration(path: Path) -> float:
+    """Đọc độ dài audio từ output của ffmpeg (không cần ffprobe)."""
+    proc = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path), "-f", "null", "-"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    last = None
+    for line in proc.stderr.splitlines():
+        if "time=" in line:
+            last = line.split("time=")[1].split()[0]
+    if not last:
+        raise RuntimeError(f"Không đọc được độ dài audio: {path.name}")
+    h, m, s = last.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def render_scene(image: Path, audio: Path, duration: float, out: Path, index: int) -> None:
+    frames = max(1, round(duration * FPS))
+    # Cảnh chẵn zoom vào, cảnh lẻ zoom ra để đỡ đơn điệu
+    zoom = "min(1+0.12*on/{f},1.12)" if index % 2 == 0 else "max(1.12-0.12*on/{f},1)"
+    vf = (f"scale={VIDEO_W * 2}:{VIDEO_H * 2}:force_original_aspect_ratio=increase,"
+          f"crop={VIDEO_W * 2}:{VIDEO_H * 2},"
+          f"zoompan=z='{zoom.format(f=frames)}':d={frames}:"
+          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={VIDEO_W}x{VIDEO_H}:fps={FPS},"
+          f"format=yuv420p")
+    run_ffmpeg([
+        "-loop", "1", "-i", image.name, "-i", audio.name,
+        "-vf", vf, "-af", "apad", "-t", f"{duration:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+        "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+        out.name,
+    ], cwd=out.parent)
+
+
+def _ass_time(t: float) -> str:
+    cs = int(round(t * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _ass_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def write_ass(cues: list[Cue], path: Path, font_name: str = "Arial") -> None:
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {VIDEO_W}
+PlayResY: {VIDEO_H}
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{font_name},40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,3,1,2,80,80,50,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = [f"Dialogue: 0,{_ass_time(c.start)},{_ass_time(c.end)},Default,,0,0,0,,{_ass_escape(c.text)}"
+             for c in cues]
+    path.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_srt(cues: list[Cue], path: Path) -> None:
+    def ts(t: float) -> str:
+        ms = int(round(t * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    blocks = [f"{i}\n{ts(c.start)} --> {ts(c.end)}\n{c.text}\n" for i, c in enumerate(cues, 1)]
+    path.write_text("\n".join(blocks), encoding="utf-8")
+
+
+def normalize_loudness(video: Path, target_lufs: float = -14.0) -> None:
+    """Chuẩn hóa âm lượng về mức Shorts/Reels (-14 LUFS), giữ nguyên hình (copy stream video)."""
+    tmp = video.with_name(video.stem + "_norm.mp4")
+    run_ffmpeg([
+        "-i", video.name, "-c:v", "copy",
+        "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
+        tmp.name,
+    ], cwd=video.parent)
+    tmp.replace(video)
+
+
+def concat_and_burn(scene_clips: list[Path], ass_file: Path, out: Path) -> None:
+    work = out.parent
+    (work / "concat.txt").write_text(
+        "".join(f"file '{c.name}'\n" for c in scene_clips), encoding="utf-8")
+
+    # Copy font vào thư mục job; dùng đường dẫn tương đối để tránh lỗi escape "C:" trong filter
+    fonts_dir = work / "fonts"
+    fonts_dir.mkdir(exist_ok=True)
+    font = next((p for p in FONT_CANDIDATES if p.exists()), None)
+    if font:
+        shutil.copy(font, fonts_dir / font.name)
+
+    run_ffmpeg([
+        "-f", "concat", "-safe", "0", "-i", "concat.txt",
+        "-vf", f"subtitles={ass_file.name}:fontsdir=fonts",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart",
+        out.name,
+    ], cwd=work)

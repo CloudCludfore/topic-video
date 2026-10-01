@@ -1,0 +1,11 @@
+.venv/
+.env
+output/
+__pycache__/
+*.pyc
+tts_engine/.venv/
+tts_engine/hf-cache/
+tts_engine/models/
+remotion/node_modules/
+assets/music/_generated/
+assets/voice/ref.*
