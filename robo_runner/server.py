@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 
 import agents
+import audio
 import jobs
 import studio
 from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
@@ -97,6 +98,32 @@ def render_full(p: str, req: FullReq):
     if req.source == "frames" and not req.force and not _call(studio.shots_approved, p):
         raise HTTPException(428, "Chưa duyệt hình (hoặc file shot/shotlist đã đổi sau lúc duyệt); xác nhận nếu vẫn muốn render vào frames/")
     return _call(jobs.start_full, p, req.res, req.source).public()
+
+
+@app.get("/projects/{p}/audio")
+def audio_info(p: str):
+    return _call(audio.info, p)
+
+
+class LufsReq(BaseModel):
+    target: str = Field(default="mix", pattern="^(mix|voice)$")
+
+
+@app.post("/projects/{p}/audio/lufs")
+def audio_lufs(p: str, req: LufsReq):
+    return _call(audio.measure, p, req.target)
+
+
+@app.post("/projects/{p}/audio/spectrum")
+def audio_spectrum(p: str):
+    return _call(audio.spectrum, p)
+
+
+@app.post("/projects/{p}/audio/{step}")
+def audio_step(p: str, step: str):
+    if step not in audio.STEPS:
+        raise HTTPException(404)
+    return _call(audio.start, p, step).public()
 
 
 @app.post("/projects/{p}/compose")

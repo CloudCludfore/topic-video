@@ -114,3 +114,22 @@ pre.agent-log { max-height: 420px; }
 .brief-ed { border: 1px solid #2a2f4a; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 #agent-brief-box > button { margin: 6px 0; }
 @media (max-width: 760px) { .ed-split { grid-template-columns: 1fr; } }
+
+/* tab Âm thanh */
+.audio section { border-top: 1px solid #2a2f4a; padding: 12px 0; }
+.audio h4 { margin: 0 0 8px; }
+.audio ul.files { margin: 0 0 8px; padding-left: 18px; font-size: .85rem; }
+.audio ul.files li { margin: 2px 0; }
+.audio .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.audio .players { display: flex; flex-wrap: wrap; gap: 16px; }
+.audio .player { margin: 0; flex: 1 1 280px; max-width: 420px; }
+.audio .player figcaption { font-size: .8rem; margin-bottom: 4px; }
+.audio .player a { color: var(--accent); }
+.audio audio { width: 100%; }
+.audio .lufs { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 6px 0; font-size: .85rem; }
+.audio .lufs-num { font-size: 1.4rem; font-weight: 700; }
+.audio .lufs-num.ok { color: #8ff0b4; }
+.audio .lufs-num.warn { color: #ffd479; }
+.audio .spec { margin: 10px 0 0; }
+.audio .spec img { max-width: 100%; border-radius: 4px; }
+.audio .spec figcaption { font-size: .8rem; margin-bottom: 4px; }

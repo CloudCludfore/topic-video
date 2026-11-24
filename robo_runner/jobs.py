@@ -34,7 +34,7 @@ class Busy(RuntimeError):
 class Job:
     id: str
     project: str
-    kind: str  # test | full | compose | agent
+    kind: str  # test | full | compose | agent | audio
     params: dict
     status: str = "running"  # running | done | error | cancelled
     message: str = "Đang khởi động..."
@@ -53,13 +53,15 @@ class Job:
     proc: subprocess.Popen | None = None
     _tb_shot: str | None = None
     _ticks: collections.deque = field(default_factory=lambda: collections.deque(maxlen=31))
-    on_end: object = None  # hàm gọi khi tiến trình kết thúc (job agent)
+    on_end: object = None  # hàm gọi khi tiến trình kết thúc (job agent, mix)
+    finishing: bool = False  # tiến trình đã thoát, on_end đang chạy: vẫn coi là đang chạy
 
     def public(self, since: int = 0) -> dict:
         start = max(since - self.log_offset, 0)
         return {k: getattr(self, k) for k in ("id", "project", "kind", "params", "status", "message", "progress",
                                                "done", "total", "eta", "fps", "started", "ended", "returncode",
                                                "failed", "rendered")} | {
+            "status": "running" if self.finishing else self.status,
             "log": self.log[start:], "log_next": self.log_offset + len(self.log)}
 
 
@@ -68,7 +70,7 @@ LOCK = threading.Lock()
 
 
 def _running(pred) -> Job | None:
-    return next((j for j in JOBS.values() if j.status == "running" and pred(j)), None)
+    return next((j for j in JOBS.values() if (j.status == "running" or j.finishing) and pred(j)), None)
 
 
 def _env() -> dict:
@@ -106,6 +108,7 @@ def _pump(job: Job, logfile: Path, on_line) -> None:
                 job.log.append(f"[runner] lỗi đọc log: {e}")
     job.returncode = job.proc.wait()
     job.ended = time.time()
+    job.finishing = True
     if job.status == "running":
         ok = job.returncode == 0 and (job.kind != "test" or not job.failed)
         job.status = "done" if job.returncode == 0 else "error"
@@ -121,6 +124,7 @@ def _pump(job: Job, logfile: Path, on_line) -> None:
             job.on_end(job)
         except Exception as e:
             job.log.append(f"[runner] lỗi khi kết thúc job: {e}")
+    job.finishing = False
     with open(state_dir(job.project) / "jobs.jsonl", "a", encoding="utf-8") as f:
         d = job.public()
         d.pop("log")
@@ -233,7 +237,7 @@ def _compose_line(job: Job, line: str) -> None:
 
 def start_compose(project: str, source: str, force: bool) -> Job:
     d = project_dir(project)
-    if j := _running(lambda j: j.project == project and j.kind in ("compose", "full")):
+    if j := _running(lambda j: j.project == project and j.kind in ("compose", "full", "audio")):
         raise Busy(f"Project đang bận ({j.kind})")
     dur = duration(d) or 0
     frames = frames_dir(project, source)
@@ -258,7 +262,7 @@ def start_compose(project: str, source: str, force: bool) -> Job:
         cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
     cmd += ["-movflags", "+faststart", str(out)]
     with LOCK:
-        if j := _running(lambda j: j.project == project and j.kind in ("compose", "full")):
+        if j := _running(lambda j: j.project == project and j.kind in ("compose", "full", "audio")):
             raise Busy(f"Project đang bận ({j.kind})")
         job = Job(uuid.uuid4().hex[:10], project, "compose",
                   {"source": source, "audio": audio, "frames": n, "duration": min(dur, n / FPS) if dur else n / FPS,

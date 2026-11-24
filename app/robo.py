@@ -92,6 +92,11 @@ async def file_put(p: str, key: str, request: Request):
     return await _runner("PUT", f"/projects/{_project(p)}/files/{key}", json=await _body(request))
 
 
+@router.get("/projects/{p}/audio")
+async def audio(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}/audio")
+
+
 @router.get("/projects/{p}/state")
 async def state(p: str):
     return await _runner("GET", f"/projects/{_project(p)}/state")
@@ -106,7 +111,8 @@ async def review(p: str, shot: str, request: Request):
 
 @router.post("/projects/{p}/{action:path}")
 async def project_action(p: str, action: str, request: Request):
-    if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve"):
+    if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve",
+                      "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 

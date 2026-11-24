@@ -2,13 +2,13 @@
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
-  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["compose", "Ghép"]];
-  const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent" };
+  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"]];
+  const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
-               files: {}, briefEdit: "" };
+               files: {}, briefEdit: "", audio: null };
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -129,7 +129,7 @@
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
       el("div", { role: "tabpanel", class: "robo-panel" },
-        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : composeTab()));
+        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : composeTab()));
     renderJob();
     if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
   }
@@ -684,6 +684,121 @@
       el("button", { type: "button", class: "secondary", on: { click: () => editBrief("brief_common") } }, "Sửa brief_common.md"));
   }
 
+  // ---------- âm thanh (WORKFLOW mục 8) ----------
+  const AUDIO_STEP = { make: "tạo nhạc/SFX", mix: "mix", captions: "phụ đề" };
+  const fmtDate = (t) => new Date(t * 1000).toLocaleString("vi-VN");
+
+  function audioTab() {
+    loadAudio();
+    return [el("div", { id: "audio-panel" }, st.audio?.project === st.project ? audioView() : el("p", { class: "hint" }, "Đang tải..."))];
+  }
+
+  async function loadAudio() {
+    const p = st.project;
+    try {
+      const a = await api(`/projects/${p}/audio`);
+      if (p !== st.project) return;
+      st.audio = { ...a, project: p };
+    } catch (e) {
+      st.audio = { error: e.message, project: p };
+    }
+    const box = q("#audio-panel");
+    if (box) box.replaceChildren(audioView());
+  }
+
+  function fileRow(key, label) {
+    const f = st.audio.files[key];
+    return el("li", {}, el("code", {}, f.path), label ? ` — ${label}: ` : ": ",
+      f.missing ? el("span", { class: "badge bad" }, "chưa có")
+        : [fmtDate(f.mtime), ` · ${f.size < 1048576 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1048576).toFixed(1)} MB`}`,
+          f.stale ? el("span", { class: "badge warn", title: `Cũ hơn: ${f.stale.join(", ")}` }, ` cũ hơn ${f.stale.join(", ")}`) : null]);
+  }
+
+  function player(key, label) {
+    const f = st.audio.files[key];
+    if (f.missing) return null;
+    const src = fileUrl("robo", f.path, f.mtime);
+    return el("figure", { class: "player" }, el("figcaption", {}, label, " ", el("a", { href: src, download: "" }, "Tải")),
+      el("audio", { src, controls: true, preload: "none" }));
+  }
+
+  function lufsView(m, label) {
+    if (!m) return el("p", { class: "hint" }, `${label}: chưa đo.`);
+    const a = st.audio, off = m.i - a.target, bad = Math.abs(off) > a.tol;
+    return el("div", { class: "lufs" },
+      el("span", { class: `lufs-num ${bad ? "warn" : "ok"}` }, `${m.i} LUFS`),
+      el("span", { class: `badge ${bad ? "warn" : "ok"}` }, bad ? `lệch ${off > 0 ? "+" : ""}${off.toFixed(1)} so với ${a.target}` : `≈ ${a.target}`),
+      ` ${label} · LRA ${m.lra} LU · True peak `,
+      el("span", { class: m.tp > -1 ? "err" : "" }, `${m.tp} dBFS`),
+      ` · đo lúc ${fmtDate(m.at)}`,
+      m.current ? null : el("span", { class: "badge warn" }, " file đã đổi sau lần đo"));
+  }
+
+  function audioView() {
+    const a = st.audio;
+    if (a.error) return el("p", { class: "err" }, a.error);
+    const F = a.files, busy = st.job?.status === "running" && st.job.project === st.project && ["audio", "compose"].includes(st.job.kind);
+    const btn = (label, fn, cls = "") => el("button", { type: "button", class: cls, disabled: busy, on: { click: fn } }, label);
+    const bk = Object.entries(a.backups || {});
+    return el("div", { class: "audio" },
+      el("section", {},
+        el("h4", {}, "1. Nhạc nền + SFX"),
+        el("ul", { class: "files" }, fileRow("make_audio", "script"), fileRow("bgm", "nhạc nền"), fileRow("sfx", "ambience + SFX")),
+        el("div", { class: "actions" }, btn("Chạy make_audio.py", () => runAudio("make"), F.make_audio.missing ? "secondary" : ""),
+          el("small", { class: "hint" }, ` Python: ${a.python}`)),
+        F.make_audio.missing ? el("p", { class: "hint" }, "Project chưa có audio/make_audio.py: chép từ project khác (vd. khong_trong_luc) rồi sửa EV/MUS theo cảnh.") : null,
+        el("div", { class: "players" }, player("bgm", "bgm.wav"), player("sfx", "sfx.wav"))),
+      el("section", {},
+        el("h4", {}, "2. Mix (giọng làm sidechain)"),
+        el("ul", { class: "files" }, fileRow("voice", "giọng"), fileRow("mix", "bản mix")),
+        el("div", { class: "actions" },
+          btn("Mix", () => runAudio("mix")),
+          btn("Đo lại LUFS", () => measure("mix"), "secondary"),
+          btn("Đo giọng (voice.m4a)", () => measure("voice"), "secondary"),
+          btn("Vẽ spectrogram", spectrum, "secondary")),
+        el("p", { class: "hint" }, `Độ dài lấy từ DUR = ${a.duration ?? "?"} s trong build2.py. Mục tiêu ~${a.target} LUFS; lệch quá ±${a.tol} thì đánh dấu. Mix xong tự đo LUFS + vẽ spectrogram.`),
+        lufsView(a.lufs.mix, "mix.m4a"),
+        a.lufs.voice ? lufsView(a.lufs.voice, "voice.m4a") : null,
+        el("div", { class: "players" }, player("mix", "mix.m4a"), player("voice", "voice.m4a")),
+        a.spec ? el("figure", { class: "spec" },
+          el("figcaption", {}, "Spectrogram mix.m4a ", a.spec.current ? "" : el("span", { class: "badge warn" }, "của bản mix cũ")),
+          el("img", { src: fileUrl("state", "mix_spec.png", a.spec.mtime), alt: "Spectrogram của mix.m4a" })) : null,
+        el("details", {}, el("summary", {}, "Lệnh mix"), el("pre", { class: "log" },
+          `ffmpeg -i voice.m4a -i audio/bgm.wav -i audio/sfx.wav -filter_complex\n "[0]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur=${a.duration},asplit=2[v][key];[1]volume=-10dB[m];\n  [m][key]sidechaincompress=threshold=0.03:ratio=4:attack=20:release=350:makeup=1[md];[2]volume=-7dB[fx];\n  [v][md][fx]amix=inputs=3:normalize=0,alimiter=limit=0.89[o]"\n -map "[o]" -c:a aac -b:a 192k -t ${a.duration} audio/mix.m4a`))),
+      el("section", {},
+        el("h4", {}, "3. Phụ đề"),
+        el("ul", { class: "files" }, fileRow("words", "mốc từ"), fileRow("script", "lời"), fileRow("make_captions", "script"), fileRow("captions", "phụ đề")),
+        el("div", { class: "actions" }, btn("Chạy make_captions.py", () => runAudio("captions"))),
+        el("p", { class: "hint" }, "Phụ đề được đốt vào video ở bước Ghép (tab Ghép).")),
+      bk.length ? el("p", { class: "hint" }, "Bản sao lưu trước lần ghi đè gần nhất (output/robo/", st.project, "/backup/): ",
+        bk.map(([k, t]) => `${F[k].path} (${fmtDate(t)})`).join(", ")) : null);
+  }
+
+  async function runAudio(step) {
+    const F = st.audio.files;
+    const over = { make: [F.bgm, F.sfx], mix: [F.mix], captions: [F.captions] }[step].filter((f) => !f.missing).map((f) => f.path);
+    if (over.length && !confirm(`Ghi đè ${over.join(", ")} trong robo-videos/${st.project}? Bản cũ được chép vào output/robo/${st.project}/backup/.`)) return;
+    try {
+      startJob(await post(`/projects/${st.project}/audio/${step}`));
+      say(`Đang chạy ${AUDIO_STEP[step]}`);
+      q("#audio-panel")?.replaceChildren(audioView());
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function measure(target) {
+    say(`Đang đo LUFS ${target}...`);
+    try {
+      const m = await post(`/projects/${st.project}/audio/lufs`, { target });
+      say(`${target}: ${m.i} LUFS`);
+      loadAudio();
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function spectrum() {
+    say("Đang vẽ spectrogram...");
+    try { await post(`/projects/${st.project}/audio/spectrum`); say("Đã vẽ spectrogram"); loadAudio(); } catch (e) { say(e.message, true); }
+  }
+
   // ---------- job ----------
   function jobBox() {
     return el("section", { class: "robo-job", id: "robo-job", hidden: true, "aria-live": "polite" },
@@ -699,13 +814,13 @@
     if (!box) return;
     box.hidden = !j;
     if (!j) return;
-    q("#job-title").textContent = `${KIND[j.kind]} · `;
+    q("#job-title").textContent = `${KIND[j.kind]}${j.kind === "audio" ? ` (${AUDIO_STEP[j.params.step] || j.params.step})` : ""} · `;
     q("#job-msg").textContent = j.message;
     q("#job-msg").classList.toggle("err", j.status === "error");
     q("#job-cancel").hidden = j.status !== "running";
     q("#job-bar").style.width = `${Math.round(j.progress * 100)}%`;
     const unit = j.kind === "test" ? "shot" : j.kind === "agent" ? "lần thử" : "khung";
-    const parts = [`${j.done}/${j.total} ${unit} (${Math.round(j.progress * 100)}%)`];
+    const parts = j.total ? [`${j.done}/${j.total} ${unit} (${Math.round(j.progress * 100)}%)`] : [];
     if (j.fps) parts.push(j.kind === "test" ? `${(1 / j.fps).toFixed(0)} giây/shot` : `${j.fps.toFixed(2)} ${unit}/giây`);
     if (j.status === "running") parts.push(`còn khoảng ${fmtTime(j.eta)}`);
     parts.push(`đã chạy ${fmtTime((j.ended || Date.now() / 1000) - j.started)}`);
@@ -745,7 +860,7 @@
       renderJob();
       if (j.status !== "running") { loadDetail(); loadProjects(); loadHealth(); return; }
       // ảnh khung mới nhất / ảnh shot vừa render: tải lại chi tiết mỗi 5 giây
-      if (Date.now() - st.detailAt > 5000 && j.project === st.project && st.tab !== "script") {
+      if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["script", "audio"].includes(st.tab)) {
         const log = q("#job-log")?.textContent, open = q("#robo-job details")?.open;
         await loadDetail();
         q("#job-log").textContent = log || "";
