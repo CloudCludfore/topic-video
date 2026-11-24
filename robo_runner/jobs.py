@@ -1,0 +1,284 @@
+"""Chạy tiến trình (Blender headless, ffmpeg) làm job nền và đọc tiến độ từ log."""
+
+import collections
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from projects import (FPS, ProjectError, duration, frames_dir, load_test_status, project_dir,
+                      save_test_status, shots, state_dir, total_frames)
+
+BLENDER = os.getenv("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe")
+FFMPEG = os.getenv("FFMPEG_EXE") or shutil.which("ffmpeg") or "ffmpeg"
+MAX_LOG = 4000  # số dòng log giữ trong bộ nhớ cho mỗi job
+
+RENDERED_RE = re.compile(r"^rendered (s\d{2})\b")
+BUILT_RE = re.compile(r"^built (s\d{2})\b")
+FAILED_RE = re.compile(r"^!!! FAILED (s\d{2})\b")
+SAVED_RE = re.compile(r"Saved: '.*?(\d{4})\.png'")
+OUT_TIME_RE = re.compile(r"^out_time_us=(\d+)")
+
+
+class Busy(RuntimeError):
+    pass
+
+
+@dataclass
+class Job:
+    id: str
+    project: str
+    kind: str  # test | full | compose
+    params: dict
+    status: str = "running"  # running | done | error | cancelled
+    message: str = "Đang khởi động..."
+    progress: float = 0.0
+    done: int = 0
+    total: int = 0
+    eta: float | None = None
+    fps: float | None = None
+    started: float = field(default_factory=time.time)
+    ended: float | None = None
+    returncode: int | None = None
+    failed: dict = field(default_factory=dict)  # shot -> traceback (job test)
+    rendered: list = field(default_factory=list)
+    log: list = field(default_factory=list)
+    log_offset: int = 0  # số dòng đầu đã bỏ khỏi bộ nhớ
+    proc: subprocess.Popen | None = None
+    _tb_shot: str | None = None
+    _ticks: collections.deque = field(default_factory=lambda: collections.deque(maxlen=31))
+
+    def public(self, since: int = 0) -> dict:
+        start = max(since - self.log_offset, 0)
+        return {k: getattr(self, k) for k in ("id", "project", "kind", "params", "status", "message", "progress",
+                                               "done", "total", "eta", "fps", "started", "ended", "returncode",
+                                               "failed", "rendered")} | {
+            "log": self.log[start:], "log_next": self.log_offset + len(self.log)}
+
+
+JOBS: dict[str, Job] = {}
+LOCK = threading.Lock()
+
+
+def _running(pred) -> Job | None:
+    return next((j for j in JOBS.values() if j.status == "running" and pred(j)), None)
+
+
+def _env() -> dict:
+    env = dict(os.environ)
+    env.pop("ROBO_RUNNER_TOKEN", None)  # tiến trình con không cần token của runner
+    return env
+
+
+def _start(job: Job, cmd: list[str], cwd: Path, on_line) -> Job:
+    logdir = state_dir(job.project) / "logs"
+    logdir.mkdir(exist_ok=True)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    job.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, env=_env(), creationflags=flags)
+    JOBS[job.id] = job
+    threading.Thread(target=_pump, args=(job, logdir / f"{job.id}.log", on_line), daemon=True).start()
+    return job
+
+
+def _pump(job: Job, logfile: Path, on_line) -> None:
+    with open(logfile, "w", encoding="utf-8") as f:
+        f.write(f"# {job.kind} {json.dumps(job.params, ensure_ascii=False)}\n")
+        for raw in job.proc.stdout:
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            f.write(line + "\n")
+            f.flush()
+            job.log.append(line)
+            if len(job.log) > MAX_LOG:
+                drop = len(job.log) - MAX_LOG
+                del job.log[:drop]
+                job.log_offset += drop
+            try:
+                on_line(job, line)
+            except Exception as e:  # lỗi parser không được làm chết job
+                job.log.append(f"[runner] lỗi đọc log: {e}")
+    job.returncode = job.proc.wait()
+    job.ended = time.time()
+    if job.status == "running":
+        ok = job.returncode == 0 and (job.kind != "test" or not job.failed)
+        job.status = "done" if job.returncode == 0 else "error"
+        if job.status == "done":
+            job.progress = 1.0
+            job.eta = 0
+        job.message = ("Xong" if ok else f"Xong, {len(job.failed)} shot lỗi" if job.returncode == 0
+                       else f"Lỗi (mã thoát {job.returncode})")
+    if job.kind == "test":
+        _save_test_result(job)
+    with open(state_dir(job.project) / "jobs.jsonl", "a", encoding="utf-8") as f:
+        d = job.public()
+        d.pop("log")
+        f.write(json.dumps(d, ensure_ascii=False) + "\n")
+
+
+def _save_test_result(job: Job) -> None:
+    status = load_test_status(job.project)
+    now = time.time()
+    for s in job.rendered:
+        status[s] = {"status": "ok", "time": now}
+    for s, tb in job.failed.items():
+        status[s] = {"status": "failed", "time": now, "traceback": tb}
+    save_test_status(job.project, status)
+
+
+def _blender_line(job: Job, line: str) -> None:
+    if m := FAILED_RE.match(line):
+        job._tb_shot = m.group(1)
+        job.failed[job._tb_shot] = ""
+        job.message = f"Shot {job._tb_shot} lỗi khi dựng"
+        return
+    if job._tb_shot:
+        if BUILT_RE.match(line) or line.startswith(("Info:", "Fra:", "rendered", "DONE")) or "| render" in line:
+            job._tb_shot = None
+        elif len(job.failed[job._tb_shot]) < 6000:
+            job.failed[job._tb_shot] += line + "\n"
+            return
+    if m := BUILT_RE.match(line):
+        job.message = f"Dựng {m.group(1)}"
+    elif m := RENDERED_RE.match(line):
+        job.rendered.append(m.group(1))
+        job.done = len(job.rendered)
+        job.progress = job.done / max(job.total, 1)
+        job.message = f"Đã render {m.group(1)}"
+        _tick(job)
+    elif m := SAVED_RE.search(line):
+        job.done = int(m.group(1))
+        job.progress = job.done / max(job.total, 1)
+        job.message = f"Khung {job.done}/{job.total}"
+        _tick(job)
+    elif line.startswith("Traceback") and not job.done:
+        job.message = "Lỗi Python trong build2.py"
+
+
+def _tick(job: Job) -> None:
+    now = time.time()
+    job._ticks.append((now, job.done))
+    if len(job._ticks) >= 2:
+        (t0, d0), (t1, d1) = job._ticks[0], job._ticks[-1]
+        if t1 > t0 and d1 > d0:
+            rate = (d1 - d0) / (t1 - t0)
+            job.fps = rate
+            job.eta = (job.total - job.done) / rate
+
+
+def _blender_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None = None) -> list[str]:
+    cmd = [BLENDER, "-b", "--factory-startup", "-P", str(d / "build2.py"), "--", str(out), mode, str(res)]
+    if only:
+        cmd.append(",".join(only))
+    return cmd
+
+
+def _check_blender_free() -> None:
+    if j := _running(lambda j: j.kind in ("test", "full")):
+        raise Busy(f"Blender đang bận ({j.kind} {j.project}); mỗi lúc chỉ một lần render")
+
+
+def start_test(project: str, only: list[str], res: int) -> Job:
+    d = project_dir(project)
+    all_shots = shots(d)
+    bad = [s for s in only if s not in all_shots]
+    if bad:
+        raise ProjectError(f"Không có shot: {', '.join(bad)}")
+    with LOCK:
+        _check_blender_free()
+        out = state_dir(project) / "test"
+        out.mkdir(exist_ok=True)
+        job = Job(uuid.uuid4().hex[:10], project, "test", {"shots": only, "res": res},
+                  total=len(only) or len(all_shots))
+        return _start(job, _blender_cmd(d, out, "test", res, only), d, _blender_line)
+
+
+def start_full(project: str, res: int, source: str) -> Job:
+    d = project_dir(project)
+    total = total_frames(d)
+    if not total:
+        raise ProjectError("Không đọc được DUR trong build2.py")
+    out = frames_dir(project, source)
+    with LOCK:
+        _check_blender_free()
+        if j := _running(lambda j: j.project == project and j.kind == "compose"):
+            raise Busy("Đang ghép video của project này")
+        out.mkdir(parents=True, exist_ok=True)
+        job = Job(uuid.uuid4().hex[:10], project, "full", {"res": res, "source": source}, total=total)
+        return _start(job, _blender_cmd(d, out, "anim", res), d, _blender_line)
+
+
+def _compose_line(job: Job, line: str) -> None:
+    if m := OUT_TIME_RE.match(line):
+        t = int(m.group(1)) / 1e6
+        dur = job.params["duration"]
+        job.done = int(t * FPS)
+        job.progress = min(t / dur, 1.0) if dur else 0
+        job.message = f"Ghép {t:.1f}/{dur:.1f} s"
+        _tick(job)
+    elif line == "progress=end":
+        job.message = "Hoàn tất mã hoá"
+
+
+def start_compose(project: str, source: str, force: bool) -> Job:
+    d = project_dir(project)
+    if j := _running(lambda j: j.project == project and j.kind in ("compose", "full")):
+        raise Busy(f"Project đang bận ({j.kind})")
+    dur = duration(d) or 0
+    frames = frames_dir(project, source)
+    total = total_frames(d) or 0
+    n = len(list(frames.glob("[0-9][0-9][0-9][0-9].png"))) if frames.is_dir() else 0
+    if not n:
+        raise ProjectError("Chưa có khung hình nào để ghép")
+    if n < total and not force:
+        raise ProjectError(f"Mới có {n}/{total} khung; tick 'Ghép cả khi thiếu khung' nếu vẫn muốn ghép")
+    audio = "audio/mix.m4a" if (d / "audio" / "mix.m4a").exists() else "voice.m4a" if (d / "voice.m4a").exists() else None
+    out = (d / f"{project}.mp4") if source == "frames" else (state_dir(project) / "preview.mp4")
+    # captions/fonts dùng đường dẫn tương đối (cwd = project) để khỏi phải escape "E:" trong filter
+    vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    if (d / "captions.ass").exists():
+        vf += ",ass=captions.ass" + (":fontsdir=fonts" if (d / "fonts").is_dir() else "")
+    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+           "-framerate", str(FPS), "-i", str(frames / "%04d.png")]
+    if audio:
+        cmd += ["-i", audio]
+    cmd += ["-vf", vf, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"]
+    if audio:
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+    cmd += ["-movflags", "+faststart", str(out)]
+    with LOCK:
+        if j := _running(lambda j: j.project == project and j.kind in ("compose", "full")):
+            raise Busy(f"Project đang bận ({j.kind})")
+        job = Job(uuid.uuid4().hex[:10], project, "compose",
+                  {"source": source, "audio": audio, "frames": n, "duration": min(dur, n / FPS) if dur else n / FPS,
+                   "output": "robo" if source == "frames" else "state"}, total=n)
+        return _start(job, cmd, d, _compose_line)
+
+
+def cancel(job_id: str) -> Job:
+    job = JOBS.get(job_id)
+    if not job:
+        raise KeyError(job_id)
+    if job.status == "running" and job.proc:
+        job.status = "cancelled"
+        job.message = "Đã hủy"
+        # Blender có thể sinh tiến trình con: kill cả cây
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.proc.pid)], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return job
+
+
+def list_jobs(project: str | None) -> list[dict]:
+    items = [j for j in JOBS.values() if not project or j.project == project]
+    items.sort(key=lambda j: -j.started)
+    out = []
+    for j in items[:30]:
+        d = j.public()
+        d.pop("log")
+        out.append(d)
+    return out

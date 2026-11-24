@@ -1,0 +1,97 @@
+"""Màn hình Roblox Studio: chuyển tiếp lệnh tới robo runner trên Windows host, phục vụ ảnh/video đã có.
+
+Runner (robo_runner/) chạy Blender/ffmpeg trên host; container chỉ đọc robo-videos qua mount read-only.
+"""
+
+import re
+from pathlib import Path
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from .config import OUTPUT_DIR, ROBO_MOUNT, ROBO_RUNNER_TOKEN, ROBO_RUNNER_URL
+
+router = APIRouter(prefix="/api/robo")
+STATE_DIR = OUTPUT_DIR / "robo"
+PROJECT_RE = re.compile(r"[a-z0-9_]{1,64}", re.ASCII)
+MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".m4a": "audio/mp4",
+               ".wav": "audio/wav"}
+
+
+async def _runner(method: str, path: str, *, json=None, params=None):
+    if not ROBO_RUNNER_TOKEN:
+        raise HTTPException(503, "Chưa đặt ROBO_RUNNER_TOKEN trong .env (chạy robo_runner/start.ps1 rồi docker compose up -d)")
+    try:
+        async with httpx.AsyncClient(base_url=ROBO_RUNNER_URL, timeout=30) as c:
+            r = await c.request(method, path, json=json, params=params,
+                                headers={"X-Runner-Token": ROBO_RUNNER_TOKEN})
+    except httpx.HTTPError:
+        raise HTTPException(503, "Runner chưa bật: chạy robo_runner/start.ps1 trên máy Windows")
+    try:
+        body = r.json()
+    except ValueError:
+        body = {"detail": r.text[:500]}
+    return JSONResponse(body, status_code=r.status_code)
+
+
+def _project(p: str) -> str:
+    if not PROJECT_RE.fullmatch(p):
+        raise HTTPException(400, "Tên project không hợp lệ")
+    return p
+
+
+@router.get("/health")
+async def health():
+    return await _runner("GET", "/health")
+
+
+@router.get("/projects")
+async def projects():
+    return await _runner("GET", "/projects")
+
+
+@router.get("/projects/{p}")
+async def project(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}")
+
+
+@router.post("/projects/{p}/{action:path}")
+async def project_action(p: str, action: str, request: Request):
+    if action not in ("render/test", "render/full", "compose", "sheet"):
+        raise HTTPException(404)
+    body = await request.json() if await request.body() else {}
+    return await _runner("POST", f"/projects/{_project(p)}/{action}", json=body)
+
+
+@router.get("/jobs")
+async def jobs(project: str | None = None):
+    return await _runner("GET", "/jobs", params={"project": _project(project)} if project else None)
+
+
+@router.get("/jobs/{job_id}")
+async def job(job_id: str, since: int = 0):
+    if not re.fullmatch(r"[0-9a-f]{10}", job_id):
+        raise HTTPException(404)
+    return await _runner("GET", f"/jobs/{job_id}", params={"since": since})
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{10}", job_id):
+        raise HTTPException(404)
+    return await _runner("POST", f"/jobs/{job_id}/cancel")
+
+
+@router.get("/file/{root}/{p}/{path:path}")
+def media(root: str, p: str, path: str):
+    """root = robo (thư mục project, mount ro) | state (output/robo/<project> của studio)."""
+    base = {"robo": Path(ROBO_MOUNT), "state": STATE_DIR}.get(root)
+    if base is None:
+        raise HTTPException(404)
+    base = (base / _project(p)).resolve()
+    f = (base / path).resolve()
+    if not f.is_relative_to(base) or f.suffix.lower() not in MEDIA_TYPES or not f.is_file():
+        raise HTTPException(404, "Không có file")
+    return FileResponse(f, media_type=MEDIA_TYPES[f.suffix.lower()],
+                        headers={"Cache-Control": "no-cache"})

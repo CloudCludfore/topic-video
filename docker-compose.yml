@@ -9,6 +9,8 @@ services:
       # Proxy CLIProxyAPI chạy trên máy host, trong container 127.0.0.1 là chính container
       CLAUDE_CLI_BASE_URL: http://host.docker.internal:8317
       GEMINI_IMAGE_BASE_URL: http://host.docker.internal:8317
+      # Runner robo-videos trên Windows host (robo_runner/start.ps1)
+      ROBO_RUNNER_URL: http://host.docker.internal:8320
       PYTHONUNBUFFERED: "1"
       # Bind mount từ Windows không phát sự kiện inotify, phải dùng polling
       WATCHFILES_FORCE_POLLING: "true"
@@ -21,6 +23,8 @@ services:
       - ./remotion/tsconfig.json:/app/remotion/tsconfig.json
       - ./assets:/app/assets
       - ./output:/app/output
+      # Project Roblox shorts, chỉ đọc (ảnh/video cho màn hình Roblox Studio)
+      - ${ROBO_HOST_DIR:-../robo-videos}:/robo:ro
       # node_modules bản Linux giữ trong volume riêng, không dùng bản Windows trên host
       - remotion_node_modules:/app/remotion/node_modules
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app

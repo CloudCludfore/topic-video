@@ -1,0 +1,154 @@
+"""Runner chạy trên Windows host: nhận lệnh từ app topic-video (container) để chạy Blender headless / ffmpeg
+cho các project trong robo-videos. Chỉ có các thao tác cố định, không chạy lệnh tuỳ ý.
+
+Chạy: robo_runner/start.ps1 (127.0.0.1:8320, cần ROBO_RUNNER_TOKEN).
+"""
+
+import hmac
+import os
+import urllib.error
+import urllib.request
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from PIL import Image, ImageDraw
+from pydantic import BaseModel, Field
+
+import jobs
+from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
+                      state_dir)
+
+TOKEN = os.getenv("ROBO_RUNNER_TOKEN", "")
+if len(TOKEN) < 16:
+    raise SystemExit("Thiếu ROBO_RUNNER_TOKEN (>= 16 ký tự); chạy bằng robo_runner/start.ps1")
+PROXY_URL = os.getenv("CLIPROXY_URL", "http://127.0.0.1:8317")
+
+
+def auth(x_runner_token: str = Header(default="")) -> None:
+    if not hmac.compare_digest(x_runner_token.encode(), TOKEN.encode()):
+        raise HTTPException(401, "Sai token runner")
+
+
+app = FastAPI(title="robo runner", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def _call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except ProjectError as e:
+        raise HTTPException(400, str(e))
+    except jobs.Busy as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/health")
+def health():
+    proxy = None
+    key = os.getenv("CLIPROXY_API_KEY", "")
+    try:  # chỉ gửi key tới proxy trên localhost, không ghi ra đâu
+        req = urllib.request.Request(f"{PROXY_URL}/v1/models", headers={"Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            proxy = r.status
+    except urllib.error.HTTPError as e:
+        proxy = e.code
+    except OSError:
+        proxy = 0
+    return {"ok": True, "robo_root": str(ROBO_ROOT), "blender": os.path.exists(jobs.BLENDER),
+            "ffmpeg": jobs.FFMPEG, "proxy_status": proxy, "has_proxy_key": bool(key),
+            "running": [j for j in jobs.list_jobs(None) if j["status"] == "running"]}
+
+
+@app.get("/projects")
+def projects():
+    return list_projects()
+
+
+@app.get("/projects/{p}")
+def project(p: str):
+    return _call(detail, p)
+
+
+class TestReq(BaseModel):
+    shots: list[str] = Field(default_factory=list, max_length=99)
+    res: int = Field(default=40, ge=10, le=100)
+
+
+class FullReq(BaseModel):
+    res: int = Field(default=100, ge=10, le=100)
+    source: str = Field(default="preview", pattern="^(frames|preview)$")
+
+
+class ComposeReq(BaseModel):
+    source: str = Field(default="frames", pattern="^(frames|preview)$")
+    force: bool = False
+
+
+@app.post("/projects/{p}/render/test")
+def render_test(p: str, req: TestReq):
+    if any(not SHOT_RE.fullmatch(s) for s in req.shots):
+        raise HTTPException(400, "Tên shot không hợp lệ (sNN)")
+    return _call(jobs.start_test, p, req.shots, req.res).public()
+
+
+@app.post("/projects/{p}/render/full")
+def render_full(p: str, req: FullReq):
+    return _call(jobs.start_full, p, req.res, req.source).public()
+
+
+@app.post("/projects/{p}/compose")
+def compose(p: str, req: ComposeReq):
+    return _call(jobs.start_compose, p, req.source, req.force).public()
+
+
+def _make_sheet(p: str) -> dict:
+    info = detail(p)
+    d = project_dir(p)
+    cells = []
+    for s in info["shot_list"]:
+        img = s.get("image")
+        if not img:
+            continue
+        base = STATE_ROOT / p if img["root"] == "state" else d
+        cells.append((s["shot"], base / img["path"], s.get("status") == "failed"))
+    if not cells:
+        raise ProjectError("Chưa có ảnh test nào")
+    w, cols = 180, 8
+    first = Image.open(cells[0][1])
+    h = round(first.height * w / first.width)
+    rows = (len(cells) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * w, rows * h), "black")
+    draw = ImageDraw.Draw(sheet)
+    for i, (name, path, failed) in enumerate(cells):
+        x, y = i % cols * w, i // cols * h
+        with Image.open(path) as im:
+            sheet.paste(im.convert("RGB").resize((w, h)), (x, y))
+        draw.rectangle((x, y, x + 34, y + 16), fill="red" if failed else "black")
+        draw.text((x + 4, y + 2), name, fill="white")
+    out = state_dir(p) / "sheet.jpg"
+    sheet.save(out, quality=88)
+    return {"path": "sheet.jpg", "mtime": out.stat().st_mtime, "count": len(cells)}
+
+
+@app.post("/projects/{p}/sheet")
+def sheet(p: str):
+    return _call(_make_sheet, p)
+
+
+@app.get("/jobs")
+def list_jobs(project: str | None = None):
+    return jobs.list_jobs(project)
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str, since: int = 0):
+    job = jobs.JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Không tìm thấy job")
+    return job.public(since)
+
+
+@app.post("/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    try:
+        return jobs.cancel(job_id).public()
+    except KeyError:
+        raise HTTPException(404, "Không tìm thấy job")

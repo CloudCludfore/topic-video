@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .config import DEFAULT_TEMPLATE, F5_VOICE_ID, OUTPUT_DIR, RENDERER, VOICES
 from .tts_f5 import f5_available
 from .pipeline import run_pipeline
+from .robo import router as robo_router
 from .script_gen import TEMPLATE_IDS
 
 # Tên hiển thị trên UI cho từng template (chỉ áp dụng khi dựng bằng Remotion)
@@ -27,6 +28,7 @@ TEMPLATES = {
 }
 
 app = FastAPI(title="Topic Video")
+app.include_router(robo_router)
 STATIC_DIR = Path(__file__).parent / "static"
 
 

@@ -5,3 +5,4 @@ output
 **/*.pyc
 remotion/node_modules
 tts_engine
+robo_runner
