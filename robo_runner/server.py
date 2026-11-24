@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 
+import agents
 import jobs
 from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
                       state_dir)
@@ -131,6 +132,31 @@ def _make_sheet(p: str) -> dict:
 @app.post("/projects/{p}/sheet")
 def sheet(p: str):
     return _call(_make_sheet, p)
+
+
+class AgentReq(BaseModel):
+    name: str = Field(pattern="^[A-Z][A-Z0-9]{0,15}$")
+    tries: int = Field(default=3, ge=1, le=3)
+
+
+@app.get("/projects/{p}/agents")
+def agent_list(p: str):
+    return _call(agents.list_agents, p)
+
+
+@app.post("/projects/{p}/agents")
+def agent_start(p: str, req: AgentReq):
+    return _call(agents.start_agent, p, req.name, req.tries).public()
+
+
+@app.get("/projects/{p}/agents/{name}/brief")
+def agent_brief(p: str, name: str):
+    return _call(agents.brief, p, name)
+
+
+@app.get("/projects/{p}/agents/{name}/log")
+def agent_log(p: str, name: str, since: int = 0):
+    return _call(agents.agent_log, p, name, max(since, 0))
 
 
 @app.get("/jobs")

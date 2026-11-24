@@ -34,7 +34,7 @@ class Busy(RuntimeError):
 class Job:
     id: str
     project: str
-    kind: str  # test | full | compose
+    kind: str  # test | full | compose | agent
     params: dict
     status: str = "running"  # running | done | error | cancelled
     message: str = "Đang khởi động..."
@@ -53,6 +53,7 @@ class Job:
     proc: subprocess.Popen | None = None
     _tb_shot: str | None = None
     _ticks: collections.deque = field(default_factory=lambda: collections.deque(maxlen=31))
+    on_end: object = None  # hàm gọi khi tiến trình kết thúc (job agent)
 
     def public(self, since: int = 0) -> dict:
         start = max(since - self.log_offset, 0)
@@ -115,6 +116,11 @@ def _pump(job: Job, logfile: Path, on_line) -> None:
                        else f"Lỗi (mã thoát {job.returncode})")
     if job.kind == "test":
         _save_test_result(job)
+    if job.on_end:
+        try:
+            job.on_end(job)
+        except Exception as e:
+            job.log.append(f"[runner] lỗi khi kết thúc job: {e}")
     with open(state_dir(job.project) / "jobs.jsonl", "a", encoding="utf-8") as f:
         d = job.public()
         d.pop("log")

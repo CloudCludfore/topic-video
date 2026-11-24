@@ -35,6 +35,9 @@ async def _runner(method: str, path: str, *, json=None, params=None):
     return JSONResponse(body, status_code=r.status_code)
 
 
+AGENT_RE = re.compile(r"[A-Z][A-Z0-9]{0,15}")
+
+
 def _project(p: str) -> str:
     if not PROJECT_RE.fullmatch(p):
         raise HTTPException(400, "Tên project không hợp lệ")
@@ -56,9 +59,22 @@ async def project(p: str):
     return await _runner("GET", f"/projects/{_project(p)}")
 
 
+@router.get("/projects/{p}/agents")
+async def agent_list(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}/agents")
+
+
+@router.get("/projects/{p}/agents/{name}/{what}")
+async def agent_info(p: str, name: str, what: str, since: int = 0):
+    if what not in ("brief", "log") or not AGENT_RE.fullmatch(name):
+        raise HTTPException(404)
+    return await _runner("GET", f"/projects/{_project(p)}/agents/{name}/{what}",
+                         params={"since": since} if what == "log" else None)
+
+
 @router.post("/projects/{p}/{action:path}")
 async def project_action(p: str, action: str, request: Request):
-    if action not in ("render/test", "render/full", "compose", "sheet"):
+    if action not in ("render/test", "render/full", "compose", "sheet", "agents"):
         raise HTTPException(404)
     body = await request.json() if await request.body() else {}
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=body)

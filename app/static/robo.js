@@ -2,10 +2,12 @@
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
-  const TABS = [["shots", "Chấm hình"], ["full", "Render full"], ["compose", "Ghép"]];
-  const KIND = { test: "Render test", full: "Render full", compose: "Ghép video" };
+  const TABS = [["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["compose", "Ghép"]];
+  const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent" };
+  const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
-               detailAt: 0, selected: new Set(), active: false };
+               detailAt: 0, selected: new Set(), active: false,
+               agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {} };
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -121,8 +123,9 @@
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
       el("div", { role: "tabpanel", class: "robo-panel" },
-        st.tab === "shots" ? shotsTab() : st.tab === "full" ? fullTab() : composeTab()));
+        st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : composeTab()));
     renderJob();
+    if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
   }
 
   const resInput = (id, val, label) => el("label", { class: "inline" }, label,
@@ -239,6 +242,157 @@
     } catch (e) { say(e.message, true); }
   }
 
+  // ---------- agent ----------
+  const ago = (sec) => fmtTime(Math.max(sec, 0));
+
+  function agentsTab() {
+    return [
+      el("p", { class: "hint" }, "Chạy agents/run_agent.sh (Claude headless qua proxy 8317). Tối đa 2 agent cùng lúc; ",
+        "agent sửa trùng file với agent đang chạy sẽ bị từ chối. Thử lại = chạy lại script, agent đọc progress_X.md để làm tiếp."),
+      el("div", { id: "agent-list" }, agentListView()),
+      el("div", { id: "agent-detail" }, agentDetailView())];
+  }
+
+  function agentStatus(a, now) {
+    const j = a.job;
+    if (j && j.status === "running") {
+      const sec = now - j.started;
+      const cur = Math.min(j.done + 1, j.total);
+      return { cls: "run", text: `Đang chạy · lần ${cur}/${j.total} · ${ago(sec)}`, warn: sec > (st.agents.warn_after || 600) };
+    }
+    if (j && j.status === "cancelled") return { cls: "bad", text: "Đã hủy" };
+    const r = a.result;
+    if (!r) return { cls: "", text: "Chưa chạy" };
+    if (r.status === "ok") return { cls: "ok", text: `OK${r.turns ? ` · ${r.turns} lượt` : ""}` };
+    return { cls: "bad", text: r.problem ? r.problem.label : r.status === "noparse" ? "Không đọc được kết quả" : "Lỗi" };
+  }
+
+  function agentListView() {
+    const d = st.agents;
+    if (!d) return el("p", { class: "hint" }, "Đang tải danh sách agent...");
+    if (!d.agents.length) return el("p", { class: "hint" }, "Project chưa có agents/brief_*.md");
+    const now = d.now + (Date.now() - st.agentListAt) / 1000;
+    return el("ul", { class: "agent-list" }, d.agents.map((a) => {
+      const s = agentStatus(a, now);
+      const running = a.job?.status === "running";
+      const tries = el("select", { "aria-label": `Số lần thử cho ${a.name}`,
+        on: { change: (e) => { st.tries[a.name] = Number(e.target.value); } } },
+        [1, 2, 3].map((n) => el("option", { value: n, selected: (st.tries[a.name] || 3) === n }, `${n} lần`)));
+      return el("li", { class: `agent ${a.name === st.agentSel ? "sel" : ""}` },
+        el("div", { class: "agent-row" },
+          el("button", { type: "button", class: "agent-name", "aria-pressed": String(a.name === st.agentSel),
+            on: { click: () => selectAgent(a.name) } }, a.name),
+          el("div", { class: "agent-info" },
+            el("div", {}, a.title.replace(/^Task \w+ — /, "")),
+            el("small", { class: "hint" }, a.files ? a.files.join(" · ") : "không rõ file được sửa (thiếu \"(edit ONLY …)\" ở tiêu đề)")),
+          el("span", { class: `badge ${s.cls}` }, s.text),
+          s.warn ? el("span", { class: "badge warn", title: "Chạy quá 10 phút" }, "> 10 phút") : null,
+          running ? el("button", { type: "button", class: "small secondary", on: { click: () => cancelAgent(a) } }, "Hủy")
+            : [tries, el("button", { type: "button", class: "small", disabled: !d.has_runner,
+                on: { click: () => runAgent(a) } }, a.result && a.result.status !== "ok" ? "Thử lại" : "Chạy")]),
+        a.images.length ? el("div", { class: "agent-thumbs" }, a.images.map((im) =>
+          el("img", { src: fileUrl("robo", im.path, im.mtime), alt: im.path.split("/").pop(), loading: "lazy" }))) : null);
+    }));
+  }
+
+  function agentDetailView() {
+    const n = st.agentSel, L = st.alog;
+    if (!n) return el("p", { class: "hint" }, "Bấm tên agent để xem log trực tiếp, progress và ảnh.");
+    if (!L || L.name !== n || !L.data) return el("p", { class: "hint" }, `Đang tải log ${n}...`);
+    const d = L.data;
+    const pre = el("pre", { class: "log agent-log", id: "agent-log" },
+      L.entries.map((e) => el("span", { class: `le ${e.kind}` },
+        `${e.t ? new Date(e.t).toLocaleTimeString("vi-VN") + " " : ""}${LOG_ICON[e.kind] || ""} ${e.text}\n`)));
+    return el("section", { class: "agent-detail" },
+      el("h4", {}, `Agent ${n}`, d.sessions.length ? el("small", { class: "hint" }, ` · ${d.sessions.length} phiên`) : null),
+      d.problem ? el("p", { class: "err", role: "alert" }, "⚠ ", d.problem.label) : null,
+      el("details", { id: "agent-brief-box", on: { toggle: (e) => { if (e.target.open) loadBrief(n); } } },
+        el("summary", {}, `brief_${n}.md`), el("pre", { class: "log", id: "agent-brief" }, L.brief || "Đang tải...")),
+      el("h5", {}, "Log trực tiếp (tool call từ transcript)"),
+      L.entries.length ? pre : el("p", { class: "hint" }, "Chưa có transcript cho lần chạy này."),
+      el("h5", {}, `progress_${n}.md`),
+      d.progress ? el("pre", { class: "log" }, d.progress) : el("p", { class: "hint" }, "Chưa có."),
+      d.result?.summary ? el("details", {}, el("summary", {}, `Kết quả ${n}.json`), el("pre", { class: "log" }, d.result.summary)) : null,
+      d.err && d.err.trim() ? el("details", { open: true }, el("summary", {}, `${n}.err (đuôi)`), el("pre", { class: "log" }, d.err)) : null,
+      d.images.length ? [el("h5", {}, `agents/out_${n}/`), el("div", { class: "agent-imgs" }, d.images.map((im) =>
+        el("a", { href: fileUrl("robo", im.path, im.mtime), target: "_blank", rel: "noopener" },
+          el("figure", {}, el("img", { src: fileUrl("robo", im.path, im.mtime), alt: im.path.split("/").pop(), loading: "lazy" }),
+            el("figcaption", {}, im.path.split("/").pop())))))] : null);
+  }
+
+  function paintAgents() {
+    const list = q("#agent-list"), det = q("#agent-detail");
+    if (list) list.replaceChildren(agentListView());
+    if (!det) return;
+    const old = q("#agent-log");
+    const atEnd = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 20;
+    const top = old ? old.scrollTop : 0;
+    const openBrief = q("#agent-brief-box")?.open;
+    det.replaceChildren(agentDetailView());
+    const pre = q("#agent-log");
+    if (pre) pre.scrollTop = atEnd ? pre.scrollHeight : top;
+    if (openBrief && q("#agent-brief-box")) q("#agent-brief-box").open = true;
+  }
+
+  async function loadBrief(n) {
+    if (st.alog?.brief) return;
+    try {
+      const b = await api(`/projects/${st.project}/agents/${n}/brief`);
+      if (st.alog?.name === n) { st.alog.brief = b.text; const p = q("#agent-brief"); if (p) p.textContent = b.text; }
+    } catch (e) { say(e.message, true); }
+  }
+
+  function selectAgent(n) {
+    st.agentSel = n; st.alog = null;
+    paintAgents();
+    scheduleAgents(0);
+  }
+
+  function scheduleAgents(ms) {
+    clearTimeout(st.agentTimer);
+    st.agentTimer = setTimeout(pollAgents, ms);
+  }
+
+  async function pollAgents() {
+    if (!st.active || st.tab !== "agents" || !st.project) return;
+    const p = st.project;
+    try {
+      const list = await api(`/projects/${p}/agents`);
+      if (st.project !== p) return;
+      st.agents = list; st.agentListAt = Date.now();
+      const n = st.agentSel;
+      if (n) {
+        const since = st.alog?.name === n ? st.alog.next : 0;
+        const L = await api(`/projects/${p}/agents/${n}/log?since=${since}`);
+        if (st.agentSel === n && st.project === p) {
+          if (L.next < since) { st.alog = null; scheduleAgents(0); return; }  // transcript mới / lần thử mới
+          if (st.alog?.name !== n) st.alog = { name: n, entries: [], next: 0, brief: "" };
+          st.alog.entries = st.alog.entries.concat(L.entries).slice(-1500);
+          st.alog.next = L.next; st.alog.data = L;
+        }
+      }
+      paintAgents();
+    } catch (e) { say(e.message, true); }
+    const busy = st.agents?.agents.some((a) => a.job?.status === "running");
+    scheduleAgents(busy ? 2500 : 10000);
+  }
+
+  async function runAgent(a) {
+    const tries = st.tries[a.name] || 3;
+    try {
+      await post(`/projects/${st.project}/agents`, { name: a.name, tries });
+      say(`Đã chạy agent ${a.name} (${tries} lần thử)`);
+      st.agentSel = a.name; st.alog = null;
+      scheduleAgents(300);
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function cancelAgent(a) {
+    if (!confirm(`Hủy agent ${a.name}? File đang sửa dở giữ nguyên.`)) return;
+    try { await post(`/jobs/${a.job.id}/cancel`); say(`Đã hủy agent ${a.name}`); scheduleAgents(300); }
+    catch (e) { say(e.message, true); }
+  }
+
   // ---------- job ----------
   function jobBox() {
     return el("section", { class: "robo-job", id: "robo-job", hidden: true, "aria-live": "polite" },
@@ -259,7 +413,7 @@
     q("#job-msg").classList.toggle("err", j.status === "error");
     q("#job-cancel").hidden = j.status !== "running";
     q("#job-bar").style.width = `${Math.round(j.progress * 100)}%`;
-    const unit = j.kind === "test" ? "shot" : "khung";
+    const unit = j.kind === "test" ? "shot" : j.kind === "agent" ? "lần thử" : "khung";
     const parts = [`${j.done}/${j.total} ${unit} (${Math.round(j.progress * 100)}%)`];
     if (j.fps) parts.push(j.kind === "test" ? `${(1 / j.fps).toFixed(0)} giây/shot` : `${j.fps.toFixed(2)} ${unit}/giây`);
     if (j.status === "running") parts.push(`còn khoảng ${fmtTime(j.eta)}`);
@@ -318,7 +472,8 @@
   async function attachRunningJob() {
     try {
       const list = await api(`/jobs?project=${st.project}`);
-      const j = list.find((x) => x.status === "running") || list[0];
+      const mine = list.filter((x) => x.kind !== "agent");  // agent có khung riêng ở tab Agent
+      const j = mine.find((x) => x.status === "running") || mine[0];
       if (j) startJob(j);
     } catch { /* runner chưa bật: đã báo ở dòng health */ }
   }
@@ -336,7 +491,7 @@
     st.project = project;
     await loadProjects();
     if (!project) { q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái.")); return; }
-    if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); }
+    if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null; }
     await loadDetail();
     if (changed) attachRunningJob();
   }
@@ -346,6 +501,7 @@
     st.active = false;
     clearInterval(st.healthTimer);
     clearTimeout(st.pollTimer);
+    clearTimeout(st.agentTimer);
   }
 
   window.roboStudio = { open, close };
