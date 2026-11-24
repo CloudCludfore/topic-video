@@ -602,7 +602,10 @@
     if (project !== st.project || !st.flow) return;
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
     const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems,
-      v.scenes?.map((a) => [a.status, a.error, a.job?.status]), v.direction_problems]);
+      v.scenes?.map((a) => [a.status, a.error, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
+      v.activity?.t, v.activity?.text,
+      // có agent đang chạy: vẽ lại mỗi ~15 s để "… trước" không đứng yên
+      v.activity || v.scenes?.some((a) => a.activity) ? Math.floor(Date.now() / 15000) : 0]);
     if (f.view && sig === f.sig) { f.view = v; return; }
     if (old && (old.step !== p?.step || old.status !== p?.status)) {
       // WRITER vừa ghi file: bỏ bản cache chưa sửa để editor đọc lại bản mới
@@ -648,7 +651,9 @@
             `Bỏ qua bước "${STEP_LABEL[p.step] || p.step}" và chạy tiếp?`) } }, "Bỏ qua") : null,
         j && j.kind === "agent" ? gotoTab("agents", `Xem log ${j.params?.name || "agent"}`, j.params?.name || "WRITER") : null),
       p.message ? el("p", { class: ["failed", "cancelled"].includes(p.status) ? "err" : "hint" }, p.message) : null,
-      j && j.status === "running" ? el("p", { class: "hint" }, `${KIND[j.kind] || j.kind}: ${j.message}`) : null,
+      j && j.status === "running" ? el("p", { class: "hint" }, `${KIND[j.kind] || j.kind}: ${j.message}`,
+        j.started ? ` · đã chạy ${fmtTime(Date.now() / 1000 - j.started)}` : "") : null,
+      j && j.status === "running" && v.activity ? activityLine(v.activity) : null,
       p.step === "pick" && p.status === "waiting" ? pickView(p) : null,
       p.step === "approve_script" && p.status === "waiting" ? approveScriptView(v) : null,
       v.direction_problems?.length ? el("section", { class: "flow-gate" },
@@ -787,8 +792,20 @@
           el("small", { class: "hint" }, a.shots.join(" ")),
           a.started ? el("small", { class: "hint" }, ` · ${fmtTime((a.ended || now) - a.started)}`) : null,
           a.job || a.status !== "pending" ? gotoTab("agents", "Log", a.name) : null,
+          a.activity ? activityLine(a.activity) : null,
           a.error ? el("div", { class: "err" }, a.error) : null);
       })));
+  }
+
+  // dòng cuối transcript của agent đang chạy: cho thấy agent vẫn đang làm việc (đọc file, chạy lệnh…)
+  function activityLine(a) {
+    const age = a.t ? Date.now() / 1000 - a.t : null;
+    const stale = age != null && age > 600;
+    return el("div", { class: a.kind === "api" || a.kind === "err" || stale ? "err activity" : "hint activity" },
+      el("small", {}, `Agent đang: ${a.text}`,
+        age != null ? ` · ${ago(age)} trước` : "",
+        a.n > 1 ? ` · phiên ${a.n}` : "",
+        stale ? " (lâu không có hoạt động mới; có thể đang suy nghĩ dài hoặc bị kẹt)" : ""));
   }
 
   function approveShotsView(p) {

@@ -6,6 +6,7 @@ riêng hàng đợi agent cảnh có thêm hẹn giờ nhẹ khi phải chờ ch
 id để bỏ qua job cũ (đã hủy / chạy lại).
 """
 
+import ast
 import json
 import os
 import re
@@ -52,6 +53,8 @@ SOUND_TRIES = 2
 PUBLISHER = "PUBLISHER"
 PUBLISHER_TRIES = 2
 RESERVED = {WRITER, DIRECTOR, SOUND, PUBLISHER}  # brief không phải agent cảnh
+EFFORT = {WRITER: "medium", DIRECTOR: "medium", SOUND: "medium", PUBLISHER: "medium"}
+SCENE_EFFORT = "high"
 FULL_RES = 100
 KEY_RE = re.compile(r"^KEY\s*=\s*\{", re.M)
 MAX_SHOTS_PER_AGENT = 6
@@ -155,6 +158,13 @@ def _existing(project: str) -> str:
     return "\n".join(out) or "- (chưa có)"
 
 
+def _agent(project: str, name: str, tries: int, after) -> jobs.Job:
+    """Chạy agent với effort theo loại: agent lên kế hoạch/viết chữ dùng medium (nhanh hơn nhiều), agent dựng cảnh
+    giữ high vì phải render, xem ảnh và sửa nhiều vòng."""
+    agents.patch_effort(project)
+    return agents.start_agent(project, name, tries, after=after, effort=EFFORT.get(name, SCENE_EFFORT))
+
+
 def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
     tpl = string.Template((TEMPLATES / template).read_text(encoding="utf-8"))
     text = tpl.substitute(workdir=project_dir(project).as_posix(), **values)
@@ -169,7 +179,7 @@ def _run_ideas(project: str, s: dict) -> None:
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
            mood=s["input"]["mood"], existing=_existing(project))
-    job = agents.start_agent(project, WRITER, WRITER_TRIES, after=lambda j: _ideas_end(project, j))
+    job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
 
@@ -178,7 +188,7 @@ def _run_script(project: str, s: dict) -> None:
     sec = s["input"]["seconds"]
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
            words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER)
-    job = agents.start_agent(project, WRITER, WRITER_TRIES, after=lambda j: _script_end(project, j))
+    job = _agent(project, WRITER, WRITER_TRIES, lambda j: _script_end(project, j))
     _set(s, "script", "running", job=job.id)
     s["message"] = "WRITER đang viết kịch bản"
 
@@ -204,6 +214,42 @@ def _samples(project: str) -> None:
         shutil.copyfile(src / "shots" / f"{x}.py", out / f"shot_{x}.py")
 
 
+def kit_catalogue(d: Path) -> str:
+    """Danh mục hàm/hằng của shots/kit_*.py (chữ ký + dòng đầu docstring) để DIRECTOR khỏi phải đọc/grep từng kit."""
+    out = ["# shots/kit_*.py catalogue (auto-extracted; `from shots.kit_x import name`). Private helpers (_x) omitted.",
+           "Use these names as-is; read a kit file only if you need the exact geometry of one helper.", ""]
+    for f in sorted((d / "shots").glob("kit_*.py")):
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as e:
+            out += [f"## shots/{f.name}", f"(không đọc được: {e})", ""]
+            continue
+        out.append(f"## shots/{f.name}")
+        if doc := ast.get_docstring(tree):
+            out.append(_one(doc, 300))
+        consts = [n.id for x in tree.body if isinstance(x, ast.Assign) for n in x.targets
+                  if isinstance(n, ast.Name) and n.id.isupper() and not n.id.startswith("_")]
+        if consts:
+            out.append("Constants/materials: " + ", ".join(dict.fromkeys(consts)))
+        for x in tree.body:
+            if isinstance(x, (ast.FunctionDef, ast.ClassDef)) and not x.name.startswith("_"):
+                sig = f"class {x.name}" if isinstance(x, ast.ClassDef) else f"def {x.name}({ast.unparse(x.args)})"
+                doc = ast.get_docstring(x)
+                out.append(f"- `{sig}`" + (f" — {_one(doc, 200)}" if doc else ""))
+        out.append("")
+    return "\n".join(out)
+
+
+def _one(s: str, n: int) -> str:
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def write_kits(project: str) -> None:
+    d = project_dir(project)
+    _write_text(d / "agents" / "KITS.md", kit_catalogue(d))
+
+
 def _scene_briefs(project: str) -> list[Path]:
     ad = project_dir(project) / "agents"
     return [b for b in sorted(ad.glob("brief_*.md"))
@@ -221,10 +267,10 @@ def _run_direct(project: str, s: dict) -> None:
     for b in _scene_briefs(project):  # brief cũ của lần DIRECTOR trước
         b.unlink()
     _samples(project)
-    kits = ", ".join(f"shots/{k.name}" for k in sorted((d / "shots").glob("kit_*.py"))) or "(none)"
+    write_kits(project)
     _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=max(4, round(dur / 2.2)),
-           kits=kits, blender=str(jobs.BLENDER).replace("\\", "/"))
-    job = agents.start_agent(project, DIRECTOR, DIRECTOR_TRIES, after=lambda j: _direct_end(project, j))
+           blender=str(jobs.BLENDER).replace("\\", "/"))
+    job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
     s["message"] = "DIRECTOR đang viết shotlist và chia việc cho agent cảnh"
@@ -355,8 +401,7 @@ def _fill(project: str, s: dict) -> None:
         if stop or a["status"] != "pending":
             continue
         try:
-            job = agents.start_agent(project, name, SCENE_TRIES,
-                                     after=lambda j, n=name: _scene_end(project, n, j))
+            job = _agent(project, name, SCENE_TRIES, lambda j, n=name: _scene_end(project, n, j))
         except Busy as e:
             sc["wait"] = str(e)
             break
@@ -524,7 +569,7 @@ def _run_sound(project: str, s: dict) -> None:
     (d / "audio").mkdir(exist_ok=True)
     _brief(project, "sound.md", name=SOUND, seconds=f"{dur:g}",
            python=str(audio.PYTHON).replace("\\", "/"))
-    job = agents.start_agent(project, SOUND, SOUND_TRIES, after=_on(project, "sound", _sound_end))
+    job = _agent(project, SOUND, SOUND_TRIES, _on(project, "sound", _sound_end))
     _set(s, "sound", "running", job=job.id)
     s["message"] = "SOUND đang soạn nhạc nền, SFX và từ khoá phụ đề"
 
@@ -628,7 +673,7 @@ def _run_publish(project: str, s: dict) -> None:
     d = project_dir(project)
     (d / "publish_draft.json").unlink(missing_ok=True)
     _brief(project, "publisher.md", name=PUBLISHER, title_max=publish.TITLE_MAX)
-    job = agents.start_agent(project, PUBLISHER, PUBLISHER_TRIES, after=_on(project, "publish", _publish_end))
+    job = _agent(project, PUBLISHER, PUBLISHER_TRIES, _on(project, "publish", _publish_end))
     _set(s, "publish", "running", job=job.id)
     s["message"] = "PUBLISHER đang soạn tiêu đề, mô tả, tag"
 
@@ -871,11 +916,14 @@ def view(project: str) -> dict:
         jid = s["steps"][s["step"]].get("job") if s["step"] in s["steps"] else None
         job = jobs.JOBS.get(jid or "")
         out["job"] = agents._job_view(job)
+        if job and job.kind == "agent":
+            out["activity"] = agents.activity(project, job.params["name"], job)
         if s["step"] == "approve_script":
             out["script_problems"] = script_problems(project)
         if sc := s.get("scenes"):
             out["scenes"] = [{"name": n, **{k: a[k] for k in ("shots", "status", "error", "started", "ended")},
-                              "job": agents._job_view(jobs.JOBS.get(a["job"] or ""))}
+                              "job": agents._job_view(jobs.JOBS.get(a["job"] or "")),
+                              "activity": agents.activity(project, n, jobs.JOBS.get(a["job"] or ""))}
                              for n, a in sc["agents"].items()]
         if s["step"] == "direct" and s["status"] == "failed":
             out["direction_problems"] = direction_problems(project)[0]

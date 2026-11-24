@@ -21,8 +21,9 @@ MAU = TMP / "videos" / "mau"
 for rel, text in {
     "lib.py": "# lib\n", "build2.py": "import lib\nDUR = 62.9  # old\nFPS = 30\n",
     "make_captions.py": "KEY = {'abc', 'xyz'}\nprint(KEY)\n", "shots/__init__.py": "",
-    "shots/kit_b.py": "# kit\n", "shots/s01.py": "# shot riêng, không được chép\n",
-    "agents/run_agent.sh": "#!/bin/sh\n", "agents/API.md": "# api\n", "agents/brief_A.md": "# brief cũ\n",
+    "shots/kit_b.py": '"""Kit B."""\nGRASS = 1\n_P = 2\n\n\ndef pig(loc, s=1.0):\n    """Một con heo."""\n\n\ndef _hid():\n    pass\n',
+    "shots/kit_c.py": "def broken(:\n", "shots/s01.py": "# shot riêng, không được chép\n",
+    "agents/run_agent.sh": "#!/bin/sh\nclaude -p x --effort high --model m\n", "agents/API.md": "# api\n", "agents/brief_A.md": "# brief cũ\n",
     "agents/brief_common.md": "# common cũ\n", "shotlist.md": "| 1 | cũ |\n", "shots/s02.py": "#\n", "shots/s03.py": "#\n",
     "vieneu/fit.py": "# fit\n", "fonts/a.ttf": "f", "script.txt": "Kịch bản cũ.\n",
 }.items():
@@ -112,7 +113,13 @@ def fake_job(project, kind, name=None, cb=None):
     return j
 
 
-agents.start_agent = lambda project, name, tries, after=None: fake_job(project, "agent", name, after)
+def fake_agent(project, name, tries, after=None, effort=None):
+    j = fake_job(project, "agent", name, after)
+    j.params["effort"] = effort
+    return j
+
+
+agents.start_agent = fake_agent
 tts.start = lambda project, on_end=None: fake_job(project, "tts", None, on_end)
 
 
@@ -238,7 +245,33 @@ ok(s["step"] == "direct" and s["status"] == "running" and LAUNCHED[-1].params["n
 brief = (d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
 ok("$workdir" not in brief and "$seconds" not in brief and "$blender" not in brief and "60 s" in brief,
    "brief DIRECTOR chưa thay biến")
-ok(brief.startswith("# Task DIRECTOR") and "shots/kit_b.py" in brief, "brief DIRECTOR sai tiêu đề/kit")
+ok(brief.startswith("# Task DIRECTOR") and "agents/KITS.md" in brief and "$kits" not in brief, "brief DIRECTOR sai tiêu đề/kit")
+kits = (d / "agents" / "KITS.md").read_text(encoding="utf-8")
+ok("## shots/kit_b.py" in kits and "Kit B." in kits and "GRASS" in kits and "_P" not in kits, f"KITS.md sai: {kits}")
+ok("- `def pig(loc, s=1.0)` — Một con heo." in kits and "_hid" not in kits, f"KITS.md thiếu hàm: {kits}")
+ok("## shots/kit_c.py" in kits and "không đọc được" in kits, "kit lỗi cú pháp phải được ghi chú, không làm hỏng")
+ok(LAUNCHED[-1].params["effort"] == "medium", "DIRECTOR phải chạy effort medium")
+sh = (d / "agents" / "run_agent.sh").read_text(encoding="utf-8")
+ok(agents.EFFORT_VAR in sh and agents.EFFORT_FLAG not in sh, f"run_agent.sh chưa vá effort: {sh}")
+ok("--effort high" in (MAU / "agents" / "run_agent.sh").read_text(encoding="utf-8"), "không được sửa project mẫu")
+
+# tiến độ trực tiếp: dòng cuối transcript của phiên DIRECTOR đang chạy
+agents.CLAUDE_PROJECTS = TMP / "claude"
+tdir = agents._transcript_dir("thu")
+tdir.mkdir(parents=True)
+ok(pipeline.view("thu")["activity"] is None, "chưa có transcript thì activity phải None")
+tr = tdir / "abcdef01-0000-0000-0000-000000000000.jsonl"
+lines = [{"type": "user", "message": {"role": "user", "content": "Read agents/brief_DIRECTOR.md and carry out"}},
+         {"type": "assistant", "timestamp": "2026-11-25T06:20:00.000Z", "message": {"content": [
+             {"type": "tool_use", "name": "Read", "input": {"file_path": str(d / "agents" / "KITS.md")}}]}}]
+tr.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+act = pipeline.view("thu")["activity"]
+ok(act and act["text"] == "Read: agents/KITS.md" and act["kind"] == "use" and abs(act["t"] - 1795587600) < 1,
+   f"activity sai: {act}")
+with open(tr, "a", encoding="utf-8") as f:
+    f.write(json.dumps({"type": "assistant", "timestamp": "2026-11-25T06:21:00Z", "message": {"content": [
+        {"type": "tool_use", "name": "Write", "input": {"file_path": str(d / "shotlist.md")}}]}}) + "\n")
+ok(pipeline.view("thu")["activity"]["text"] == "Write: shotlist.md", "activity không cập nhật dòng mới")
 for f in ("shotlist.md", "brief_common.md", "brief_A.md", "shot_s01.py", "shot_s02.py"):
     ok((d / "agents" / "samples" / f).is_file(), f"thiếu mẫu {f}")
 ok(not (d / "shotlist.md").exists() and not (d / "shots" / "s01.py").exists(), "mẫu chép nhầm vào project")
@@ -279,11 +312,11 @@ RUNNING = []
 real_fake = agents.start_agent
 
 
-def limited(project, name, tries, after=None):
+def limited(project, name, tries, after=None, effort=None):
     live = [j for j in RUNNING if j.status == "running"]
     if len(live) >= 2:
         raise Busy("Đã có 2 agent đang chạy")
-    j = real_fake(project, name, tries, after)
+    j = real_fake(project, name, tries, after, effort)
     RUNNING.append(j)
     return j
 
@@ -296,6 +329,7 @@ ok(s["steps"]["direct"]["status"] == "ok" and s["step"] == "scenes" and s["statu
 st = {x["name"]: x["status"] for x in v["scenes"]}
 ok(st == {"A": "running", "B": "running", "C": "pending"}, f"hàng đợi sai: {st}")
 ok("Đã có 2 agent" in s["message"], "message không nói lý do chờ")
+ok(RUNNING[0].params["effort"] == "high" and "activity" in v["scenes"][0], "agent cảnh phải chạy effort high + có activity")
 ok(studio.state("thu")["approvals"]["script"]["valid"], "duyệt kịch bản mất sau khi DIRECTOR ghi shotlist")
 
 ja, jb = RUNNING[0], RUNNING[1]
@@ -432,6 +466,7 @@ raises(ProjectError, pipeline.pause, "thu")
 pipeline.resume("thu")
 s = P()
 ok(s["step"] == "sound" and s["status"] == "running" and LAUNCHED[-1].params["name"] == "SOUND", "resume -> SOUND")
+ok(LAUNCHED[-1].params["effort"] == "medium", "SOUND phải chạy effort medium")
 brief = (d / "agents" / "brief_SOUND.md").read_text(encoding="utf-8")
 ok("$" not in brief and f"{pipeline.duration(d):g} s" in brief, "brief SOUND chưa thay biến")
 ok(agents.brief_files(brief.splitlines()[0]) == ["audio/make_audio.py", "make_captions.py"], "file SOUND sai")

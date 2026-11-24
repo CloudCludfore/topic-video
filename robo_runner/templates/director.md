@@ -10,7 +10,9 @@ agents/progress_DIRECTOR.md.
 ## Read first
 - script.txt (one sentence per line) and vieneu/starts.json: `starts[i] = [t0, t1]` is when sentence i+1 is spoken
   (seconds). words.json has per-word timing if you need finer cuts. The video lasts $seconds s (DUR in build2.py).
-- agents/API.md (lib.py API) and the docstrings of: $kits
+- agents/API.md (lib.py API) and agents/KITS.md (every public helper of shots/kit_*.py with its signature and
+  docstring). These two catalogues are complete: do NOT grep or read lib.py / shots/kit_*.py to discover helpers;
+  open one kit file only if a specific helper you plan to use needs a closer look.
 - Format samples from an older, finished project (format only — do NOT reuse its story, cast or shots):
   agents/samples/shotlist.md, agents/samples/brief_common.md, agents/samples/brief_A.md and the finished shot files
   agents/samples/shot_*.py.
@@ -29,7 +31,7 @@ agents/progress_DIRECTOR.md.
 
 ## 2. agents/brief_common.md
 Shared rules for all scene agents, adapted from agents/samples/brief_common.md: working dir $workdir, which files to
-read, file layout of a shot file, ox/H/timing rules, camera call, backgrounds, faces, captions zone, the test command
+read (always agents/API.md and agents/KITS.md instead of grepping the kits), file layout of a shot file, ox/H/timing rules, camera call, backgrounds, faces, captions zone, the test command
 `"$blender" -b --factory-startup -P build2.py -- $workdir/agents/out_<NAME> test 40 sNN,sMM`, what "done" means and
 the progress note rule. Tell agents to look at agents/samples/shot_*.py as examples of finished shot files.
 
@@ -41,6 +43,9 @@ the progress note rule. Tell agents to look at agents/samples/shot_*.py as examp
 - Then: "Read agents/brief_common.md first and follow it (NAME=A)." + which shotlist rows to build + anything special
   (props to build inline, tricky animation) + "Test command shot list: s01,s02,s03".
 - Every shot in shotlist.md must appear in exactly one brief.
+
+Work efficiently: read the inputs above once, then write shotlist.md right away (in one go) before the briefs.
+Do not explore the rest of the repository.
 
 Check before you stop: count the table rows and the shots listed in the brief titles; they must match 1:1.
 Append one line to agents/progress_DIRECTOR.md after each of the 3 parts, then stop.

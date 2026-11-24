@@ -10,6 +10,7 @@ import shutil
 import unicodedata
 from pathlib import Path
 
+import agents
 from projects import PROJECT_RE, ROBO_ROOT, ProjectError, state_dir
 
 TEMPLATE = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")
@@ -65,6 +66,10 @@ def create(name: str) -> dict:
         text = KEY_LINE_RE.sub("KEY = set()  # chữ tô đỏ trong phụ đề (điền sau khi có kịch bản)",
                                c.read_text(encoding="utf-8"), count=1)
         c.write_text(text, encoding="utf-8", newline="")
+        r = tmp / "agents" / "run_agent.sh"
+        text = r.read_text(encoding="utf-8")
+        if text.count(agents.EFFORT_FLAG) == 1:  # cho runner chọn effort theo loại agent (mặc định vẫn high)
+            r.write_text(text.replace(agents.EFFORT_FLAG, agents.EFFORT_VAR), encoding="utf-8", newline="")
         (tmp / "idea.md").write_text("", encoding="utf-8")
         if dest.exists():  # kiểm lại ngay trước khi đổi tên
             raise ProjectError("Thư mục project đã tồn tại")

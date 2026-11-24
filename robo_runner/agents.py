@@ -10,6 +10,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import jobs
@@ -20,6 +21,25 @@ GIT_BASH = os.getenv("GIT_BASH_EXE", r"C:\Program Files\Git\bin\bash.exe")
 CLAUDE_PROJECTS = Path(os.getenv("CLAUDE_PROJECTS_DIR", Path.home() / ".claude" / "projects"))
 MAX_AGENTS = 2
 WARN_AFTER = 600  # giây: cảnh báo agent chạy lâu
+EFFORTS = ("low", "medium", "high")
+EFFORT_FLAG = "--effort high"
+EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
+
+
+def patch_effort(project: str) -> bool:
+    """Vá agents/run_agent.sh của project cho đọc mức effort từ AGENT_EFFORT (mặc định vẫn high).
+    Chỉ dùng cho project do quy trình tạo; không vá khi có agent của project đang chạy (bash đọc script dần)."""
+    f = _agents_dir(project) / "run_agent.sh"
+    text = f.read_text(encoding="utf-8")
+    if EFFORT_VAR in text:
+        return True
+    if text.count(EFFORT_FLAG) != 1:
+        return False
+    with jobs.LOCK:
+        if any(j.kind == "agent" and j.project == project and j.status == "running" for j in jobs.JOBS.values()):
+            return False
+        f.write_text(text.replace(EFFORT_FLAG, EFFORT_VAR), encoding="utf-8", newline="")
+    return True
 
 NAME_RE = re.compile(r"[A-Z][A-Z0-9]{0,15}", re.ASCII)
 TRY_RE = re.compile(r"^try (\d+): (\w+)")
@@ -158,8 +178,12 @@ def _agent_end(job: Job) -> None:
         job.message = f"Xong sau {job.done} lần chạy" if job.done else "Xong"
 
 
-def start_agent(project: str, name: str, tries: int, after=None) -> Job:
-    """after(job): gọi sau _agent_end khi tiến trình kết thúc (pipeline dùng để đi bước tiếp)."""
+def start_agent(project: str, name: str, tries: int, after=None, effort: str | None = None) -> Job:
+    """after(job): gọi sau _agent_end khi tiến trình kết thúc (pipeline dùng để đi bước tiếp).
+    effort: mức suy nghĩ (low|medium|high) truyền qua AGENT_EFFORT; chỉ có tác dụng với run_agent.sh đã vá
+    (patch_effort), bản gốc luôn dùng high."""
+    if effort is not None and effort not in EFFORTS:
+        raise ProjectError("effort không hợp lệ")
     _check_name(name)
     d = project_dir(project)
     ad = _agents_dir(project)
@@ -193,7 +217,9 @@ def start_agent(project: str, name: str, tries: int, after=None) -> Job:
                   total=tries, message="Lần 1 đang chạy")
         job.on_end = _agent_end if after is None else (lambda j: (_agent_end(j), after(j)))
         cmd = [GIT_BASH, "agents/run_agent.sh", f"agents/{bf.name}", name, str(tries)]
-        return jobs._start(job, cmd, d, _agent_line)
+        if effort:
+            job.params["effort"] = effort
+        return jobs._start(job, cmd, d, _agent_line, env={"AGENT_EFFORT": effort} if effort else None)
 
 
 # ---------- log trực tiếp ----------
@@ -350,3 +376,27 @@ def agent_log(project: str, name: str, since: int = 0) -> dict:
     return {"name": name, "job": _job_view(job), "entries": entries[since:], "next": len(entries),
             "sessions": [s.stem for s in sessions], "err": err, "progress": progress, "result": result,
             "problem": problem, "images": _images(ad, name), "now": time.time(), "warn_after": WARN_AFTER}
+
+
+def _epoch(ts) -> float | None:
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def activity(project: str, name: str, job: Job | None) -> dict | None:
+    """Việc agent làm gần nhất (dòng cuối transcript phiên đang chạy): {"t": epoch, "kind", "text"}."""
+    if not job or job.status != "running":
+        return None
+    try:
+        sessions = _sessions(project, name, job)
+    except OSError:
+        return None
+    if not sessions:
+        return None
+    root = project_dir(project)
+    for e in reversed(_parse(sessions[-1], root)):
+        if e["kind"] != "session":
+            return {"t": _epoch(e["t"]), "kind": e["kind"], "text": e["text"], "n": len(sessions)}
+    return {"t": None, "kind": "session", "text": "đang mở phiên", "n": len(sessions)}

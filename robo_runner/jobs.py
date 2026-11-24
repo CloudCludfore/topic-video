@@ -83,12 +83,12 @@ def _env() -> dict:
     return env
 
 
-def _start(job: Job, cmd: list[str], cwd: Path, on_line) -> Job:
+def _start(job: Job, cmd: list[str], cwd: Path, on_line, env: dict | None = None) -> Job:
     logdir = state_dir(job.project) / "logs"
     logdir.mkdir(exist_ok=True)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     job.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, env=_env(), creationflags=flags)
+                                stdin=subprocess.DEVNULL, env={**_env(), **(env or {})}, creationflags=flags)
     JOBS[job.id] = job
     threading.Thread(target=_pump, args=(job, logdir / f"{job.id}.log", on_line), daemon=True).start()
     return job
