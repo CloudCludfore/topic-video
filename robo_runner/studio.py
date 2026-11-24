@@ -17,7 +17,7 @@ import jobs
 from projects import SHOT_RE, ProjectError, _shot_image, project_dir, shots, state_dir
 
 MAX_TEXT = 300_000
-FILE_KEY_RE = re.compile(r"shotlist|script|brief_(?:[A-Z][A-Z0-9]{0,15}|common)", re.ASCII)
+FILE_KEY_RE = re.compile(r"shotlist|script|idea|vieneu|brief_(?:[A-Z][A-Z0-9]{0,15}|common)", re.ASCII)
 _LOCK = threading.Lock()
 
 BRIEF_TEMPLATE = """# Task {name} — <mục tiêu một câu> (edit ONLY shots/sNN.py, shots/sNN.py)
@@ -42,6 +42,10 @@ def _file_path(project: str, key: str) -> Path:
         return d / "shotlist.md"
     if key == "script":
         return d / "script.txt"
+    if key == "idea":
+        return d / "idea.md"
+    if key == "vieneu":
+        return d / "vieneu" / "script.txt"
     return d / "agents" / f"{key}.md"
 
 
@@ -71,6 +75,9 @@ def write_file(project: str, key: str, text: str, base_mtime_ns: str | None) -> 
         if key.startswith("brief_") and jobs._running(
                 lambda j: j.project == project and j.kind == "agent" and j.params.get("name") == key[6:]):
             raise jobs.Busy(f"Agent {key[6:]} đang chạy; hủy hoặc chờ xong rồi mới sửa brief")
+        if key in ("script", "vieneu", "idea") and jobs._running(
+                lambda j: j.project == project and (j.kind == "tts" or j.params.get("name") == "WRITER")):
+            raise jobs.Busy("WRITER / tạo giọng đang chạy; chờ xong rồi mới sửa kịch bản")
     with _LOCK:
         exists = p.is_file()
         if base_mtime_ns is None:

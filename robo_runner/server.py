@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field
 import agents
 import audio
 import jobs
+import pipeline
 import publish
+import scaffold
 import studio
 from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
                       state_dir)
@@ -231,6 +233,53 @@ def approve(p: str, req: ApproveReq):
 @app.put("/projects/{p}/review/{shot}")
 def review(p: str, shot: str, req: ReviewReq):
     return _call(studio.review, p, shot, req.ok, req.note)
+
+
+# ---------- GĐ6: video mới + quy trình tự động ----------
+
+class NewProjectReq(BaseModel):
+    name: str = Field(pattern="^[a-z0-9_]{1,64}$")
+
+
+class PipelineStartReq(BaseModel):
+    mode: str = Field(pattern="^(idea|suggest)$")
+    text: str = Field(default="", max_length=pipeline.MAX_IDEA)
+    mood: str = Field(default="", max_length=pipeline.MAX_MOOD)
+    seconds: int = Field(default=60, ge=30, le=90)
+
+
+class PickReq(BaseModel):
+    index: int = Field(ge=0, le=pipeline.N_IDEAS - 1)
+    text: str = Field(default="", max_length=pipeline.MAX_IDEA)
+
+
+@app.post("/projects")
+def project_new(req: NewProjectReq):
+    return _call(scaffold.create, req.name)
+
+
+@app.get("/projects/{p}/pipeline")
+def pipeline_get(p: str):
+    return _call(pipeline.view, p)
+
+
+@app.post("/projects/{p}/pipeline/start")
+def pipeline_start(p: str, req: PipelineStartReq):
+    return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds)
+
+
+@app.post("/projects/{p}/pipeline/pick")
+def pipeline_pick(p: str, req: PickReq):
+    return _call(pipeline.pick, p, req.index, req.text)
+
+
+@app.post("/projects/{p}/pipeline/{action}")
+def pipeline_action(p: str, action: str):
+    fn = {"approve": pipeline.approve, "cancel": pipeline.cancel, "retry": pipeline.retry,
+          "rewrite": pipeline.rewrite}.get(action)
+    if not fn:
+        raise HTTPException(404, "Không có thao tác này")
+    return _call(fn, p)
 
 
 class PublishReq(BaseModel):

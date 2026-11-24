@@ -2,13 +2,14 @@
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
-  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"], ["publish", "Đăng"]];
-  const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
+  const TABS = [["flow", "Quy trình"], ["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"], ["publish", "Đăng"]];
+  const KIND = { tts: "Tạo giọng", test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
-               files: {}, briefEdit: "", audio: null, pub: null };
+               files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 60 }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -54,7 +55,9 @@
         el("p", { class: "robo-health", id: "robo-health", role: "status" }, "Đang kiểm tra runner...")),
       el("div", { class: "robo-layout" },
         el("nav", { class: "robo-projects", "aria-label": "Project" },
-          el("h3", {}, "Project"), el("ul", { id: "robo-plist" })),
+          el("h3", {}, "Project"),
+          el("button", { type: "button", class: "small", on: { click: newProject } }, "+ Video mới"),
+          el("ul", { id: "robo-plist" })),
         el("div", { class: "robo-main", id: "robo-main" },
           el("p", { class: "hint" }, "Chọn một project bên trái."))));
   }
@@ -129,9 +132,10 @@
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
       el("div", { role: "tabpanel", class: "robo-panel" },
-        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : st.tab === "publish" ? publishTab() : composeTab()));
+        st.tab === "flow" ? flowTab() : st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : st.tab === "publish" ? publishTab() : composeTab()));
     renderJob();
     if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
+    if (st.tab === "flow") scheduleFlow(0); else clearTimeout(st.flowTimer);
   }
 
   const resInput = (id, val, label) => el("label", { class: "inline" }, label,
@@ -563,6 +567,216 @@
   function staleNote(a) {
     return a && !a.valid ? el("p", { class: "warn-text" }, `Đã duyệt lúc ${fmtAt(a.at)} nhưng sau đó đã đổi: `,
       a.changed.join(", "), a.n_changed > a.changed.length ? ` … (+${a.n_changed - a.changed.length})` : "", ". Cần duyệt lại.") : null;
+  }
+
+  // ---------- tab Quy trình (GĐ6): ý tưởng -> WRITER -> duyệt kịch bản -> giọng ----------
+  const STEP_LABEL = { ideas: "AI gợi ý 5 ý tưởng", pick: "Chọn ý tưởng", script: "AI viết kịch bản", approve_script: "Duyệt kịch bản",
+    tts: "Tạo giọng VieNeu", direct: "Shotlist + brief (DIRECTOR)", scenes: "Agent dựng cảnh", test: "Render test",
+    sheet: "Contact sheet", approve_shots: "Duyệt hình", full: "Render full", sound: "Âm thanh (SOUND)", audio: "Trộn âm",
+    captions: "Phụ đề", compose: "Ghép mp4", publish: "Soạn đăng" };
+  const STEP_STATUS = { pending: ["", "chờ"], running: ["run", "đang chạy"], ok: ["ok", "xong"], waiting: ["warn", "chờ bạn"],
+    failed: ["bad", "lỗi"], cancelled: ["bad", "đã hủy"], skipped: ["", "bỏ qua"], paused: ["warn", "tạm dừng"] };
+
+  function flowTab() {
+    if (!st.flow) st.flow = newFlow();
+    return el("div", { id: "flow-panel" }, st.flow.view ? flowView() : el("p", { class: "hint" }, "Đang tải quy trình..."));
+  }
+  function paintFlow() { q("#flow-panel")?.replaceChildren(...[flowView()].flat().filter(Boolean)); }
+
+  function scheduleFlow(ms) {
+    clearTimeout(st.flowTimer);
+    st.flowTimer = setTimeout(pollFlow, ms);
+  }
+  async function pollFlow() {
+    if (!st.active || st.tab !== "flow" || !st.project) return;
+    const project = st.project;
+    await loadFlow();
+    if (project !== st.project || st.tab !== "flow") return;
+    scheduleFlow(st.flow?.view?.pipeline?.status === "running" ? 3000 : 15000);
+  }
+
+  async function loadFlow() {
+    const project = st.project;
+    let v;
+    try { v = await api(`/projects/${project}/pipeline`); } catch (e) { say(e.message, true); return; }
+    if (project !== st.project || !st.flow) return;
+    const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
+    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, v.job?.status, v.job?.message, v.script_problems]);
+    if (f.view && sig === f.sig) { f.view = v; return; }
+    if (old && (old.step !== p?.step || old.status !== p?.status)) {
+      // WRITER vừa ghi file: bỏ bản cache chưa sửa để editor đọc lại bản mới
+      for (const k of ["script", "vieneu", "idea"]) if (st.files[k] && !st.files[k].dirty) delete st.files[k];
+    }
+    if (!(p?.step === "pick" && p.status === "waiting")) { f.pickIdx = null; f.pickText = ""; }
+    const wasRunning = old?.status === "running";
+    f.view = v; f.sig = sig;
+    paintFlow();
+    if (wasRunning && p?.status !== "running") { loadProjects(); loadHealth(); }
+  }
+
+  function gotoTab(id, label) {
+    return el("button", { type: "button", class: "small secondary", on: { click: () => {
+      if (id === "agents") st.agentSel = "WRITER";
+      st.tab = id; renderProject();
+    } } }, label);
+  }
+
+  function flowView() {
+    const v = st.flow.view, p = v.pipeline;
+    if (!p) return [
+      el("p", { class: "hint" }, "Project chưa có quy trình. Nhập ý tưởng, hoặc để AI gợi ý 5 ý tưởng (từ khoá không bắt buộc)."),
+      startForm()];
+    const idx = (n) => v.steps.indexOf(n);
+    const canRestart = p.status !== "running" && idx(p.step) <= idx("approve_script") && p.steps.approve_script?.status !== "ok";
+    const [cls, label] = STEP_STATUS[p.status] || ["", p.status];
+    const j = v.job;
+    return [
+      el("div", { class: "actions" },
+        el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
+        p.status === "running" ? el("button", { type: "button", class: "small secondary", on: { click: () =>
+          flowAction("cancel", "Hủy bước đang chạy?") } }, "Hủy") : null,
+        ["failed", "cancelled"].includes(p.status) ? el("button", { type: "button", class: "small", on: { click: () =>
+          flowAction("retry", `Chạy lại bước "${STEP_LABEL[p.step] || p.step}"?`) } }, "Chạy lại bước này") : null,
+        j && j.kind === "agent" ? gotoTab("agents", "Xem log WRITER") : null),
+      p.message ? el("p", { class: ["failed", "cancelled"].includes(p.status) ? "err" : "hint" }, p.message) : null,
+      j && j.status === "running" ? el("p", { class: "hint" }, `${KIND[j.kind] || j.kind}: ${j.message}`) : null,
+      p.step === "pick" && p.status === "waiting" ? pickView(p) : null,
+      p.step === "approve_script" && p.status === "waiting" ? approveScriptView(v) : null,
+      p.status === "paused" ? el("section", { class: "flow-gate" },
+        el("p", { class: "hint" }, "Bước tiếp (shotlist, brief, agent dựng cảnh) chưa tự động — làm ở tab Kịch bản và Agent."),
+        el("div", { class: "actions" }, gotoTab("script", "Tab Kịch bản"), gotoTab("agents", "Tab Agent"))) : null,
+      timeline(v),
+      canRestart ? el("details", { class: "flow-restart", open: !["pick", "approve_script"].includes(p.step) },
+        el("summary", {}, "Làm lại từ đầu với ý tưởng khác"), startForm()) : null];
+  }
+
+  function timeline(v) {
+    const p = v.pipeline, now = Date.now() / 1000;
+    return el("ol", { class: "flow-steps" }, v.steps.map((n) => {
+      const s = p.steps[n] || { status: "pending" };
+      const status = n === p.step && p.status === "paused" ? "paused" : s.status;
+      const [cls, label] = STEP_STATUS[status] || ["", status];
+      const todo = s.status === "pending" && v.steps.indexOf(n) >= v.steps.indexOf(v.next_todo);
+      return el("li", { class: `${n === p.step ? "cur" : ""} ${todo ? "todo" : ""}`, "aria-current": n === p.step ? "step" : false },
+        el("span", { class: `badge ${cls}` }, label), " ", STEP_LABEL[n] || n,
+        v.gates.includes(n) ? el("small", { class: "hint" }, " · bạn duyệt") : null,
+        s.started ? el("small", { class: "hint" }, ` · ${fmtTime((s.ended || now) - s.started)}`) : null,
+        todo ? el("small", { class: "hint" }, " · chưa tự động") : null,
+        s.error ? el("div", { class: "err" }, s.error) : null);
+    }));
+  }
+
+  function startForm() {
+    const d = st.flow.draft;
+    const radio = (val, label) => el("label", { class: "inline" },
+      el("input", { type: "radio", name: "flow-mode", value: val, checked: d.mode === val,
+        on: { change: () => { d.mode = val; paintFlow(); } } }), " ", label);
+    const text = el("textarea", { rows: d.mode === "idea" ? 5 : 2, maxlength: 2000, id: "flow-text",
+      placeholder: d.mode === "idea" ? "Nếu ... thì sao? Luật lạ của thế giới, vài tình huống, cú twist cuối." : "để trống để AI tự nghĩ",
+      on: { input: (e) => { d.text = e.target.value; } } });
+    text.value = d.text;
+    const mood = el("input", { type: "text", maxlength: 200, id: "flow-mood", placeholder: "mặc định: hài hước, nhẹ nhàng, có cú bất ngờ ở cuối",
+      value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
+    const sec = el("input", { type: "number", min: 30, max: 90, step: 5, id: "flow-sec", value: d.seconds,
+      on: { input: (e) => { d.seconds = e.target.value; } } });
+    return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); startFlow(); } } },
+      el("div", { class: "actions", role: "radiogroup", "aria-label": "Cách lên ý tưởng" },
+        radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
+      el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
+      el("div", { class: "actions" },
+        el("label", { class: "inline grow" }, "Giọng điệu ", mood),
+        el("label", { class: "inline" }, "Độ dài (giây) ", sec),
+        el("button", { type: "submit" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "Giao WRITER gợi ý ý tưởng")));
+  }
+
+  async function startFlow() {
+    const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
+    if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
+    if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
+    const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
+    const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
+      : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
+    if (!confirm(`${again}${what} Tiếp tục?`)) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds });
+      say("Đã giao cho WRITER");
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
+  }
+
+  function pickView(p) {
+    const f = st.flow;
+    const choose = (i) => { const x = p.ideas[i]; f.pickIdx = i; f.pickText = `${x.title}\n${x.premise}\n${x.pitch}`; paintFlow(); };
+    const ta = el("textarea", { rows: 6, maxlength: 2000, id: "flow-pick", on: { input: (e) => { f.pickText = e.target.value; } } });
+    ta.value = f.pickText;
+    return el("section", { class: "flow-gate" },
+      el("h4", {}, "Chọn một ý tưởng"),
+      el("ol", { class: "idea-list" }, p.ideas.map((x, i) => el("li", { class: f.pickIdx === i ? "sel" : "" },
+        el("strong", {}, x.title), el("p", {}, el("em", {}, x.premise)), el("p", {}, x.pitch),
+        el("button", { type: "button", class: `small ${f.pickIdx === i ? "" : "secondary"}`, "aria-pressed": String(f.pickIdx === i),
+          on: { click: () => choose(i) } }, f.pickIdx === i ? "Đã chọn" : "Chọn")))),
+      f.pickIdx == null ? el("p", { class: "hint" }, "Bấm Chọn ở một thẻ; sửa được nội dung trước khi giao viết.") : [
+        el("label", { for: "flow-pick" }, "Ý tưởng giao cho WRITER (sửa được, lưu vào idea.md)"), ta,
+        el("div", { class: "actions" }, el("button", { type: "button", on: { click: pickIdea } }, "Viết kịch bản"))]);
+  }
+
+  async function pickIdea() {
+    const f = st.flow, text = f.pickText.trim();
+    if (!text) return say("Ý tưởng đang trống", true);
+    if (!confirm("Ghi idea.md và giao WRITER viết kịch bản?")) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/pick`, { index: f.pickIdx, text });
+      say("WRITER đang viết kịch bản");
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
+  }
+
+  function approveScriptView(v) {
+    const probs = v.script_problems || [];
+    const refresh = () => loadFlow();
+    return el("section", { class: "flow-gate" },
+      el("h4", {}, "Duyệt kịch bản"),
+      el("p", { class: "hint" }, "script.txt là lời hiện trên phụ đề; vieneu/script.txt là lời VieNeu đọc — cùng số câu, ",
+        "chỉ khác chỗ cần viết lại cho dễ đọc. Mỗi dòng một câu."),
+      probs.length ? el("ul", { class: "err" }, probs.map((x) => el("li", {}, x))) : el("p", { class: "hint" }, "Kiểm tra kịch bản: OK"),
+      fileEditor("script", { rows: 14, onSaved: refresh }),
+      fileEditor("vieneu", { rows: 14, onSaved: refresh }),
+      el("div", { class: "actions" },
+        el("button", { type: "button", disabled: probs.length > 0, on: { click: approveFlow } }, "Duyệt kịch bản → tạo giọng"),
+        el("button", { type: "button", class: "secondary", on: { click: () =>
+          flowAction("rewrite", "Giao WRITER viết lại kịch bản từ ý tưởng hiện tại? Bản đang có sẽ bị ghi đè.") } }, "Viết lại")));
+  }
+
+  async function approveFlow() {
+    if (["script", "vieneu"].some((k) => st.files[k]?.dirty)) return say("Lưu script.txt / vieneu/script.txt trước khi duyệt", true);
+    if (!confirm("Duyệt kịch bản và tạo giọng VieNeu? Bước này ghi vieneu/trucly/, voice.m4a, words.json và đặt DUR trong build2.py.")) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/approve`);
+      await refreshStudio();
+      say("Đã duyệt kịch bản, đang tạo giọng");
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function flowAction(action, ask) {
+    if (ask && !confirm(ask)) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/${action}`);
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function newProject() {
+    const name = (prompt("Tên project mới (chữ thường a-z, số, dấu _):", "") || "").trim();
+    if (!name) return;
+    if (!/^[a-z0-9_]{1,64}$/.test(name)) return alert("Tên chỉ gồm a-z, 0-9 và _ (tối đa 64 ký tự)");
+    if (anyDirty() && !confirm("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
+    if (!confirm(`Tạo thư mục project mới "${name}" trong robo-videos? (chép khung từ khong_trong_luc, chưa có shot nào)`)) return;
+    try {
+      await post("/projects", { name });
+      st.tab = "flow";
+      location.hash = `#/robo/${name}`;
+    } catch (e) { alert(e.message); }
   }
 
   // ---------- tab Kịch bản ----------
@@ -1092,7 +1306,7 @@
       renderJob();
       if (j.status !== "running") { loadDetail(); loadProjects(); loadHealth(); return; }
       // ảnh khung mới nhất / ảnh shot vừa render: tải lại chi tiết mỗi 5 giây
-      if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["script", "audio", "publish"].includes(st.tab)) {
+      if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["flow", "script", "audio", "publish"].includes(st.tab)) {
         const log = q("#job-log")?.textContent, open = q("#robo-job details")?.open;
         await loadDetail();
         q("#job-log").textContent = log || "";
@@ -1130,7 +1344,7 @@
     await loadProjects();
     if (!project) { q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái.")); return; }
     if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null;
-      st.files = {}; st.briefEdit = ""; }
+      st.files = {}; st.briefEdit = ""; st.flow = newFlow(); clearTimeout(st.flowTimer); }
     await loadDetail();
     if (changed) attachRunningJob();
   }
@@ -1141,6 +1355,7 @@
     clearInterval(st.healthTimer);
     clearTimeout(st.pollTimer);
     clearTimeout(st.agentTimer);
+    clearTimeout(st.flowTimer);
   }
 
   window.addEventListener("beforeunload", (e) => { if (st.active && anyDirty()) { e.preventDefault(); e.returnValue = ""; } });

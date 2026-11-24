@@ -36,7 +36,7 @@ async def _runner(method: str, path: str, *, json=None, params=None, content=Non
 
 
 AGENT_RE = re.compile(r"[A-Z][A-Z0-9]{0,15}")
-FILE_KEY_RE = re.compile(r"shotlist|script|brief_(?:[A-Z][A-Z0-9]{0,15}|common)", re.ASCII)
+FILE_KEY_RE = re.compile(r"shotlist|script|idea|vieneu|brief_(?:[A-Z][A-Z0-9]{0,15}|common)", re.ASCII)
 SHOT_RE = re.compile(r"s\d{2}", re.ASCII)
 
 
@@ -124,6 +124,17 @@ async def publish_thumb(p: str, request: Request):
                          headers={"Content-Type": "application/octet-stream"})
 
 
+@router.post("/projects")
+async def project_new(request: Request):
+    body = await _body(request)
+    return await _runner("POST", "/projects", json={"name": _project(str(body.get("name", "")))})
+
+
+@router.get("/projects/{p}/pipeline")
+async def pipeline(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}/pipeline")
+
+
 @router.get("/projects/{p}/state")
 async def state(p: str):
     return await _runner("GET", f"/projects/{_project(p)}/state")
@@ -140,7 +151,8 @@ async def review(p: str, shot: str, request: Request):
 async def project_action(p: str, action: str, request: Request):
     if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve",
                       "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum",
-                      "publish/export", "publish/refs"):
+                      "publish/export", "publish/refs", "pipeline/start", "pipeline/pick",
+                      "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 

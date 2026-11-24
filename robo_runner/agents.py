@@ -158,7 +158,8 @@ def _agent_end(job: Job) -> None:
         job.message = f"Xong sau {job.done} lần chạy" if job.done else "Xong"
 
 
-def start_agent(project: str, name: str, tries: int) -> Job:
+def start_agent(project: str, name: str, tries: int, after=None) -> Job:
+    """after(job): gọi sau _agent_end khi tiến trình kết thúc (pipeline dùng để đi bước tiếp)."""
     _check_name(name)
     d = project_dir(project)
     ad = _agents_dir(project)
@@ -190,7 +191,7 @@ def start_agent(project: str, name: str, tries: int) -> Job:
         job = Job(uuid.uuid4().hex[:10], project, "agent",
                   {"name": name, "brief": bf.name, "tries": tries, "files": files, "tries_done": 0},
                   total=tries, message="Lần 1 đang chạy")
-        job.on_end = _agent_end
+        job.on_end = _agent_end if after is None else (lambda j: (_agent_end(j), after(j)))
         cmd = [GIT_BASH, "agents/run_agent.sh", f"agents/{bf.name}", name, str(tries)]
         return jobs._start(job, cmd, d, _agent_line)
 
