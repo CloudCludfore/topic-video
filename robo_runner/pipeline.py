@@ -48,6 +48,7 @@ AFTER_SHOTS = STEPS[STEPS.index("full"):]
 DIRECTOR = "DIRECTOR"
 DIRECTOR_TRIES = 2
 SCENE_TRIES = 3
+SCENE_RELAUNCH = 2  # agent báo xong nhưng thiếu file shot (thường do bị ngắt rồi chỉ phân tích): tự chạy lại tối đa N lần
 SOUND = "SOUND"
 SOUND_TRIES = 2
 PUBLISHER = "PUBLISHER"
@@ -385,7 +386,7 @@ def _run_scenes(project: str, s: dict) -> None:
         raise ProjectError("Chưa có kế hoạch agent cảnh (chạy lại DIRECTOR)")
     for a in sc["agents"].values():
         if a["status"] != "ok":
-            a.update(status="pending", job=None, error=None, started=None, ended=None)
+            a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, note=None)
     sc["cancel"] = False
     _set(s, "scenes", "running")
     _fill(project, s)
@@ -456,12 +457,24 @@ def _scene_end(project: str, name: str, job: Job) -> None:
         elif job.status != "done":
             a.update(status="failed", error=job.message)
         elif missing := [x for x in a["shots"] if not (d / "shots" / f"{x}.py").is_file()]:
-            a.update(status="failed", error=f"Agent xong nhưng thiếu {', '.join(missing)}")
+            n = a.get("relaunch", 0)
+            if n < SCENE_RELAUNCH and not sc_cancelled(s):
+                a.update(status="pending", job=None, error=None, relaunch=n + 1,
+                         note=f"Lần trước agent dừng khi còn thiếu {', '.join(missing)} → tự chạy lại ({n + 1}/{SCENE_RELAUNCH})")
+                _fill(project, s)
+                _save(project, s)
+                return
+            a.update(status="failed", error=f"Agent xong nhưng thiếu {', '.join(missing)}"
+                     + (f" (đã tự chạy lại {n} lần)" if n else ""))
         else:
             a.update(status="ok", error=None)
         a["ended"] = time.time()
         _fill(project, s)
         _save(project, s)
+
+
+def sc_cancelled(s: dict) -> bool:
+    return bool(s.get("scenes", {}).get("cancel"))
 
 
 def _cancel_scenes(project: str, s: dict) -> None:
@@ -922,6 +935,7 @@ def view(project: str) -> dict:
             out["script_problems"] = script_problems(project)
         if sc := s.get("scenes"):
             out["scenes"] = [{"name": n, **{k: a[k] for k in ("shots", "status", "error", "started", "ended")},
+                              "note": a.get("note"),
                               "job": agents._job_view(jobs.JOBS.get(a["job"] or "")),
                               "activity": agents.activity(project, n, jobs.JOBS.get(a["job"] or ""))}
                              for n, a in sc["agents"].items()]

@@ -339,9 +339,16 @@ finish(ja)
 st = {x["name"]: x["status"] for x in pipeline.view("thu")["scenes"]}
 ok(st == {"A": "ok", "B": "running", "C": "running"}, f"A xong không chạy C: {st}")
 jc = RUNNING[2]
-finish(jb)  # B xong nhưng không ghi s03/s04 -> failed
-st = {x["name"]: x["status"] for x in pipeline.view("thu")["scenes"]}
-ok(st["B"] == "failed", "agent thiếu file shot không bị lỗi")
+finish(jb)  # B "xong" nhưng không ghi s03/s04 -> tự chạy lại (tối đa SCENE_RELAUNCH lần) rồi mới failed
+sb = {x["name"]: x for x in pipeline.view("thu")["scenes"]}["B"]
+ok(sb["status"] == "running" and RUNNING[-1].params["name"] == "B" and "s03, s04" in sb["note"] and not sb["error"],
+   f"agent thiếu shot phải được tự chạy lại: {sb}")
+for i in range(pipeline.SCENE_RELAUNCH):
+    finish(RUNNING[-1])
+sb = {x["name"]: x for x in pipeline.view("thu")["scenes"]}["B"]
+ok(sb["status"] == "failed" and f"đã tự chạy lại {pipeline.SCENE_RELAUNCH} lần" in sb["error"],
+   f"hết lượt tự chạy lại phải failed: {sb}")
+ok(sum(j.params["name"] == "B" for j in RUNNING) == 1 + pipeline.SCENE_RELAUNCH, "số lần chạy B sai")
 ok(P()["status"] == "running", "còn C đang chạy mà đã dừng")
 finish(jc, "error", "agent lỗi")
 s = P()

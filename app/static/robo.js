@@ -602,7 +602,7 @@
     if (project !== st.project || !st.flow) return;
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
     const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems,
-      v.scenes?.map((a) => [a.status, a.error, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
+      v.scenes?.map((a) => [a.status, a.error, a.note, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
       v.activity?.t, v.activity?.text,
       // có agent đang chạy: vẽ lại mỗi ~15 s để "… trước" không đứng yên
       v.activity || v.scenes?.some((a) => a.activity) ? Math.floor(Date.now() / 15000) : 0]);
@@ -793,6 +793,7 @@
           a.started ? el("small", { class: "hint" }, ` · ${fmtTime((a.ended || now) - a.started)}`) : null,
           a.job || a.status !== "pending" ? gotoTab("agents", "Log", a.name) : null,
           a.activity ? activityLine(a.activity) : null,
+          a.note && !a.error ? el("div", { class: "hint" }, a.note) : null,
           a.error ? el("div", { class: "err" }, a.error) : null);
       })));
   }
