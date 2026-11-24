@@ -9,13 +9,14 @@ import os
 import urllib.error
 import urllib.request
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 
 import agents
 import audio
 import jobs
+import publish
 import studio
 from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
                       state_dir)
@@ -230,6 +231,47 @@ def approve(p: str, req: ApproveReq):
 @app.put("/projects/{p}/review/{shot}")
 def review(p: str, shot: str, req: ReviewReq):
     return _call(studio.review, p, shot, req.ok, req.note)
+
+
+class PublishReq(BaseModel):
+    heading: str = ""
+    title: str = ""
+    alts: list[str] = []
+    description: str = ""
+    tags: list[str] = []
+    thumb_prompt: str = ""
+
+
+class RefsReq(BaseModel):
+    frames: list[int] = Field(min_length=3, max_length=3)
+
+
+@app.get("/projects/{p}/publish")
+def publish_get(p: str):
+    return _call(publish.info, p)
+
+
+@app.put("/projects/{p}/publish")
+def publish_put(p: str, req: PublishReq):
+    return _call(publish.save, p, req.model_dump())
+
+
+@app.post("/projects/{p}/publish/export")
+def publish_export(p: str):
+    return _call(publish.export_md, p)
+
+
+@app.post("/projects/{p}/publish/refs")
+def publish_refs(p: str, req: RefsReq):
+    return _call(publish.make_refs, p, req.frames)
+
+
+@app.put("/projects/{p}/publish/thumbnail")
+async def publish_thumb(p: str, request: Request):
+    if int(request.headers.get("content-length") or 0) > publish.MAX_THUMB:
+        raise HTTPException(413, "Ảnh quá 20 MB")
+    data = await request.body()
+    return _call(publish.save_thumbnail, p, data)
 
 
 @app.get("/jobs")

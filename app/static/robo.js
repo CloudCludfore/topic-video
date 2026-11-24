@@ -2,13 +2,13 @@
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
-  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"]];
+  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"], ["publish", "Đăng"]];
   const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
-               files: {}, briefEdit: "", audio: null };
+               files: {}, briefEdit: "", audio: null, pub: null };
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -129,7 +129,7 @@
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
       el("div", { role: "tabpanel", class: "robo-panel" },
-        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : composeTab()));
+        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : st.tab === "publish" ? publishTab() : composeTab()));
     renderJob();
     if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
   }
@@ -430,7 +430,7 @@
     "So với refs/sheets/.",
   ];
   const fmtAt = (t) => t ? new Date(t * 1000).toLocaleString("vi-VN") : "";
-  const anyDirty = () => Object.values(st.files).some((f) => f.dirty);
+  const anyDirty = () => Object.values(st.files).some((f) => f.dirty) || !!st.pub?.dirty;
 
   // markdown tối giản (tiêu đề, bảng, danh sách, đoạn; **đậm**, `code`) dựng bằng DOM, không dùng innerHTML
   function mdInline(s) {
@@ -799,6 +799,238 @@
     try { await post(`/projects/${st.project}/audio/spectrum`); say("Đã vẽ spectrogram"); loadAudio(); } catch (e) { say(e.message, true); }
   }
 
+  // ---------- đăng (WORKFLOW mục 10–11) ----------
+  const REF_LABEL = ["mở đầu", "cao trào", "kết"];
+  const EMOJI_RE = /\p{Extended_Pictographic}/gu;
+  const chars = (s) => Array.from(s).length;
+
+  function publishTab() {
+    if (!(st.pub?.project === st.project && st.pub.dirty)) loadPublish();
+    return [el("div", { id: "pub-panel" }, st.pub?.project === st.project && st.pub.info ? pubView() : el("p", { class: "hint" }, "Đang tải..."))];
+  }
+
+  async function loadPublish() {
+    const p = st.project;
+    try {
+      const info = await api(`/projects/${p}/publish`);
+      if (p !== st.project || (st.pub?.project === p && st.pub.dirty)) return;
+      setPub(p, info);
+    } catch (e) {
+      st.pub = { project: p, error: e.message };
+    }
+    q("#pub-panel")?.replaceChildren(pubView());
+  }
+
+  function setPub(p, info) {
+    const old = st.pub?.project === p ? st.pub : null;
+    const f = info.frames || 0;
+    st.pub = { project: p, info, draft: structuredClone(info.data), dirty: false,
+               refs: old?.refs || info.refs_meta?.frames?.slice() || (f ? [1, Math.round(f / 2), f] : [null, null, null]),
+               cur: old?.cur || (f ? Math.round(f / 2) : 1) };
+  }
+
+  function defaultPrompt(d) {
+    return `Dùng 3 ảnh tham chiếu đính kèm (cảnh trong video). Vẽ ảnh thumbnail DỌC tỉ lệ 9:16 cho YouTube Shorts, ` +
+      `phong cách đồ hoạ Roblox giống hệt ảnh tham chiếu (nhân vật, màu sắc, bối cảnh). Chủ thể chính ở giữa, khoảnh khắc cao trào, ` +
+      `biểu cảm rõ. Chữ tiêu đề tiếng Việt lớn, đậm, dễ đọc, đúng dấu từng chữ: "${(d.title || "").replace(/#\S+/g, "").replace(EMOJI_RE, "").trim()}". ` +
+      `Để trống 20% phía dưới ảnh (không chữ, không chi tiết quan trọng).`;
+  }
+
+  function pubText(d) {
+    return `${d.title}\n\n${d.description.trim()}\n\n${d.tags.join(", ")}`;
+  }
+
+  function pubChecks() {
+    const d = st.pub.draft, tmax = st.pub.info.title_max;
+    const n = chars(d.title), em = (d.title.match(EMOJI_RE) || []).length;
+    const tagLen = d.tags.join(",").length;
+    const item = (ok, text, warn) => el("li", { class: ok ? "ok" : warn ? "warn" : "err" }, ok ? "✓ " : "✗ ", text);
+    return el("ul", { class: "checks" },
+      item(n > 0 && n <= tmax, `Tiêu đề ${n}/${tmax} ký tự`),
+      item(/#shorts\b/i.test(d.title), "Tiêu đề có #shorts"),
+      item(em >= 1 && em <= 2, `1–2 emoji (đang có ${em})`, true),
+      item(d.tags.length >= 10 && d.tags.length <= 20, `${d.tags.length} tag (cần 10–20)`),
+      item(tagLen <= 500, `Tổng độ dài tag ${tagLen}/500`),
+      item(/(^|\s)#\S/.test(d.description), "Mô tả có dòng hashtag", true),
+      item(d.description.trim().length > 0 && d.description.trim().length <= 5000, `Mô tả ${d.description.trim().length} ký tự`));
+  }
+
+  function pubDirty() {
+    st.pub.dirty = true;
+    q("#pub-checks")?.replaceChildren(pubChecks());
+    const s = q("#pub-state");
+    if (s) s.replaceChildren(el("span", { class: "badge warn" }, "chưa lưu"));
+  }
+
+  async function copy(text, what) {
+    try { await navigator.clipboard.writeText(text); say(`Đã copy ${what}`); } catch { say("Trình duyệt không cho copy", true); }
+  }
+
+  function pubView() {
+    const P = st.pub;
+    if (P.error) return el("p", { class: "err" }, P.error);
+    const I = P.info, d = P.draft, F = I.files;
+    const field = (key, label, attrs = {}, multi = false) => {
+      const input = el(multi ? "textarea" : "input", { ...attrs, on: { input: (e) => {
+        const v = e.target.value;
+        d[key] = key === "alts" ? v.split("\n") : key === "tags" ? v.split(/[,\n]/).map((t) => t.trim()).filter(Boolean) : v;
+        pubDirty();
+      } } });
+      input.value = key === "alts" ? d.alts.join("\n") : key === "tags" ? d.tags.join(", ") : d[key];
+      return el("label", { class: "field" }, el("span", {}, label), input);
+    };
+    const mdState = !I.md.exists ? el("span", { class: "badge" }, "chưa có publish.md")
+      : I.md.same ? el("span", { class: "badge ok" }, "publish.md khớp bản soạn") : el("span", { class: "badge warn" }, "publish.md khác bản soạn");
+    const src = { studio: `bản lưu studio ${I.saved_at ? fmtDate(I.saved_at) : ""}`, "publish.md": "đọc từ publish.md (chưa lưu trong studio)", new: "bản mới" }[I.source];
+    return el("div", { class: "pub" },
+      el("section", {},
+        el("h4", {}, "1. Tiêu đề · mô tả · tag"),
+        el("p", { class: "hint" }, "Nguồn: ", src, " · ", mdState, " ", el("span", { id: "pub-state" }, P.dirty ? el("span", { class: "badge warn" }, "chưa lưu") : null)),
+        el("div", { class: "pub-form" },
+          el("div", {},
+            field("heading", "Tên video (dòng # của publish.md)", { maxlength: 200 }),
+            field("title", "Tiêu đề (≤ 60 ký tự, tiếng Việt có dấu, 1–2 emoji, có #shorts)", { maxlength: 300 }),
+            field("alts", "Phương án khác (mỗi dòng một tiêu đề)", { rows: 3 }, true),
+            field("description", "Mô tả (2–3 câu, không lộ kết; dòng cuối là hashtag)", { rows: 6 }, true),
+            field("tags", "Tag (phân cách bằng dấu phẩy; trộn Việt + Anh)", { rows: 3 }, true)),
+          el("div", { id: "pub-checks" }, pubChecks())),
+        el("div", { class: "actions" },
+          el("button", { type: "button", on: { click: savePub } }, "Lưu"),
+          el("button", { type: "button", class: "secondary", on: { click: exportPub } }, "Xuất publish.md"),
+          el("button", { type: "button", class: "secondary", on: { click: () => copy(pubText(d), "tiêu đề + mô tả + tag") } }, "Copy tất cả"),
+          el("button", { type: "button", class: "secondary", on: { click: () => copy(d.title, "tiêu đề") } }, "Copy tiêu đề"),
+          el("button", { type: "button", class: "secondary", on: { click: () => copy(d.description.trim(), "mô tả") } }, "Copy mô tả"),
+          el("button", { type: "button", class: "secondary", on: { click: () => copy(d.tags.join(", "), "tag") } }, "Copy tag")),
+        el("p", { class: "hint" }, "Bản soạn lưu ở output/robo/", st.project, "/publish.json. \"Xuất publish.md\" ghi đè robo-videos/", st.project,
+          "/publish.md (bản cũ chép vào output/robo/", st.project, "/backup/).")),
+      refsSection(),
+      thumbSection(),
+      Object.keys(I.backups || {}).length ? el("p", { class: "hint" }, "Bản sao lưu gần nhất: ",
+        Object.entries(I.backups).map(([k, t]) => `${k} (${fmtDate(t)})`).join(", ")) : null);
+  }
+
+  function refsSection() {
+    const P = st.pub, I = P.info, n = I.frames;
+    if (!n) return el("section", {}, el("h4", {}, "2. Ảnh tham chiếu"), el("p", { class: "hint" }, "Chưa có frames/ (render full trước)."));
+    const frameSrc = (k) => fileUrl("robo", `frames/${String(k).padStart(4, "0")}.png`, 1);
+    const img = el("img", { class: "pub-frame", src: frameSrc(P.cur), alt: "Khung đang chọn" });
+    const lab = el("span", {}, "");
+    const setLab = () => lab.replaceChildren(`Khung ${P.cur}/${n} · ${((P.cur - 1) / 30).toFixed(2)} s`);
+    setLab();
+    let t = 0;
+    const slider = el("input", { type: "range", min: 1, max: n, value: P.cur, on: { input: (e) => {
+      P.cur = +e.target.value; setLab();
+      clearTimeout(t); t = setTimeout(() => { img.src = frameSrc(P.cur); }, 150);
+    } } });
+    const slots = el("div", { class: "pub-slots" }, P.refs.map((k, i) => el("figure", {},
+      k ? el("img", { src: frameSrc(k), alt: `Khung ref ${i + 1}`, on: { click: () => { P.cur = k; rerenderPub(); } } }) : el("div", { class: "empty" }, "trống"),
+      el("figcaption", {}, `${i + 1}. ${REF_LABEL[i]}`, k ? ` · khung ${k}` : ""),
+      el("button", { type: "button", class: "secondary", on: { click: () => { P.refs[i] = P.cur; rerenderPub(); } } }, "Lấy khung đang xem"))));
+    const cur = [1, 2, 3].map((i) => F(`thumb/ref_${i}.jpg`)).filter(Boolean);
+    return el("section", {},
+      el("h4", {}, "2. Ảnh tham chiếu (3 khung: mở đầu / cao trào / kết)"),
+      el("div", { class: "pub-picker" },
+        el("div", {}, img, el("div", { class: "pub-slider" }, slider, lab),
+          el("div", { class: "actions" },
+            el("button", { type: "button", class: "secondary", on: { click: () => step(-30) } }, "−1 s"),
+            el("button", { type: "button", class: "secondary", on: { click: () => step(-1) } }, "−1"),
+            el("button", { type: "button", class: "secondary", on: { click: () => step(1) } }, "+1"),
+            el("button", { type: "button", class: "secondary", on: { click: () => step(30) } }, "+1 s"))),
+        el("div", {}, slots,
+          el("div", { class: "actions" },
+            el("button", { type: "button", disabled: P.refs.some((k) => !k), on: { click: exportRefs } }, "Xuất thumb/ref_1..3.jpg"),
+            el("small", { class: "hint" }, " rộng 540 px + thumb/_refs3.jpg ghép ngang")),
+          I.refs_meta ? el("p", { class: "hint" }, `Lần xuất gần nhất: khung ${I.refs_meta.frames.join(", ")} (${fmtDate(I.refs_meta.at)})`) : null,
+          cur.length ? el("div", { class: "pub-cur" }, el("small", { class: "hint" }, "Đang có trong thumb/:"),
+            el("div", {}, cur.map((f) => el("img", { src: fileUrl("robo", f.path, f.mtime), alt: f.path, title: `${f.path} · ${fmtDate(f.mtime)}` })))) : null)));
+    function step(k) { P.cur = Math.min(n, Math.max(1, P.cur + k)); rerenderPub(); }
+  }
+
+  // thông tin file trong thumb/ kèm đường dẫn
+  function F(path) {
+    const f = st.pub.info.files[path];
+    return f ? { ...f, path } : null;
+  }
+
+  function thumbSection() {
+    const P = st.pub, d = P.draft, th = F("thumb/thumbnail.png");
+    const prompt = el("textarea", { rows: 5, on: { input: (e) => { d.thumb_prompt = e.target.value; pubDirty(); } } });
+    prompt.value = d.thumb_prompt || defaultPrompt(d);
+    const ratio = th?.w ? th.w / th.h : null, ok = ratio && Math.abs(ratio - 9 / 16) < 0.02;
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", on: { change: (e) => uploadThumb(e.target) } });
+    return el("section", {},
+      el("h4", {}, "3. Thumbnail"),
+      el("p", { class: "hint" }, "Làm bằng ChatGPT trên Chrome: đính kèm thumb/ref_1..3.jpg (hoặc _refs3.jpg), dán prompt dưới, tải ảnh về rồi chọn file ở đây."),
+      el("label", { class: "field" }, el("span", {}, "Prompt cho ChatGPT (sửa được; lưu cùng bản soạn)"), prompt),
+      el("div", { class: "actions" },
+        el("button", { type: "button", class: "secondary", on: { click: () => copy(prompt.value, "prompt") } }, "Copy prompt"),
+        el("button", { type: "button", class: "secondary", on: { click: () => { prompt.value = defaultPrompt(d); d.thumb_prompt = ""; pubDirty(); } } }, "Prompt mặc định theo tiêu đề")),
+      el("div", { class: "pub-thumb" },
+        th ? el("figure", {}, el("img", { src: fileUrl("robo", th.path, th.mtime), alt: "thumbnail.png" }),
+          el("figcaption", {}, `thumb/thumbnail.png · ${th.w}×${th.h} · ${(th.size / 1024 / 1024).toFixed(1)} MB · ${fmtDate(th.mtime)} `,
+            el("span", { class: `badge ${ok ? "ok" : "warn"}` }, ok ? "9:16" : `tỉ lệ ${ratio?.toFixed(3) ?? "?"} (≠ 9:16)`)))
+          : el("p", { class: "hint" }, "Chưa có thumb/thumbnail.png."),
+        el("label", { class: "field" }, el("span", {}, "Tải lên thumbnail (PNG/JPEG/WebP ≤ 20 MB, lưu thành PNG)"), file)));
+  }
+
+  function rerenderPub() { q("#pub-panel")?.replaceChildren(pubView()); }
+
+  async function savePub() {
+    const P = st.pub, d = P.draft;
+    const body = { ...d, alts: d.alts.map((a) => a.trim()).filter(Boolean), thumb_prompt: d.thumb_prompt || "" };
+    try {
+      const info = await api(`/projects/${P.project}/publish`, { method: "PUT", body });
+      setPub(P.project, info);
+      say("Đã lưu bản soạn đăng");
+      rerenderPub();
+      return true;
+    } catch (e) { say(e.message, true); return false; }
+  }
+
+  async function exportPub() {
+    const P = st.pub;
+    if (P.dirty && !(await savePub())) return;
+    const I = st.pub.info;
+    if (I.md.same) { say("publish.md đã khớp bản soạn, không cần ghi"); return; }
+    if (I.md.exists && !confirm(`Ghi đè robo-videos/${P.project}/publish.md? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
+    try {
+      setPub(P.project, await post(`/projects/${P.project}/publish/export`));
+      say("Đã xuất publish.md");
+      rerenderPub();
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function exportRefs() {
+    const P = st.pub, have = [1, 2, 3].map((i) => F(`thumb/ref_${i}.jpg`)).concat(F("thumb/_refs3.jpg")).filter(Boolean);
+    if (have.length && !confirm(`Ghi đè ${have.map((f) => f.path).join(", ")} bằng khung ${P.refs.join(", ")}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
+    try {
+      const info = await post(`/projects/${P.project}/publish/refs`, { frames: P.refs });
+      const draft = P.dirty ? P.draft : null;
+      setPub(P.project, info);
+      if (draft) { st.pub.draft = draft; st.pub.dirty = true; }
+      say("Đã xuất ảnh ref");
+      rerenderPub();
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function uploadThumb(input) {
+    const P = st.pub, f = input.files[0];
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { say("Ảnh quá 20 MB", true); input.value = ""; return; }
+    if (F("thumb/thumbnail.png") && !confirm(`Ghi đè robo-videos/${P.project}/thumb/thumbnail.png bằng ${f.name}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) { input.value = ""; return; }
+    say("Đang tải thumbnail lên...");
+    try {
+      const res = await fetch(`${API}/projects/${P.project}/publish/thumbnail`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: f });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : res.statusText);
+      const draft = P.dirty ? P.draft : null;
+      setPub(P.project, data);
+      if (draft) { st.pub.draft = draft; st.pub.dirty = true; }
+      say("Đã lưu thumbnail.png");
+      rerenderPub();
+    } catch (e) { say(e.message, true); input.value = ""; }
+  }
+
   // ---------- job ----------
   function jobBox() {
     return el("section", { class: "robo-job", id: "robo-job", hidden: true, "aria-live": "polite" },
@@ -860,7 +1092,7 @@
       renderJob();
       if (j.status !== "running") { loadDetail(); loadProjects(); loadHealth(); return; }
       // ảnh khung mới nhất / ảnh shot vừa render: tải lại chi tiết mỗi 5 giây
-      if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["script", "audio"].includes(st.tab)) {
+      if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["script", "audio", "publish"].includes(st.tab)) {
         const log = q("#job-log")?.textContent, open = q("#robo-job details")?.open;
         await loadDetail();
         q("#job-log").textContent = log || "";

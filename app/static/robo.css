@@ -133,3 +133,35 @@ pre.agent-log { max-height: 420px; }
 .audio .spec { margin: 10px 0 0; }
 .audio .spec img { max-width: 100%; border-radius: 4px; }
 .audio .spec figcaption { font-size: .8rem; margin-bottom: 4px; }
+
+/* tab Đăng */
+.pub section { border-top: 1px solid #2a2f4a; padding: 12px 0; }
+.pub h4 { margin: 0 0 8px; }
+.pub .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.pub .actions button { margin-top: 0; }
+.pub .field { display: block; margin: 0 0 10px; }
+.pub .field > span { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 3px; }
+.pub .field input:not([type=file]), .pub .field textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.pub-form { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
+.pub .checks { list-style: none; padding: 0; margin: 18px 0 0; font-size: .85rem; }
+.pub .checks li { margin: 4px 0; }
+.pub .checks .ok { color: #8ff0b4; }
+.pub .checks .warn { color: #ffd479; }
+.pub .checks .err { color: var(--err); }
+.pub-picker { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; }
+.pub-frame { width: 300px; aspect-ratio: 9 / 16; object-fit: contain; background: #000; border-radius: 6px; display: block; }
+.pub-slider { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: .8rem; }
+.pub-slider input { width: 100%; }
+.pub-slots { display: flex; gap: 10px; flex-wrap: wrap; }
+.pub-slots figure { margin: 0; width: 110px; }
+.pub-slots img, .pub-slots .empty { width: 110px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 4px; background: #000; display: block; cursor: pointer; }
+.pub-slots .empty { display: grid; place-items: center; color: var(--muted); cursor: default; }
+.pub-slots figcaption { font-size: .8rem; margin: 4px 0; }
+.pub-slots button { width: 100%; font-size: .75rem; padding: 4px; }
+.pub-cur div { display: flex; gap: 6px; margin-top: 4px; }
+.pub-cur img { width: 80px; border-radius: 4px; }
+.pub-thumb { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }
+.pub-thumb figure { margin: 0; }
+.pub-thumb img { width: 220px; border-radius: 6px; display: block; }
+.pub-thumb figcaption { font-size: .8rem; margin-top: 4px; max-width: 320px; }
+@media (max-width: 800px) { .pub-form, .pub-picker { grid-template-columns: 1fr; } }

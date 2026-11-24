@@ -19,13 +19,13 @@ MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", "
                ".wav": "audio/wav"}
 
 
-async def _runner(method: str, path: str, *, json=None, params=None):
+async def _runner(method: str, path: str, *, json=None, params=None, content=None, headers=None):
     if not ROBO_RUNNER_TOKEN:
         raise HTTPException(503, "Chưa đặt ROBO_RUNNER_TOKEN trong .env (chạy robo_runner/start.ps1 rồi docker compose up -d)")
     try:
         async with httpx.AsyncClient(base_url=ROBO_RUNNER_URL, timeout=30) as c:
-            r = await c.request(method, path, json=json, params=params,
-                                headers={"X-Runner-Token": ROBO_RUNNER_TOKEN})
+            r = await c.request(method, path, json=json, params=params, content=content,
+                                headers={**(headers or {}), "X-Runner-Token": ROBO_RUNNER_TOKEN})
     except httpx.HTTPError:
         raise HTTPException(503, "Runner chưa bật: chạy robo_runner/start.ps1 trên máy Windows")
     try:
@@ -97,6 +97,33 @@ async def audio(p: str):
     return await _runner("GET", f"/projects/{_project(p)}/audio")
 
 
+@router.get("/projects/{p}/publish")
+async def publish_get(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}/publish")
+
+
+@router.put("/projects/{p}/publish")
+async def publish_put(p: str, request: Request):
+    return await _runner("PUT", f"/projects/{_project(p)}/publish", json=await _body(request))
+
+
+THUMB_MAX = 20 * 1024 * 1024
+
+
+@router.put("/projects/{p}/publish/thumbnail")
+async def publish_thumb(p: str, request: Request):
+    _project(p)
+    if int(request.headers.get("content-length") or 0) > THUMB_MAX:
+        raise HTTPException(413, "Ảnh quá 20 MB")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > THUMB_MAX:
+            raise HTTPException(413, "Ảnh quá 20 MB")
+    return await _runner("PUT", f"/projects/{p}/publish/thumbnail", content=bytes(data),
+                         headers={"Content-Type": "application/octet-stream"})
+
+
 @router.get("/projects/{p}/state")
 async def state(p: str):
     return await _runner("GET", f"/projects/{_project(p)}/state")
@@ -112,7 +139,8 @@ async def review(p: str, shot: str, request: Request):
 @router.post("/projects/{p}/{action:path}")
 async def project_action(p: str, action: str, request: Request):
     if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve",
-                      "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum"):
+                      "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum",
+                      "publish/export", "publish/refs"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 
