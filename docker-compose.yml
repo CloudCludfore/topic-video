@@ -3,12 +3,15 @@ services:
     build: .
     image: topic-video:dev
     ports:
-      - "8000:8000"
+      # Chỉ mở cho máy này; đổi APP_PORT nếu 8000 đang bị uvicorn chạy trực tiếp chiếm
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
     env_file: .env
     environment:
       # Proxy CLIProxyAPI chạy trên máy host, trong container 127.0.0.1 là chính container
       CLAUDE_CLI_BASE_URL: http://host.docker.internal:8317
       GEMINI_IMAGE_BASE_URL: http://host.docker.internal:8317
+      # Token proxy lấy từ biến môi trường Windows nếu không đặt trong .env
+      CLIPROXY_API_KEY: ${CLIPROXY_API_KEY:-}
       # Runner robo-videos trên Windows host (robo_runner/start.ps1)
       ROBO_RUNNER_URL: http://host.docker.internal:8320
       PYTHONUNBUFFERED: "1"
@@ -28,6 +31,15 @@ services:
       # node_modules bản Linux giữ trong volume riêng, không dùng bản Windows trên host
       - remotion_node_modules:/app/remotion/node_modules
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
+    networks:
+      - default
+      # Mạng của container cloudflared, để tunnel gọi được http://topic-video-app-1:8000
+      - cliproxy
+
+networks:
+  cliproxy:
+    name: cliproxy_default
+    external: true
 
 volumes:
   remotion_node_modules:
