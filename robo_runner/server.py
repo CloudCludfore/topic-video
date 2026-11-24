@@ -209,7 +209,7 @@ def review(p: str, shot: str, req: ReviewReq):
 # ---------- GĐ6: video mới + quy trình tự động ----------
 
 class NewProjectReq(BaseModel):
-    name: str = Field(pattern="^[a-z0-9_]{1,64}$")
+    title: str = Field(min_length=1, max_length=scaffold.MAX_TITLE)  # tên tuỳ ý; runner tự đổi sang tên thư mục
 
 
 class PipelineStartReq(BaseModel):
@@ -226,7 +226,7 @@ class PickReq(BaseModel):
 
 @app.post("/projects")
 def project_new(req: NewProjectReq):
-    return _call(scaffold.create, req.name)
+    return _call(scaffold.create_titled, req.title)
 
 
 @app.get("/projects/{p}/pipeline")
@@ -247,7 +247,8 @@ def pipeline_pick(p: str, req: PickReq):
 @app.post("/projects/{p}/pipeline/{action}")
 def pipeline_action(p: str, action: str):
     fn = {"approve": pipeline.approve, "cancel": pipeline.cancel, "retry": pipeline.retry,
-          "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots}.get(action)
+          "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots, "pause": pipeline.pause,
+          "resume": pipeline.resume, "skip": pipeline.skip}.get(action)
     if not fn:
         raise HTTPException(404, "Không có thao tác này")
     return _call(fn, p)

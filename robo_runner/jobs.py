@@ -213,7 +213,7 @@ def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:
         return _start(job, _blender_cmd(d, out, "test", res, only), d, _blender_line)
 
 
-def start_full(project: str, res: int, source: str) -> Job:
+def start_full(project: str, res: int, source: str, on_end=None) -> Job:
     d = project_dir(project)
     total = total_frames(d)
     if not total:
@@ -225,6 +225,7 @@ def start_full(project: str, res: int, source: str) -> Job:
             raise Busy("Đang ghép video của project này")
         out.mkdir(parents=True, exist_ok=True)
         job = Job(uuid.uuid4().hex[:10], project, "full", {"res": res, "source": source}, total=total)
+        job.on_end = on_end
         return _start(job, _blender_cmd(d, out, "anim", res), d, _blender_line)
 
 
@@ -240,7 +241,7 @@ def _compose_line(job: Job, line: str) -> None:
         job.message = "Hoàn tất mã hoá"
 
 
-def start_compose(project: str, source: str, force: bool) -> Job:
+def start_compose(project: str, source: str, force: bool, on_end=None) -> Job:
     d = project_dir(project)
     if j := _running(lambda j: j.project == project and j.kind in ("compose", "full", "audio")):
         raise Busy(f"Project đang bận ({j.kind})")
@@ -272,6 +273,7 @@ def start_compose(project: str, source: str, force: bool) -> Job:
         job = Job(uuid.uuid4().hex[:10], project, "compose",
                   {"source": source, "audio": audio, "frames": n, "duration": min(dur, n / FPS) if dur else n / FPS,
                    "output": "robo" if source == "frames" else "state"}, total=n)
+        job.on_end = on_end
         return _start(job, cmd, d, _compose_line)
 
 

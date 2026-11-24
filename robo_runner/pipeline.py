@@ -16,7 +16,9 @@ import time
 from pathlib import Path
 
 import agents
+import audio
 import jobs
+import publish
 import scaffold
 import scripttext
 import studio
@@ -37,13 +39,21 @@ N_IDEAS = 5
 STEPS = ["ideas", "pick", "script", "approve_script", "tts", "direct", "scenes", "test", "sheet",
          "approve_shots", "full", "sound", "audio", "captions", "compose", "publish"]
 GATES = {"pick", "approve_script", "approve_shots"}
-RUNNABLE = {"ideas", "script", "tts", "direct", "scenes", "test", "sheet"}  # bước chạy / chạy lại được
-NEXT_TODO = "full"  # bước đầu tiên chưa tự chạy (GĐ6c)
+RUNNABLE = {"ideas", "script", "tts", "direct", "scenes", "test", "sheet",
+            "full", "sound", "audio", "captions", "compose", "publish"}  # bước chạy / chạy lại được
+SKIPPABLE = {"sound", "audio", "captions", "publish"}  # lỗi thì cho bỏ qua, đi tiếp bước sau
+AFTER_SHOTS = STEPS[STEPS.index("full"):]
 
 DIRECTOR = "DIRECTOR"
 DIRECTOR_TRIES = 2
 SCENE_TRIES = 3
-RESERVED = {WRITER, DIRECTOR}  # brief không phải agent cảnh
+SOUND = "SOUND"
+SOUND_TRIES = 2
+PUBLISHER = "PUBLISHER"
+PUBLISHER_TRIES = 2
+RESERVED = {WRITER, DIRECTOR, SOUND, PUBLISHER}  # brief không phải agent cảnh
+FULL_RES = 100
+KEY_RE = re.compile(r"^KEY\s*=\s*\{", re.M)
 MAX_SHOTS_PER_AGENT = 6
 TEST_RES = 40
 WAIT_RETRY = 30  # giây: thử xếp lượt lại khi agent của project khác chiếm hết chỗ
@@ -454,8 +464,220 @@ def _run_sheet(project: str, s: dict) -> None:
                     "render test lại ở tab Chấm hình, rồi chấm và duyệt hình")
 
 
+# ---------- GĐ6c: sau duyệt hình tự chạy full → SOUND → âm thanh → phụ đề → ghép → soạn đăng ----------
+
+_HANDOFF: set[str] = set()  # job đã thoát, đang chờ chuyển sang bước sau (reconcile không coi là mất job)
+HANDOFF_WAIT = 60  # giây
+
+
+def _on(project: str, step: str, fn):
+    """Callback on_end cho một bước: kiểm job còn là job của bước, rồi fn(project, s, job) dưới _LOCK.
+
+    on_end chạy khi job còn `finishing` (jobs._running vẫn tính là đang chạy) nên job bước sau (cùng loại Blender /
+    audio / compose) sẽ báo Busy; khi đó chuyển bước trong thread riêng, chờ job cũ xong hẳn."""
+    def go(job: Job) -> None:
+        try:
+            with _LOCK:
+                if s := _current(project, step, job):
+                    fn(project, s, job)
+        finally:
+            _HANDOFF.discard(job.id)
+
+    def cb(job: Job) -> None:
+        _HANDOFF.add(job.id)
+        if not job.finishing:
+            go(job)
+            return
+
+        def wait() -> None:
+            end = time.time() + HANDOFF_WAIT
+            while job.finishing and time.time() < end:
+                time.sleep(0.05)
+            go(job)
+        threading.Thread(target=wait, daemon=True).start()
+    return cb
+
+
+def _run_full(project: str, s: dict) -> None:
+    job = jobs.start_full(project, FULL_RES, "frames", on_end=_on(project, "full", _full_end))
+    _set(s, "full", "running", job=job.id)
+    s["message"] = "Đang render full (Blender)"
+
+
+def _full_end(project: str, s: dict, job: Job) -> None:
+    _set(s, "full", "ok")
+    _advance(project, s, "sound")
+
+
+def _run_sound(project: str, s: dict) -> None:
+    d = project_dir(project)
+    dur = duration(d)
+    if not dur:
+        raise ProjectError("Không đọc được DUR trong build2.py")
+    for f in ("make_captions.py", "words.json", "vieneu/starts.json", "voice.m4a"):
+        if not (d / f).is_file():
+            raise ProjectError(f"Thiếu {f}")
+    src = ROBO_ROOT / scaffold.TEMPLATE / "audio" / "make_audio.py"
+    if src.is_file():
+        (d / "agents" / "samples").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, d / "agents" / "samples" / "make_audio.py")
+    (d / "audio").mkdir(exist_ok=True)
+    _brief(project, "sound.md", name=SOUND, seconds=f"{dur:g}",
+           python=str(audio.PYTHON).replace("\\", "/"))
+    job = agents.start_agent(project, SOUND, SOUND_TRIES, after=_on(project, "sound", _sound_end))
+    _set(s, "sound", "running", job=job.id)
+    s["message"] = "SOUND đang soạn nhạc nền, SFX và từ khoá phụ đề"
+
+
+def sound_problems(project: str, since: float) -> list[str]:
+    d = project_dir(project)
+    probs = []
+    f = d / "audio" / "make_audio.py"
+    if not f.is_file():
+        probs.append("SOUND không ghi audio/make_audio.py")
+    elif f.stat().st_mtime < since:
+        probs.append("audio/make_audio.py không được ghi lại trong lần chạy này")
+    try:
+        if not KEY_RE.search((d / "make_captions.py").read_text(encoding="utf-8", errors="replace")):
+            probs.append("make_captions.py chưa có dòng KEY = {...}")
+    except OSError:
+        probs.append("Thiếu make_captions.py")
+    return probs
+
+
+def _sound_end(project: str, s: dict, job: Job) -> None:
+    if probs := sound_problems(project, (s["steps"]["sound"].get("started") or 0) - 1):
+        _set(s, "sound", "failed", error="; ".join(probs))
+        s["message"] = "SOUND chưa xong: " + "; ".join(probs) + " (Chạy lại, hoặc sửa tay rồi Bỏ qua)"
+        _save(project, s)
+        return
+    _set(s, "sound", "ok")
+    _advance(project, s, "audio")
+
+
+AUDIO_SUBS = ("make", "mix")
+
+
+def _audio_sub(project: str, s: dict, sub: str) -> None:
+    job = audio.start(project, sub, after=_on(project, "audio", _audio_end))
+    st = s["steps"]["audio"]
+    if st["status"] != "running":
+        _set(s, "audio", "running", job=job.id)
+    st["job"] = job.id
+    s["audio_sub"] = sub
+    s["message"] = "Âm thanh: " + ("tạo nhạc nền + SFX" if sub == "make" else "trộn giọng + nhạc + SFX, đo LUFS")
+
+
+def _run_audio(project: str, s: dict) -> None:
+    _audio_sub(project, s, "make")
+
+
+def _audio_end(project: str, s: dict, job: Job) -> None:
+    if s.get("audio_sub") == "make":
+        try:
+            _audio_sub(project, s, "mix")
+        except (Busy, ProjectError, OSError) as e:
+            _set(s, "audio", "failed", error=str(e))
+            s["message"] = f"Không trộn được âm thanh: {e}"
+        _save(project, s)
+        return
+    _set(s, "audio", "ok")
+    lufs = (audio._load(project).get("lufs") or {}).get("mix") or {}
+    s["lufs"] = {k: lufs.get(k) for k in ("i", "lra", "tp")}
+    try:
+        off = abs(float(lufs.get("i")) - audio.LUFS_TARGET) > audio.LUFS_TOL
+    except (TypeError, ValueError):
+        off = True
+    s["warnings"] = [w for w in s.get("warnings", []) if "LUFS" not in w]
+    if off:
+        s["warnings"].append(f"Độ to {lufs.get('i')} LUFS lệch mục tiêu {audio.LUFS_TARGET:g}; kiểm ở tab Âm thanh")
+    _advance(project, s, "captions")
+
+
+def _run_captions(project: str, s: dict) -> None:
+    job = audio.start(project, "captions", after=_on(project, "captions", _captions_end))
+    _set(s, "captions", "running", job=job.id)
+    s["message"] = "Đang tạo phụ đề"
+
+
+def _captions_end(project: str, s: dict, job: Job) -> None:
+    _set(s, "captions", "ok")
+    _advance(project, s, "compose")
+
+
+def _run_compose(project: str, s: dict) -> None:
+    job = jobs.start_compose(project, "frames", False, on_end=_on(project, "compose", _compose_end))
+    _set(s, "compose", "running", job=job.id)
+    s["message"] = "Đang ghép mp4"
+
+
+def _compose_end(project: str, s: dict, job: Job) -> None:
+    _set(s, "compose", "ok")
+    _advance(project, s, "publish")
+
+
+def _title_of(project: str) -> str:
+    try:
+        t = json.loads((state_dir(project) / "meta.json").read_text(encoding="utf-8")).get("title")
+        return t.strip() if isinstance(t, str) and t.strip() else project
+    except (OSError, ValueError, AttributeError):
+        return project
+
+
+def _run_publish(project: str, s: dict) -> None:
+    d = project_dir(project)
+    (d / "publish_draft.json").unlink(missing_ok=True)
+    _brief(project, "publisher.md", name=PUBLISHER, title_max=publish.TITLE_MAX)
+    job = agents.start_agent(project, PUBLISHER, PUBLISHER_TRIES, after=_on(project, "publish", _publish_end))
+    _set(s, "publish", "running", job=job.id)
+    s["message"] = "PUBLISHER đang soạn tiêu đề, mô tả, tag"
+
+
+def parse_draft(raw: str, heading: str) -> dict:
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("publish_draft.json phải là object")
+    title = str(data.get("title") or "").strip()
+    if not title:
+        raise ValueError("thiếu title")
+
+    def strs(v, n, lim):
+        return [str(x).strip()[:lim] for x in v if str(x).strip()][:n] if isinstance(v, list) else []
+    return {"heading": heading[:publish.FIELDS["heading"]], "title": title[:publish.FIELDS["title"]],
+            "alts": strs(data.get("alts"), 10, 300),
+            "description": str(data.get("description") or "").strip()[:publish.FIELDS["description"]],
+            "tags": [t.lstrip("#").strip() for t in strs(data.get("tags"), 60, 100) if t.lstrip("#").strip()],
+            "thumb_prompt": ""}
+
+
+def _publish_end(project: str, s: dict, job: Job) -> None:
+    try:
+        raw = (project_dir(project) / "publish_draft.json").read_text(encoding="utf-8")
+        draft = parse_draft(raw, _title_of(project))
+        publish.save(project, draft)
+    except (OSError, ValueError, ProjectError) as e:
+        _set(s, "publish", "failed", error=f"Bản soạn đăng không hợp lệ: {e}")
+        s["message"] = "PUBLISHER không ghi được bản soạn đăng hợp lệ (Chạy lại hoặc Bỏ qua)"
+        _save(project, s)
+        return
+    _set(s, "publish", "ok")
+    if len(draft["title"]) > publish.TITLE_MAX:
+        s.setdefault("warnings", []).append(f"Tiêu đề dài hơn {publish.TITLE_MAX} ký tự; sửa ở tab Đăng")
+    _finish(project, s)
+
+
+def _finish(project: str, s: dict) -> None:
+    s["step"], s["status"] = "publish", "done"
+    s.pop("pause", None)
+    s["message"] = (f"Xong: {project}.mp4 đã ghép. Xem lại ở tab Ghép, sửa bản soạn đăng ở tab Đăng rồi bấm Xuất "
+                    "publish.md" + (". Lưu ý: " + " ".join(s["warnings"]) if s.get("warnings") else ""))
+    _save(project, s)
+
+
 RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts, "direct": _run_direct,
-           "scenes": _run_scenes, "test": _run_test, "sheet": _run_sheet}
+           "scenes": _run_scenes, "test": _run_test, "sheet": _run_sheet, "full": _run_full,
+           "sound": _run_sound, "audio": _run_audio, "captions": _run_captions, "compose": _run_compose,
+           "publish": _run_publish}
 
 
 def _launch(project: str, s: dict, step: str) -> None:
@@ -471,7 +693,14 @@ def _launch(project: str, s: dict, step: str) -> None:
 
 
 def _advance(project: str, s: dict, step: str) -> None:
-    """Đi tiếp từ trong callback: lỗi khởi động đã được _launch ghi vào bước."""
+    """Đi tiếp từ trong callback: lỗi khởi động đã được _launch ghi vào bước. Đang có yêu cầu tạm dừng thì dừng
+    trước bước này (bấm Tiếp tục để chạy)."""
+    if s.get("pause"):
+        s.pop("pause")
+        s["step"], s["status"] = step, "paused"
+        s["message"] = f"Đã tạm dừng trước bước {step}; bấm Tiếp tục để chạy"
+        _save(project, s)
+        return
     try:
         _launch(project, s, step)
     except (Busy, ProjectError, OSError):
@@ -586,6 +815,10 @@ def _tts_end(project: str, job: Job) -> None:
 
 # ---------- API ----------
 
+def _alive(job: Job | None) -> bool:
+    return job is not None and (job.status == "running" or job.finishing or job.id in _HANDOFF)
+
+
 def _reconcile(project: str, s: dict) -> dict:
     """Sửa trạng thái lệch: job mất do runner khởi động lại, kịch bản bị sửa sau khi duyệt."""
     changed = False
@@ -593,14 +826,13 @@ def _reconcile(project: str, s: dict) -> dict:
     if st.get("status") == "running" and s["step"] == "scenes":
         for a in s.get("scenes", {}).get("agents", {}).values():
             job = jobs.JOBS.get(a.get("job") or "")
-            if a["status"] == "running" and (job is None or (job.status != "running" and not job.finishing)):
+            if a["status"] == "running" and not _alive(job):
                 a.update(status="failed", error="Mất job (runner khởi động lại)", ended=time.time())
                 changed = True
         if changed:
             _scenes_status(project, s)
     elif st.get("status") == "running":
-        job = jobs.JOBS.get(st.get("job") or "")
-        if job is None or (job.status != "running" and not job.finishing):
+        if not _alive(jobs.JOBS.get(st.get("job") or "")):
             _set(s, s["step"], "failed", error="Mất job (runner khởi động lại hoặc lỗi callback)")
             s["message"] = "Job của bước này không còn; bấm Chạy lại"
             changed = True
@@ -614,10 +846,9 @@ def _reconcile(project: str, s: dict) -> dict:
     if s["step"] == "approve_shots" and s["status"] == "waiting":
         if studio.shots_approved(project):
             _set(s, "approve_shots", "ok")
-            s["step"], s["status"] = NEXT_TODO, "paused"
-            s["message"] = ("Đã duyệt hình. Các bước sau (render full → âm thanh → phụ đề → ghép → soạn đăng) "
-                            "chưa tự chạy: làm tay ở các tab Render full / Âm thanh / Ghép / Đăng")
-            changed = True
+            _reset_from(s, "full")
+            _advance(project, s, "full")  # tự lưu
+            return s
     elif s["steps"]["approve_shots"]["status"] == "ok" and s["status"] != "running":
         if not studio.shots_approved(project):
             _reset_from(s, "approve_shots")
@@ -635,7 +866,7 @@ def view(project: str) -> dict:
         s = _load(project)
         if s:
             s = _reconcile(project, s)
-    out = {"pipeline": s, "steps": STEPS, "gates": sorted(GATES), "next_todo": NEXT_TODO}
+    out = {"pipeline": s, "steps": STEPS, "gates": sorted(GATES), "skippable": sorted(SKIPPABLE)}
     if s:
         jid = s["steps"][s["step"]].get("job") if s["step"] in s["steps"] else None
         job = jobs.JOBS.get(jid or "")
@@ -745,6 +976,7 @@ def retry(project: str) -> dict:
                 return view(project)
             if (project_dir(project) / "shotlist.md").exists():
                 raise ProjectError("Shotlist/brief vẫn chưa hợp lệ: " + (s["steps"]["direct"]["error"] or ""))
+        s.pop("pause", None)
         if step == "ideas" and _accept_ideas(project, s):  # agent báo lỗi nhưng đã ghi đủ 5 ý tưởng
             return view(project)
         if step == "scenes":  # giữ kết quả agent đã xong
@@ -773,4 +1005,54 @@ def rewrite(project: str) -> dict:
             raise ProjectError("Chưa có ý tưởng để viết lại")
         _reset_from(s, "script")
         _launch(project, s, "script")
+    return view(project)
+
+
+def pause(project: str) -> dict:
+    """Bước đang chạy vẫn chạy xong; quy trình dừng trước bước kế tiếp."""
+    with _LOCK:
+        s = _load(project)
+        if not s or s["status"] != "running":
+            raise ProjectError("Quy trình không có bước nào đang chạy")
+        s["pause"] = True
+        s["message"] = (s.get("message") or "") + " · sẽ tạm dừng khi bước này xong"
+        _save(project, s)
+    return view(project)
+
+
+def resume(project: str) -> dict:
+    with _LOCK:
+        s = _load(project)
+        if not s:
+            raise ProjectError("Project chưa có quy trình")
+        s = _reconcile(project, s)
+        if s["status"] == "running" and s.get("pause"):  # bỏ yêu cầu tạm dừng
+            s.pop("pause")
+            s["message"] = s.get("message", "").replace(" · sẽ tạm dừng khi bước này xong", "")
+            _save(project, s)
+            return view(project)
+        if s["status"] != "paused" or s["step"] not in RUNNABLE:
+            raise ProjectError(f"Quy trình không ở trạng thái tạm dừng ({s['step']} {s['status']})")
+        s.pop("pause", None)
+        _reset_from(s, s["step"])
+        _launch(project, s, s["step"])
+    return view(project)
+
+
+def skip(project: str) -> dict:
+    """Bỏ qua bước lỗi/đã hủy (chỉ các bước không bắt buộc) rồi chạy bước sau."""
+    with _LOCK:
+        s = _load(project)
+        if not s:
+            raise ProjectError("Project chưa có quy trình")
+        s = _reconcile(project, s)
+        step = s["step"]
+        if s["status"] not in ("failed", "cancelled") or step not in SKIPPABLE:
+            raise ProjectError(f"Không bỏ qua được bước {step} ({s['status']})")
+        _set(s, step, "skipped", error=s["steps"][step].get("error"))
+        s.pop("pause", None)
+        if step == STEPS[-1]:
+            _finish(project, s)
+        else:
+            _launch(project, s, STEPS[STEPS.index(step) + 1])
     return view(project)

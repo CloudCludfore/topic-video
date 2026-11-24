@@ -575,7 +575,7 @@
     sheet: "Contact sheet", approve_shots: "Duyệt hình", full: "Render full", sound: "Âm thanh (SOUND)", audio: "Trộn âm",
     captions: "Phụ đề", compose: "Ghép mp4", publish: "Soạn đăng" };
   const STEP_STATUS = { pending: ["", "chờ"], running: ["run", "đang chạy"], ok: ["ok", "xong"], waiting: ["warn", "chờ bạn"],
-    failed: ["bad", "lỗi"], cancelled: ["bad", "đã hủy"], skipped: ["", "bỏ qua"], paused: ["warn", "tạm dừng"] };
+    failed: ["bad", "lỗi"], cancelled: ["bad", "đã hủy"], skipped: ["", "bỏ qua"], paused: ["warn", "tạm dừng"], done: ["ok", "hoàn tất"] };
 
   function flowTab() {
     if (!st.flow) st.flow = newFlow();
@@ -601,7 +601,7 @@
     try { v = await api(`/projects/${project}/pipeline`); } catch (e) { say(e.message, true); return; }
     if (project !== st.project || !st.flow) return;
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
-    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, v.job?.status, v.job?.message, v.script_problems,
+    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems,
       v.scenes?.map((a) => [a.status, a.error, a.job?.status]), v.direction_problems]);
     if (f.view && sig === f.sig) { f.view = v; return; }
     if (old && (old.step !== p?.step || old.status !== p?.status)) {
@@ -634,10 +634,18 @@
     return [
       el("div", { class: "actions" },
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
+        p.status === "running" && idx(p.step) > idx("approve_shots") ? (p.pause
+          ? el("button", { type: "button", class: "small secondary", on: { click: () => flowAction("resume") } }, "Bỏ tạm dừng")
+          : el("button", { type: "button", class: "small secondary", on: { click: () => flowAction("pause") } }, "Tạm dừng")) : null,
         p.status === "running" ? el("button", { type: "button", class: "small secondary", on: { click: () =>
           flowAction("cancel", "Hủy bước đang chạy?") } }, "Hủy") : null,
+        p.status === "paused" ? el("button", { type: "button", class: "small", on: { click: () =>
+          flowAction("resume", `Tiếp tục chạy từ bước "${STEP_LABEL[p.step] || p.step}"?`) } }, "Tiếp tục") : null,
         ["failed", "cancelled"].includes(p.status) ? el("button", { type: "button", class: "small", on: { click: () =>
           flowAction("retry", `Chạy lại bước "${STEP_LABEL[p.step] || p.step}"?`) } }, "Chạy lại bước này") : null,
+        ["failed", "cancelled"].includes(p.status) && v.skippable?.includes(p.step) ? el("button", { type: "button",
+          class: "small secondary", on: { click: () => flowAction("skip",
+            `Bỏ qua bước "${STEP_LABEL[p.step] || p.step}" và chạy tiếp?`) } }, "Bỏ qua") : null,
         j && j.kind === "agent" ? gotoTab("agents", `Xem log ${j.params?.name || "agent"}`, j.params?.name || "WRITER") : null),
       p.message ? el("p", { class: ["failed", "cancelled"].includes(p.status) ? "err" : "hint" }, p.message) : null,
       j && j.status === "running" ? el("p", { class: "hint" }, `${KIND[j.kind] || j.kind}: ${j.message}`) : null,
@@ -650,9 +658,12 @@
         el("div", { class: "actions" }, gotoTab("script", "Tab Kịch bản"), gotoTab("agents", "Tab Agent", "DIRECTOR"))) : null,
       v.scenes ? scenesView(v.scenes) : null,
       p.step === "approve_shots" && p.status === "waiting" ? approveShotsView(p) : null,
-      p.status === "paused" ? el("section", { class: "flow-gate" },
-        el("p", { class: "hint" }, "Đã duyệt hình. Bước tiếp (render full, âm thanh, phụ đề, ghép, soạn đăng) chưa tự động — làm ở các tab tương ứng."),
-        el("div", { class: "actions" }, gotoTab("full", "Tab Render full"), gotoTab("audio", "Tab Âm thanh"))) : null,
+      p.lufs || p.warnings?.length ? el("section", { class: "flow-gate" },
+        p.lufs ? el("p", { class: "hint" }, `Độ to bản trộn: ${p.lufs.i} LUFS · LRA ${p.lufs.lra} · đỉnh ${p.lufs.tp} dBTP`) : null,
+        p.warnings?.length ? el("ul", { class: "err" }, p.warnings.map((x) => el("li", {}, x))) : null) : null,
+      p.status === "done" ? el("section", { class: "flow-gate" },
+        el("p", { class: "hint" }, "Video đã ghép xong và có bản soạn tiêu đề/mô tả/tag. Xem lại ở tab Ghép, sửa và xuất publish.md ở tab Đăng."),
+        el("div", { class: "actions" }, gotoTab("compose", "Tab Ghép"), gotoTab("publish", "Tab Đăng"), gotoTab("audio", "Tab Âm thanh"))) : null,
       timeline(v),
       canRestart ? el("details", { class: "flow-restart", open: !["pick", "approve_script"].includes(p.step) },
         el("summary", {}, "Làm lại từ đầu với ý tưởng khác"), startForm()) : null];
@@ -664,12 +675,11 @@
       const s = p.steps[n] || { status: "pending" };
       const status = n === p.step && p.status === "paused" ? "paused" : s.status;
       const [cls, label] = STEP_STATUS[status] || ["", status];
-      const todo = s.status === "pending" && v.steps.indexOf(n) >= v.steps.indexOf(v.next_todo);
-      return el("li", { class: `${n === p.step ? "cur" : ""} ${todo ? "todo" : ""}`, "aria-current": n === p.step ? "step" : false },
-        el("span", { class: `badge ${cls}` }, label), " ", STEP_LABEL[n] || n,
+      const sub = n === "audio" && n === p.step && p.status === "running" && p.audio_sub ? ` (${p.audio_sub})` : "";
+      return el("li", { class: n === p.step ? "cur" : "", "aria-current": n === p.step ? "step" : false },
+        el("span", { class: `badge ${cls}` }, label), " ", (STEP_LABEL[n] || n) + sub,
         v.gates.includes(n) ? el("small", { class: "hint" }, " · bạn duyệt") : null,
         s.started ? el("small", { class: "hint" }, ` · ${fmtTime((s.ended || now) - s.started)}`) : null,
-        todo ? el("small", { class: "hint" }, " · chưa tự động") : null,
         s.error ? el("div", { class: "err" }, s.error) : null);
     }));
   }
@@ -804,15 +814,14 @@
   }
 
   async function newProject() {
-    const name = (prompt("Tên project mới (chữ thường a-z, số, dấu _):", "") || "").trim();
-    if (!name) return;
-    if (!/^[a-z0-9_]{1,64}$/.test(name)) return alert("Tên chỉ gồm a-z, 0-9 và _ (tối đa 64 ký tự)");
+    const title = (prompt("Tên video mới (gõ tự do, có dấu cũng được):", "") || "").trim();
+    if (!title) return;
     if (anyDirty() && !confirm("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
-    if (!confirm(`Tạo thư mục project mới "${name}" trong robo-videos? (chép khung từ khong_trong_luc, chưa có shot nào)`)) return;
+    if (!confirm(`Tạo project mới "${title}" trong robo-videos? (tên thư mục tự đổi sang không dấu; chép khung từ khong_trong_luc, chưa có shot nào)`)) return;
     try {
-      await post("/projects", { name });
+      const r = await post("/projects", { title });
       st.tab = "flow";
-      location.hash = `#/robo/${name}`;
+      location.hash = `#/robo/${r.name}`;
     } catch (e) { alert(e.message); }
   }
 

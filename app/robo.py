@@ -127,7 +127,10 @@ async def publish_thumb(p: str, request: Request):
 @router.post("/projects")
 async def project_new(request: Request):
     body = await _body(request)
-    return await _runner("POST", "/projects", json={"name": _project(str(body.get("name", "")))})
+    title = body.get("title")
+    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        raise HTTPException(400, "Tên video không hợp lệ")
+    return await _runner("POST", "/projects", json={"title": title})
 
 
 @router.get("/projects/{p}/pipeline")
@@ -153,7 +156,7 @@ async def project_action(p: str, action: str, request: Request):
                       "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum",
                       "publish/export", "publish/refs", "pipeline/start", "pipeline/pick",
                       "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite",
-                      "pipeline/approve_shots"):
+                      "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 

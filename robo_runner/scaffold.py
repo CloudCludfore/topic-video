@@ -3,12 +3,14 @@
 Không bao giờ ghi đè thư mục đã có. Dựng trong thư mục tạm rồi đổi tên một lần.
 """
 
+import json
 import os
 import re
 import shutil
+import unicodedata
 from pathlib import Path
 
-from projects import PROJECT_RE, ROBO_ROOT, ProjectError
+from projects import PROJECT_RE, ROBO_ROOT, ProjectError, state_dir
 
 TEMPLATE = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")
 # file/thư mục chép nguyên (đường dẫn tương đối trong project mẫu); glob được phép
@@ -17,6 +19,7 @@ COPY = ["lib.py", "build2.py", "make_captions.py", "shots/__init__.py", "shots/k
 DIRS = ["shots", "agents", "audio", "vieneu/trucly", "fonts", "tex"]
 DUR_LINE_RE = re.compile(r"^DUR\s*=\s*[\d.]+.*$", re.M)
 KEY_LINE_RE = re.compile(r"^KEY\s*=\s*\{.*\}\s*$", re.M)
+MAX_TITLE = 200
 
 
 def _template_dir() -> Path:
@@ -70,3 +73,35 @@ def create(name: str) -> dict:
         if tmp.exists():
             shutil.rmtree(tmp, ignore_errors=True)
     return {"name": name, "template": TEMPLATE, "files": len(copied)}
+
+
+def slug(title: str) -> str:
+    """Tên hiển thị tuỳ ý -> tên thư mục an toàn: bỏ dấu tiếng Việt, ký tự khác a-z0-9 thành _, tối đa 60 ký tự."""
+    s = unicodedata.normalize("NFKD", title.replace("đ", "d").replace("Đ", "D"))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = re.sub(r"[^a-z0-9]+", "_", s.encode("ascii", "ignore").decode()).strip("_")
+    return s[:60].rstrip("_") or "video"
+
+
+def create_titled(title: str) -> dict:
+    """Tạo project từ tên tuỳ ý: tự đổi sang tên thư mục, trùng thì thêm _2, _3…"""
+    title = " ".join((title or "").split())
+    if not title:
+        raise ProjectError("Nhập tên video")
+    if len(title) > MAX_TITLE:
+        raise ProjectError(f"Tên dài quá {MAX_TITLE} ký tự")
+    base = slug(title)
+    for i in range(1, 100):
+        name = base if i == 1 else f"{base}_{i}"
+        if (ROBO_ROOT / name).exists() or (ROBO_ROOT / f".{name}.scaffold.tmp").exists():
+            continue
+        try:
+            out = create(name)
+        except ProjectError:
+            if (ROBO_ROOT / name).exists():  # vừa bị tạo song song
+                continue
+            raise
+        f = state_dir(name) / "meta.json"
+        f.write_text(json.dumps({"title": title}, ensure_ascii=False), encoding="utf-8")
+        return out | {"title": title}
+    raise ProjectError("Đã có quá nhiều project cùng tên")

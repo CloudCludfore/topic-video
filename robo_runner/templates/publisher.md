@@ -1,0 +1,20 @@
+# Task PUBLISHER — YouTube Shorts title/description/tags draft (edit ONLY publish_draft.json)
+Working dir: $workdir.
+Write the upload text for an original Vietnamese YouTube Short (blocky Roblox-like 3D animation, one narrator).
+You may create/edit ONLY publish_draft.json and agents/progress_PUBLISHER.md. Do not run anything, do not browse
+the web, do not edit any other file.
+
+Read idea.md and script.txt (the narration, one sentence per line).
+
+Write publish_draft.json (UTF-8) as a single JSON object:
+{"title": "...", "alts": ["...", "..."], "description": "...", "tags": ["...", "..."]}
+- title: Vietnamese, at most $title_max characters, a curiosity hook about the strange rule of the story; may end
+  with one emoji; no hashtags; do not spoil the twist.
+- alts: 3 other title options, same rules.
+- description: 2–4 short Vietnamese lines: what happens (without the twist), a question inviting comments, then a
+  line of 3–5 hashtags including #shorts.
+- tags: 10–20 search tags, lowercase, without "#", mixing Vietnamese (with and without diacritics) and English.
+- Everything original; do not name real brands, games, creators or other videos.
+
+Check the file is valid JSON (`python -c "import json;json.load(open('publish_draft.json',encoding='utf-8'))"`),
+append one line to agents/progress_PUBLISHER.md, then stop.

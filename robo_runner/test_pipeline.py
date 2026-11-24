@@ -1,4 +1,4 @@
-"""Test offline GĐ6a+b: scaffold, scripttext, máy trạng thái pipeline (job giả, không gọi agent/VieNeu thật).
+"""Test offline GĐ6a+b+c: scaffold, scripttext, máy trạng thái pipeline (job giả, không gọi agent/VieNeu thật).
 
 Chạy: python robo_runner/test_pipeline.py — mọi thứ ghi vào thư mục tạm (ROBO_ROOT / ROBO_STATE_DIR riêng).
 """
@@ -31,13 +31,15 @@ for rel, text in {
 (TMP / "state").mkdir()
 
 import agents  # noqa: E402
+import audio  # noqa: E402
 import jobs  # noqa: E402
 import pipeline  # noqa: E402
+import publish  # noqa: E402
 import scaffold  # noqa: E402
 import scripttext  # noqa: E402
 import tts  # noqa: E402
 from jobs import Busy, Job  # noqa: E402
-from projects import ProjectError, project_dir  # noqa: E402
+from projects import ProjectError, project_dir, state_dir  # noqa: E402
 
 N = 0
 
@@ -72,6 +74,19 @@ raises(ProjectError, scaffold.create, "thu")
 raises(ProjectError, scaffold.create, "Bad-Name")
 raises(ProjectError, scaffold.create, "../x")
 ok(not list((TMP / "videos").glob(".*scaffold.tmp")), "còn thư mục tạm")
+
+# ---------- tên tự do ----------
+ok(scaffold.slug("Không Trọng Lực!") == "khong_trong_luc", scaffold.slug("Không Trọng Lực!"))
+ok(scaffold.slug("Đường đua 2 — xe tăng") == "duong_dua_2_xe_tang", "slug đ/ký tự lạ")
+ok(scaffold.slug("!!!") == "video" and len(scaffold.slug("ab " * 100)) <= 60, "slug rỗng/dài")
+r1 = scaffold.create_titled("  Mưa   là kẹo ")
+r2 = scaffold.create_titled("Mưa là kẹo")
+ok(r1["name"] == "mua_la_keo" and r2["name"] == "mua_la_keo_2" and r1["title"] == "Mưa là kẹo", f"{r1} {r2}")
+ok(json.loads((state_dir("mua_la_keo_2") / "meta.json").read_text(encoding="utf-8"))["title"] == "Mưa là kẹo",
+   "meta.json")
+raises(ProjectError, scaffold.create_titled, "   ")
+raises(ProjectError, scaffold.create_titled, "x" * 201)
+ok(scaffold.create_titled("../../etc")["name"] == "etc", "tên có ../ phải thành tên an toàn")
 
 # ---------- scripttext ----------
 GOOD = "\n".join(f"Câu số {i} kể chuyện một thế giới không có trọng lực rất vui." for i in range(20)) + "\n"
@@ -352,15 +367,157 @@ raises(ProjectError, pipeline.retry, "thu")
 studio.review("thu", "s04", False, "lỗi")
 raises(ProjectError, pipeline.approve_shots, "thu")
 studio.review("thu", "s04", True, "")
+# ---------- GĐ6c: duyệt hình -> tự chạy full -> SOUND -> âm thanh -> phụ đề -> ghép -> soạn đăng ----------
+FULLS, AUD, COMP = [], [], []
+
+
+def fake_full(project, res, source, on_end=None):
+    j = fake_job(project, "full", None, on_end)
+    j.params.update(res=res, source=source)
+    FULLS.append(j)
+    return j
+
+
+def fake_audio(project, step, after=None):
+    j = fake_job(project, "audio", None, after)
+    j.params.update(step=step)
+    AUD.append(j)
+    return j
+
+
+def fake_compose(project, source, force, on_end=None):
+    j = fake_job(project, "compose", None, on_end)
+    j.params.update(source=source, force=force)
+    COMP.append(j)
+    return j
+
+
+jobs.start_full, jobs.start_compose, audio.start = fake_full, fake_compose, fake_audio
+audio._load = lambda p: {"lufs": {"mix": {"i": -19.0, "lra": 5.0, "tp": -1.5}}}
+
 pipeline.approve_shots("thu")
 s = P()
-ok(s["steps"]["approve_shots"]["status"] == "ok" and s["step"] == "full" and s["status"] == "paused",
-   "duyệt hình -> paused ở full")
+ok(s["steps"]["approve_shots"]["status"] == "ok" and s["step"] == "full" and s["status"] == "running",
+   f"duyệt hình -> full running: {s['step']} {s['status']}")
+ok(FULLS and FULLS[-1].params == {"res": 100, "source": "frames"}, "full sai res/source")
 raises(ProjectError, pipeline.approve_shots, "thu")
+raises(ProjectError, pipeline.skip, "thu")  # đang chạy thì không bỏ qua được
+
+# hủy full rồi sửa shot -> mất duyệt hình
+pipeline.cancel("thu")
+finish(FULLS[-1], "cancelled")
+ok(P()["status"] == "cancelled", "hủy full")
+raises(ProjectError, pipeline.skip, "thu")  # full là bước bắt buộc
 time.sleep(0.02)
 (d / "shots" / "s03.py").write_text("# sửa\n", encoding="utf-8")
 s = P()
 ok(s["step"] == "approve_shots" and s["status"] == "waiting", "sửa shot sau duyệt không mất duyệt hình")
+ok(s["steps"]["full"]["status"] == "pending", "full chưa reset")
+pipeline.approve_shots("thu")
+ok(P()["status"] == "running" and len(FULLS) == 2, "duyệt lại -> full chạy lại")
+
+# tạm dừng: full chạy xong rồi dừng trước SOUND
+n_agents = len(LAUNCHED)
+pipeline.pause("thu")
+ok(P().get("pause") is True, "pause chưa ghi")
+pipeline.resume("thu")  # bỏ yêu cầu tạm dừng
+ok("pause" not in P(), "resume không bỏ yêu cầu tạm dừng")
+pipeline.pause("thu")
+(d / "voice.m4a").write_bytes(b"m4a")
+finish(FULLS[-1])
+s = P()
+ok(s["step"] == "sound" and s["status"] == "paused" and s["steps"]["full"]["status"] == "ok", f"pause sau full: {s}")
+ok(len([j for j in LAUNCHED[n_agents:] if j.kind == "agent"]) == 0, "đã tạm dừng mà vẫn chạy agent")
+raises(ProjectError, pipeline.pause, "thu")
+pipeline.resume("thu")
+s = P()
+ok(s["step"] == "sound" and s["status"] == "running" and LAUNCHED[-1].params["name"] == "SOUND", "resume -> SOUND")
+brief = (d / "agents" / "brief_SOUND.md").read_text(encoding="utf-8")
+ok("$" not in brief and f"{pipeline.duration(d):g} s" in brief, "brief SOUND chưa thay biến")
+ok(agents.brief_files(brief.splitlines()[0]) == ["audio/make_audio.py", "make_captions.py"], "file SOUND sai")
+ok(pipeline.direction_problems("thu")[0] == [], f"brief SOUND bị coi là agent cảnh: {pipeline.direction_problems('thu')}")
+
+# SOUND xong nhưng không ghi gì -> failed; chạy lại, ghi đủ -> audio
+finish(LAUNCHED[-1])
+s = P()
+err = s["steps"]["sound"]["error"] or ""
+ok(s["status"] == "failed" and "make_audio.py" in err and "KEY" in err, f"SOUND thiếu file không lỗi: {err}")
+pipeline.retry("thu")
+(d / "audio" / "make_audio.py").write_text("# synth\n", encoding="utf-8")
+cap = (d / "make_captions.py").read_text(encoding="utf-8")
+ok("KEY = set()" in cap, "make_captions.py mẫu không có KEY = set()")
+(d / "make_captions.py").write_text(cap.replace("KEY = set()", "KEY = {'kẹo'}"), encoding="utf-8")
+finish(LAUNCHED[-1])
+s = P()
+ok(s["step"] == "audio" and s["status"] == "running" and AUD and AUD[-1].params["step"] == "make", f"SOUND -> audio make: {s}")
+ok(s["steps"]["audio"]["job"] == AUD[-1].id, "job audio make chưa ghi")
+finish(AUD[-1])
+s = P()
+ok(s["step"] == "audio" and s["status"] == "running" and AUD[-1].params["step"] == "mix", "make -> mix")
+ok(s["steps"]["audio"]["job"] == AUD[-1].id and s["audio_sub"] == "mix", "job mix chưa ghi")
+
+# mix kết thúc khi job còn "finishing": chuyển bước trong thread, reconcile không coi là mất job
+mix = AUD[-1]
+mix.finishing = True
+finish(mix)
+s = P()
+ok(s["status"] == "running" and s["step"] == "audio", f"handoff bị coi là mất job: {s['status']} {s['message']}")
+mix.finishing = False
+for _ in range(100):
+    if P()["step"] == "captions":
+        break
+    time.sleep(0.02)
+s = P()
+ok(s["step"] == "captions" and s["status"] == "running" and AUD[-1].params["step"] == "captions", "mix -> captions")
+ok(s["steps"]["audio"]["status"] == "ok" and s["lufs"]["i"] == -19.0 and "LUFS" in s["warnings"][0],
+   "LUFS lệch không cảnh báo")
+ok(not pipeline._HANDOFF, "_HANDOFF còn job")
+
+# phụ đề lỗi -> bỏ qua -> ghép
+finish(AUD[-1], "error", "lỗi phụ đề")
+s = P()
+ok(s["status"] == "failed" and s["step"] == "captions", "captions lỗi")
+pipeline.skip("thu")
+s = P()
+ok(s["steps"]["captions"]["status"] == "skipped" and s["step"] == "compose" and s["status"] == "running", "skip -> compose")
+ok(COMP[-1].params == {"source": "frames", "force": False}, "compose sai tham số")
+finish(COMP[-1])
+s = P()
+ok(s["step"] == "publish" and s["status"] == "running" and LAUNCHED[-1].params["name"] == "PUBLISHER", "compose -> publish")
+brief = (d / "agents" / "brief_PUBLISHER.md").read_text(encoding="utf-8")
+ok("$" not in brief, "brief PUBLISHER chưa thay biến")
+ok(agents.brief_files(brief.splitlines()[0]) == ["publish_draft.json"], "file PUBLISHER sai")
+finish(LAUNCHED[-1])  # không ghi publish_draft.json
+ok(P()["status"] == "failed", "thiếu bản soạn đăng không lỗi")
+pipeline.retry("thu")
+(d / "publish_draft.json").write_text(json.dumps({
+    "title": "Nếu mưa là kẹo thì sao? 🍬", "alts": ["A", "B", ""], "description": "Mô tả\n#shorts",
+    "tags": ["#kẹo", "keo", "", "rain"], "extra": 1}, ensure_ascii=False), encoding="utf-8")
+finish(LAUNCHED[-1])
+s = P()
+ok(s["status"] == "done" and s["steps"]["publish"]["status"] == "ok", f"publish -> done: {s['status']} {s['message']}")
+ok("LUFS" in s["message"], "message xong không nhắc cảnh báo")
+pd = publish.info("thu")
+ok(pd["source"] == "studio" and pd["data"]["title"].startswith("Nếu mưa") and pd["data"]["heading"] == "thu",
+   f"publish.json sai: {pd['data']}")
+ok(pd["data"]["tags"] == ["kẹo", "keo", "rain"] and pd["data"]["alts"] == ["A", "B"], f"tag/alt sai: {pd['data']}")
+ok(not (d / "publish.md").exists(), "không được tự xuất publish.md")
+raises(ProjectError, pipeline.retry, "thu")
+raises(ProjectError, pipeline.resume, "thu")
+raises(ProjectError, pipeline.skip, "thu")
+ok(pipeline.parse_draft('{"title": "x"}', "h")["tags"] == [], "draft tối thiểu")
+raises(ValueError, pipeline.parse_draft, '{"title": ""}', "h")
+raises(ValueError, pipeline.parse_draft, '[1]', "h")
+
+# project kẹt "full paused" của GĐ6b: Tiếp tục chạy full
+s = pipeline._load("thu")
+s["step"], s["status"] = "full", "paused"
+pipeline._reset_from(s, "full")
+pipeline._save("thu", s)
+pipeline.resume("thu")
+ok(P()["step"] == "full" and P()["status"] == "running", "resume full paused cũ")
+pipeline.cancel("thu")
+finish(FULLS[-1], "cancelled")
 
 # sửa kịch bản sau khi duyệt -> quay về cổng duyệt kịch bản
 time.sleep(0.02)

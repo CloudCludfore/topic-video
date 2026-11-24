@@ -136,7 +136,8 @@ def _mix_cmd(dur: float, out: Path) -> list[str]:
             "-map", "[o]", "-c:a", "aac", "-b:a", "192k", "-t", str(dur), str(out)]
 
 
-def start(project: str, step: str) -> Job:
+def start(project: str, step: str, after=None) -> Job:
+    """after(job): gọi sau khi tiến trình kết thúc (và sau khi thay mix + đo LUFS ở bước mix)."""
     if step not in STEPS:
         raise ProjectError("Bước không hợp lệ")
     d = project_dir(project)
@@ -175,6 +176,13 @@ def start(project: str, step: str) -> Job:
         saved = _backup(project, d, BACKUP[step])
         job = Job(uuid.uuid4().hex[:10], project, "audio", params,
                   total=int(params["duration"] * FPS) if step == "mix" else 0)
+        if after is not None:
+            def on_end(j: Job, inner=on_end):
+                try:
+                    if inner:
+                        inner(j)
+                finally:
+                    after(j)
         job.on_end = on_end
         if saved:
             job.log.append(f"[runner] đã sao lưu {', '.join(saved)} vào output/robo/{project}/backup/")
