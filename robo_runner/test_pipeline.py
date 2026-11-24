@@ -140,9 +140,15 @@ IDEAS = [{"title": f"Ý {i}", "premise": f"Nếu {i} thì sao?", "pitch": "Luậ
 (d / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
 finish(old_job)  # job cũ kết thúc muộn: bị bỏ qua
 ok(P()["step"] == "ideas" and P()["status"] == "running", "callback job cũ làm đổi trạng thái")
-finish(LAUNCHED[-1])
+# agent thoát mã 1 nhưng đã ghi đủ ideas.json -> Chạy lại nhận luôn, không gọi WRITER lần nữa
+finish(LAUNCHED[-1], "error", "Lỗi (mã thoát 1)")
+ok(P()["status"] == "failed", "agent lỗi không làm bước ideas failed")
+n_launch = len(LAUNCHED)
+pipeline.retry("thu")
 s = P()
 ok(s["step"] == "pick" and s["status"] == "waiting" and len(s["ideas"]) == 5, "ideas -> pick waiting")
+ok(len(LAUNCHED) == n_launch, "retry ideas đã có ideas.json hợp lệ vẫn chạy lại WRITER")
+ok(jobs._env()["PYTHONUTF8"] == "1", "tiến trình con chưa bật UTF-8")
 
 # chọn ý tưởng
 raises(ProjectError, pipeline.pick, "thu", 7, "")

@@ -530,6 +530,24 @@ def _ideas_end(project: str, job: Job) -> None:
         _save(project, s)
 
 
+def _accept_ideas(project: str, s: dict) -> bool:
+    """ideas.json hợp lệ, ghi sau lúc bước ideas bắt đầu -> nhận luôn, chuyển sang chọn ý tưởng."""
+    f = project_dir(project) / "ideas.json"
+    started = s["steps"]["ideas"].get("started") or 0
+    try:
+        if f.stat().st_mtime < started:
+            return False
+        ideas = parse_ideas(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    s["ideas"] = ideas
+    _set(s, "ideas", "ok")
+    _set(s, "pick", "waiting")
+    s["message"] = "Chọn một ý tưởng (sửa được) rồi bấm Viết kịch bản"
+    _save(project, s)
+    return True
+
+
 def script_problems(project: str) -> list[str]:
     d = project_dir(project)
     try:
@@ -727,6 +745,8 @@ def retry(project: str) -> dict:
                 return view(project)
             if (project_dir(project) / "shotlist.md").exists():
                 raise ProjectError("Shotlist/brief vẫn chưa hợp lệ: " + (s["steps"]["direct"]["error"] or ""))
+        if step == "ideas" and _accept_ideas(project, s):  # agent báo lỗi nhưng đã ghi đủ 5 ý tưởng
+            return view(project)
         if step == "scenes":  # giữ kết quả agent đã xong
             for n in STEPS[STEPS.index("test"):]:
                 s["steps"][n] = {"status": "pending", "job": None, "started": None, "ended": None, "error": None}

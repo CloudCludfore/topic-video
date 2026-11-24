@@ -76,6 +76,10 @@ def _running(pred) -> Job | None:
 def _env() -> dict:
     env = dict(os.environ)
     env.pop("ROBO_RUNNER_TOKEN", None)  # tiến trình con không cần token của runner
+    # python trong run_agent.sh / fit.py / make_captions.py mở file không ghi encoding; mặc định cp1252
+    # trên Windows làm hỏng khi gặp tiếng Việt (vd. kết quả claude -p) -> bật UTF-8 mode
+    env["PYTHONUTF8"] = "1"
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     return env
 
 
