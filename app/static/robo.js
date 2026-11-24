@@ -601,7 +601,8 @@
     try { v = await api(`/projects/${project}/pipeline`); } catch (e) { say(e.message, true); return; }
     if (project !== st.project || !st.flow) return;
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
-    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, v.job?.status, v.job?.message, v.script_problems]);
+    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, v.job?.status, v.job?.message, v.script_problems,
+      v.scenes?.map((a) => [a.status, a.error, a.job?.status]), v.direction_problems]);
     if (f.view && sig === f.sig) { f.view = v; return; }
     if (old && (old.step !== p?.step || old.status !== p?.status)) {
       // WRITER vừa ghi file: bỏ bản cache chưa sửa để editor đọc lại bản mới
@@ -614,9 +615,9 @@
     if (wasRunning && p?.status !== "running") { loadProjects(); loadHealth(); }
   }
 
-  function gotoTab(id, label) {
+  function gotoTab(id, label, agent = "WRITER") {
     return el("button", { type: "button", class: "small secondary", on: { click: () => {
-      if (id === "agents") st.agentSel = "WRITER";
+      if (id === "agents") st.agentSel = agent;
       st.tab = id; renderProject();
     } } }, label);
   }
@@ -637,14 +638,21 @@
           flowAction("cancel", "Hủy bước đang chạy?") } }, "Hủy") : null,
         ["failed", "cancelled"].includes(p.status) ? el("button", { type: "button", class: "small", on: { click: () =>
           flowAction("retry", `Chạy lại bước "${STEP_LABEL[p.step] || p.step}"?`) } }, "Chạy lại bước này") : null,
-        j && j.kind === "agent" ? gotoTab("agents", "Xem log WRITER") : null),
+        j && j.kind === "agent" ? gotoTab("agents", `Xem log ${j.params?.name || "agent"}`, j.params?.name || "WRITER") : null),
       p.message ? el("p", { class: ["failed", "cancelled"].includes(p.status) ? "err" : "hint" }, p.message) : null,
       j && j.status === "running" ? el("p", { class: "hint" }, `${KIND[j.kind] || j.kind}: ${j.message}`) : null,
       p.step === "pick" && p.status === "waiting" ? pickView(p) : null,
       p.step === "approve_script" && p.status === "waiting" ? approveScriptView(v) : null,
+      v.direction_problems?.length ? el("section", { class: "flow-gate" },
+        el("h4", {}, "Shotlist / brief chưa hợp lệ"),
+        el("ul", { class: "err" }, v.direction_problems.map((x) => el("li", {}, x))),
+        el("p", { class: "hint" }, "Sửa shotlist.md / agents/brief_*.md rồi bấm \"Chạy lại bước này\" (runner kiểm lại, không chạy DIRECTOR lần nữa nếu đã có shotlist)."),
+        el("div", { class: "actions" }, gotoTab("script", "Tab Kịch bản"), gotoTab("agents", "Tab Agent", "DIRECTOR"))) : null,
+      v.scenes ? scenesView(v.scenes) : null,
+      p.step === "approve_shots" && p.status === "waiting" ? approveShotsView(p) : null,
       p.status === "paused" ? el("section", { class: "flow-gate" },
-        el("p", { class: "hint" }, "Bước tiếp (shotlist, brief, agent dựng cảnh) chưa tự động — làm ở tab Kịch bản và Agent."),
-        el("div", { class: "actions" }, gotoTab("script", "Tab Kịch bản"), gotoTab("agents", "Tab Agent"))) : null,
+        el("p", { class: "hint" }, "Đã duyệt hình. Bước tiếp (render full, âm thanh, phụ đề, ghép, soạn đăng) chưa tự động — làm ở các tab tương ứng."),
+        el("div", { class: "actions" }, gotoTab("full", "Tab Render full"), gotoTab("audio", "Tab Âm thanh"))) : null,
       timeline(v),
       canRestart ? el("details", { class: "flow-restart", open: !["pick", "approve_script"].includes(p.step) },
         el("summary", {}, "Làm lại từ đầu với ý tưởng khác"), startForm()) : null];
@@ -756,6 +764,35 @@
       say("Đã duyệt kịch bản, đang tạo giọng");
       await loadFlow(); scheduleFlow(3000);
     } catch (e) { say(e.message, true); }
+  }
+
+  function scenesView(list) {
+    const now = Date.now() / 1000;
+    return el("section", { class: "flow-scenes" },
+      el("h4", {}, "Agent dựng cảnh (tối đa 2 cùng lúc)"),
+      el("ul", { class: "scene-agents" }, list.map((a) => {
+        const [cls, label] = STEP_STATUS[a.status] || ["", a.status];
+        return el("li", {},
+          el("span", { class: `badge ${cls}` }, label), " ", el("strong", {}, a.name), " ",
+          el("small", { class: "hint" }, a.shots.join(" ")),
+          a.started ? el("small", { class: "hint" }, ` · ${fmtTime((a.ended || now) - a.started)}`) : null,
+          a.job || a.status !== "pending" ? gotoTab("agents", "Log", a.name) : null,
+          a.error ? el("div", { class: "err" }, a.error) : null);
+      })));
+  }
+
+  function approveShotsView(p) {
+    const sh = p.sheet;
+    return el("section", { class: "flow-gate" },
+      el("h4", {}, "Duyệt hình"),
+      el("p", { class: "hint" }, "Xem contact sheet, chấm từng shot ở tab Chấm hình (sửa shot lỗi bằng agent hoặc tay rồi test lại). ",
+        "Shot còn chấm \"Lỗi\" thì không duyệt được."),
+      sh ? el("img", { class: "flow-sheet", src: `${API}/file/state/${st.project}/sheet.jpg?t=${sh.mtime}`,
+        alt: `Contact sheet ${sh.count} shot` }) : null,
+      el("div", { class: "actions" },
+        gotoTab("shots", "Đến tab Chấm hình"),
+        el("button", { type: "button", on: { click: () => flowAction("approve_shots",
+          "Duyệt hình cho toàn bộ shot hiện tại? Sửa shot/shotlist/lib.py/build2.py sau đó sẽ mất duyệt.") } }, "Duyệt hình")));
   }
 
   async function flowAction(action, ask) {

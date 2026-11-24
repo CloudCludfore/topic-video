@@ -10,7 +10,6 @@ import urllib.error
 import urllib.request
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 
 import agents
@@ -19,8 +18,9 @@ import jobs
 import pipeline
 import publish
 import scaffold
+from sheet import make_sheet
 import studio
-from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
+from projects import (ROBO_ROOT, SHOT_RE, ProjectError, detail, list_projects, project_dir,
                       state_dir)
 
 TOKEN = os.getenv("ROBO_RUNNER_TOKEN", "")
@@ -134,38 +134,9 @@ def compose(p: str, req: ComposeReq):
     return _call(jobs.start_compose, p, req.source, req.force).public()
 
 
-def _make_sheet(p: str) -> dict:
-    info = detail(p)
-    d = project_dir(p)
-    cells = []
-    for s in info["shot_list"]:
-        img = s.get("image")
-        if not img:
-            continue
-        base = STATE_ROOT / p if img["root"] == "state" else d
-        cells.append((s["shot"], base / img["path"], s.get("status") == "failed"))
-    if not cells:
-        raise ProjectError("Chưa có ảnh test nào")
-    w, cols = 180, 8
-    first = Image.open(cells[0][1])
-    h = round(first.height * w / first.width)
-    rows = (len(cells) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * w, rows * h), "black")
-    draw = ImageDraw.Draw(sheet)
-    for i, (name, path, failed) in enumerate(cells):
-        x, y = i % cols * w, i // cols * h
-        with Image.open(path) as im:
-            sheet.paste(im.convert("RGB").resize((w, h)), (x, y))
-        draw.rectangle((x, y, x + 34, y + 16), fill="red" if failed else "black")
-        draw.text((x + 4, y + 2), name, fill="white")
-    out = state_dir(p) / "sheet.jpg"
-    sheet.save(out, quality=88)
-    return {"path": "sheet.jpg", "mtime": out.stat().st_mtime, "count": len(cells)}
-
-
 @app.post("/projects/{p}/sheet")
 def sheet(p: str):
-    return _call(_make_sheet, p)
+    return _call(make_sheet, p)
 
 
 class AgentReq(BaseModel):
@@ -276,7 +247,7 @@ def pipeline_pick(p: str, req: PickReq):
 @app.post("/projects/{p}/pipeline/{action}")
 def pipeline_action(p: str, action: str):
     fn = {"approve": pipeline.approve, "cancel": pipeline.cancel, "retry": pipeline.retry,
-          "rewrite": pipeline.rewrite}.get(action)
+          "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots}.get(action)
     if not fn:
         raise HTTPException(404, "Không có thao tác này")
     return _call(fn, p)

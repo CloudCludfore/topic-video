@@ -180,6 +180,12 @@ pre.agent-log { max-height: 420px; }
 .idea-list li { background: var(--card); border-radius: 8px; padding: 10px; border: 2px solid transparent; }
 .idea-list li.sel { border-color: var(--accent); }
 .idea-list p { margin: 4px 0; font-size: .9rem; }
+.flow-scenes { margin: 12px 0; }
+.flow-scenes h4 { margin: 0 0 6px; }
+.scene-agents { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.scene-agents li { padding: 4px 8px; border-radius: 6px; background: #11152a; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scene-agents .err { color: var(--err); font-size: .85rem; flex-basis: 100%; }
+.flow-sheet { display: block; max-width: 100%; border-radius: 8px; margin: 8px 0; }
 .flow-steps { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 4px; }
 .flow-steps li { padding: 4px 8px; border-radius: 6px; }
 .flow-steps li.cur { background: #11152a; outline: 1px solid var(--accent); }

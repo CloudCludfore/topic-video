@@ -1,12 +1,15 @@
-"""Quy trình tự động: ý tưởng → WRITER viết kịch bản → duyệt → giọng → … (GĐ6a: đến bước giọng).
+"""Quy trình tự động: ý tưởng → WRITER viết kịch bản → duyệt → giọng → DIRECTOR → agent cảnh → test → duyệt hình.
 
 Trạng thái lưu ở STATE_ROOT/<p>/pipeline.json nên khởi động lại runner vẫn còn. Chuyển bước bằng callback khi job
-kết thúc (agents.start_agent(after=...), tts.start(on_end=...)), không có vòng poll. Mỗi callback kiểm job id để
-bỏ qua job cũ (đã hủy / chạy lại).
+kết thúc (agents.start_agent(after=...), tts.start(on_end=...), jobs.start_test(on_end=...)), không có vòng poll;
+riêng hàng đợi agent cảnh có thêm hẹn giờ nhẹ khi phải chờ chỗ trống do agent của project khác. Mỗi callback kiểm job
+id để bỏ qua job cũ (đã hủy / chạy lại).
 """
 
 import json
 import os
+import re
+import shutil
 import string
 import threading
 import time
@@ -14,11 +17,13 @@ from pathlib import Path
 
 import agents
 import jobs
+import scaffold
 import scripttext
 import studio
 import tts
 from jobs import Busy, Job
-from projects import PROJECT_RE, ROBO_ROOT, ProjectError, project_dir, state_dir
+from projects import PROJECT_RE, ROBO_ROOT, ProjectError, duration, project_dir, shots, state_dir
+from sheet import make_sheet
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 CHECKER = (Path(__file__).resolve().parent / "scripttext.py").as_posix()
@@ -32,8 +37,18 @@ N_IDEAS = 5
 STEPS = ["ideas", "pick", "script", "approve_script", "tts", "direct", "scenes", "test", "sheet",
          "approve_shots", "full", "sound", "audio", "captions", "compose", "publish"]
 GATES = {"pick", "approve_script", "approve_shots"}
-RUNNABLE = {"ideas", "script", "tts"}  # các bước GĐ6a có job để chạy / chạy lại
-NEXT_TODO = "direct"  # bước đầu tiên chưa làm (GĐ6b)
+RUNNABLE = {"ideas", "script", "tts", "direct", "scenes", "test", "sheet"}  # bước chạy / chạy lại được
+NEXT_TODO = "full"  # bước đầu tiên chưa tự chạy (GĐ6c)
+
+DIRECTOR = "DIRECTOR"
+DIRECTOR_TRIES = 2
+SCENE_TRIES = 3
+RESERVED = {WRITER, DIRECTOR}  # brief không phải agent cảnh
+MAX_SHOTS_PER_AGENT = 6
+TEST_RES = 40
+WAIT_RETRY = 30  # giây: thử xếp lượt lại khi agent của project khác chiếm hết chỗ
+ROW_RE = re.compile(r"^\|\s*(\d{1,3})\s*\|", re.M)
+SHOT_FILE_RE = re.compile(r"shots/(s\d{2})\.py")
 
 _LOCK = threading.RLock()
 
@@ -130,10 +145,10 @@ def _existing(project: str) -> str:
     return "\n".join(out) or "- (chưa có)"
 
 
-def _brief(project: str, template: str, **values) -> None:
+def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
     tpl = string.Template((TEMPLATES / template).read_text(encoding="utf-8"))
     text = tpl.substitute(workdir=project_dir(project).as_posix(), **values)
-    _write_text(project_dir(project) / "agents" / f"brief_{WRITER}.md", text)
+    _write_text(project_dir(project) / "agents" / f"brief_{name}.md", text)
 
 
 def _run_ideas(project: str, s: dict) -> None:
@@ -164,7 +179,283 @@ def _run_tts(project: str, s: dict) -> None:
     s["message"] = "Đang tạo giọng VieNeu"
 
 
-RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts}
+# ---------- DIRECTOR ----------
+
+def _samples(project: str) -> None:
+    """Chép mẫu định dạng (shotlist, brief, 2 file shot) từ project mẫu vào agents/samples/ (chỉ đọc project mẫu)."""
+    src = ROBO_ROOT / scaffold.TEMPLATE
+    out = project_dir(project) / "agents" / "samples"
+    out.mkdir(parents=True, exist_ok=True)
+    for rel in ("shotlist.md", "agents/brief_common.md", "agents/brief_A.md"):
+        if (src / rel).is_file():
+            shutil.copyfile(src / rel, out / Path(rel).name)
+    sh = shots(src) if (src / "shots").is_dir() else []
+    for x in dict.fromkeys(sh[:1] + sh[len(sh) // 2:len(sh) // 2 + 1]):
+        shutil.copyfile(src / "shots" / f"{x}.py", out / f"shot_{x}.py")
+
+
+def _scene_briefs(project: str) -> list[Path]:
+    ad = project_dir(project) / "agents"
+    return [b for b in sorted(ad.glob("brief_*.md"))
+            if agents.NAME_RE.fullmatch(b.stem[6:]) and b.stem[6:] not in RESERVED]
+
+
+def _run_direct(project: str, s: dict) -> None:
+    d = project_dir(project)
+    for f in ("script.txt", "words.json", "vieneu/starts.json"):
+        if not (d / f).is_file():
+            raise ProjectError(f"Thiếu {f} (chạy lại bước tạo giọng)")
+    dur = duration(d)
+    if not dur:
+        raise ProjectError("Không đọc được DUR trong build2.py")
+    for b in _scene_briefs(project):  # brief cũ của lần DIRECTOR trước
+        b.unlink()
+    _samples(project)
+    kits = ", ".join(f"shots/{k.name}" for k in sorted((d / "shots").glob("kit_*.py"))) or "(none)"
+    _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=max(4, round(dur / 2.2)),
+           kits=kits, blender=str(jobs.BLENDER).replace("\\", "/"))
+    job = agents.start_agent(project, DIRECTOR, DIRECTOR_TRIES, after=lambda j: _direct_end(project, j))
+    _set(s, "direct", "running", job=job.id)
+    s["steps"]["direct"]["invalid"] = False
+    s["message"] = "DIRECTOR đang viết shotlist và chia việc cho agent cảnh"
+
+
+def direction_problems(project: str) -> tuple[list[str], dict[str, list[str]]]:
+    """Kiểm shotlist.md + brief agent cảnh. Trả (lỗi, {agent: [sNN…]} theo thứ tự shot)."""
+    d = project_dir(project)
+    try:
+        text = (d / "shotlist.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ["Thiếu shotlist.md"], {}
+    probs = []
+    nums = [int(n) for n in ROW_RE.findall(text)]
+    if not nums:
+        probs.append("shotlist.md không có bảng shot (dòng dạng | 1 | …)")
+    elif nums != list(range(1, len(nums) + 1)):
+        probs.append("Số thứ tự shot trong shotlist.md phải liên tục 1, 2, 3, …")
+    elif len(nums) > 99:
+        probs.append("Quá 99 shot")
+    want = [f"s{n:02d}" for n in nums if n <= 99]
+    if not (d / "agents" / "brief_common.md").is_file():
+        probs.append("Thiếu agents/brief_common.md")
+    owner: dict[str, str] = {}
+    plan: dict[str, list[str]] = {}
+    for b in _scene_briefs(project):
+        name = b.stem[6:]
+        files = agents.brief_files(agents._title(b))
+        if not files:
+            probs.append(f"brief_{name}.md: tiêu đề thiếu '(create ONLY these shots/sNN.py files)' hoặc danh sách shot")
+            continue
+        if bad := [f for f in files if not SHOT_FILE_RE.fullmatch(f)]:
+            probs.append(f"brief_{name}.md: file không phải shot: {', '.join(bad)}")
+        sh = [m.group(1) for f in files if (m := SHOT_FILE_RE.fullmatch(f))]
+        if len(sh) > MAX_SHOTS_PER_AGENT:
+            probs.append(f"brief_{name}.md: {len(sh)} shot (tối đa {MAX_SHOTS_PER_AGENT})")
+        for x in sh:
+            if x in owner:
+                probs.append(f"{x} nằm trong cả brief_{owner[x]}.md và brief_{name}.md")
+            else:
+                owner[x] = name
+        if sh:
+            plan[name] = sh
+    if not plan:
+        probs.append("Không có brief agent cảnh nào (agents/brief_A.md …)")
+    if missing := [x for x in want if x not in owner]:
+        probs.append(f"Shot chưa giao cho agent nào: {', '.join(missing)}")
+    if extra := sorted(set(owner) - set(want)):
+        probs.append(f"Brief giao shot không có trong shotlist.md: {', '.join(extra)}")
+    plan = dict(sorted(plan.items(), key=lambda kv: min(kv[1])))
+    return probs, plan
+
+
+def _restamp_script(project: str) -> None:
+    """DIRECTOR ghi shotlist.md làm duyệt kịch bản (theo dõi cả shotlist) hiện "đã đổi"; kịch bản không đổi thì
+    ghi lại mốc duyệt (user đã cho phép chạy tự động sau khi duyệt)."""
+    appr = studio.state(project)["approvals"]["script"]
+    if appr and "script.txt" not in appr["changed"]:
+        studio.approve(project, "script", True)
+
+
+def _accept_direction(project: str, s: dict) -> bool:
+    probs, plan = direction_problems(project)
+    if probs:
+        _set(s, "direct", "failed", error="; ".join(probs[:8]) + (" …" if len(probs) > 8 else ""))
+        s["steps"]["direct"]["invalid"] = True
+        s["message"] = (f"Shotlist/brief chưa hợp lệ ({len(probs)} lỗi). Sửa tay ở tab Kịch bản/Agent rồi bấm "
+                        "Chạy lại (hợp lệ thì đi tiếp, không chạy lại DIRECTOR), hoặc xoá shotlist.md để DIRECTOR viết lại")
+        _save(project, s)
+        return False
+    _set(s, "direct", "ok")
+    _restamp_script(project)
+    s["scenes"] = {"order": list(plan), "wait": "", "cancel": False,
+                   "agents": {n: {"shots": sh, "status": "pending", "job": None, "error": None,
+                                  "started": None, "ended": None} for n, sh in plan.items()}}
+    _advance(project, s, "scenes")
+    return True
+
+
+def _direct_end(project: str, job: Job) -> None:
+    with _LOCK:
+        if s := _current(project, "direct", job):
+            _accept_direction(project, s)
+
+
+# ---------- agent cảnh: hàng đợi tối đa agents.MAX_AGENTS ----------
+
+_TIMERS: dict[str, threading.Timer] = {}
+
+
+def _wake_later(project: str) -> None:
+    t = _TIMERS.get(project)
+    if t and t.is_alive():
+        return
+    t = threading.Timer(WAIT_RETRY, _tick, (project,))
+    t.daemon = True
+    _TIMERS[project] = t
+    t.start()
+
+
+def _tick(project: str) -> None:
+    with _LOCK:
+        s = _load(project)
+        if s and s["step"] == "scenes" and s["steps"]["scenes"]["status"] == "running":
+            _fill(project, s)
+            _save(project, s)
+
+
+def _run_scenes(project: str, s: dict) -> None:
+    sc = s.get("scenes")
+    if not sc or not sc.get("agents"):
+        raise ProjectError("Chưa có kế hoạch agent cảnh (chạy lại DIRECTOR)")
+    for a in sc["agents"].values():
+        if a["status"] != "ok":
+            a.update(status="pending", job=None, error=None, started=None, ended=None)
+    sc["cancel"] = False
+    _set(s, "scenes", "running")
+    _fill(project, s)
+
+
+def _fill(project: str, s: dict) -> None:
+    """Chạy các agent đang chờ khi còn chỗ (dừng xếp lượt nếu đã có agent lỗi hoặc đang hủy)."""
+    sc = s["scenes"]
+    sc["wait"] = ""
+    stop = sc.get("cancel") or any(a["status"] in ("failed", "cancelled") for a in sc["agents"].values())
+    for name in sc["order"]:
+        a = sc["agents"][name]
+        if stop or a["status"] != "pending":
+            continue
+        try:
+            job = agents.start_agent(project, name, SCENE_TRIES,
+                                     after=lambda j, n=name: _scene_end(project, n, j))
+        except Busy as e:
+            sc["wait"] = str(e)
+            break
+        except (ProjectError, OSError) as e:
+            a.update(status="failed", error=str(e), ended=time.time())
+            stop = True
+            continue
+        a.update(status="running", job=job.id, error=None, started=time.time(), ended=None)
+    _scenes_status(project, s)
+
+
+def _scenes_status(project: str, s: dict) -> None:
+    sc = s["scenes"]
+    items = list(sc["agents"].values())
+    n = len(items)
+    count = {k: sum(a["status"] == k for a in items) for k in ("ok", "running", "pending", "failed", "cancelled")}
+    if count["running"]:
+        s["message"] = (f"Agent cảnh: {count['ok']}/{n} xong, {count['running']} đang chạy, {count['pending']} chờ"
+                        + (f" ({sc['wait']})" if sc.get("wait") and count["pending"] else ""))
+        return
+    if count["ok"] == n:
+        _set(s, "scenes", "ok")
+        s["message"] = f"{n} agent cảnh đã xong"
+        _advance(project, s, "test")
+        return
+    if count["failed"]:
+        errs = [f"{name}: {a['error']}" for name, a in sc["agents"].items() if a["status"] == "failed"]
+        _set(s, "scenes", "failed", error="; ".join(errs)[:1500])
+        s["message"] = (f"{count['failed']} agent cảnh lỗi. Xem log ở tab Agent; Chạy lại sẽ chạy lại các agent "
+                        "chưa xong (agent đã xong giữ nguyên)")
+        return
+    if count["cancelled"] or sc.get("cancel"):
+        _set(s, "scenes", "cancelled", error="Đã hủy")
+        s["message"] = "Đã hủy các agent cảnh; Chạy lại sẽ chạy tiếp các agent chưa xong"
+        return
+    # còn agent chờ nhưng không có agent nào của project này chạy: chỗ bị project khác chiếm
+    s["message"] = f"Agent cảnh: {count['ok']}/{n} xong, đang chờ chỗ trống ({sc.get('wait') or 'đang xếp lượt'})"
+    _wake_later(project)
+
+
+def _scene_end(project: str, name: str, job: Job) -> None:
+    with _LOCK:
+        s = _load(project)
+        if not s or s["step"] != "scenes" or s["steps"]["scenes"]["status"] != "running":
+            return
+        a = s.get("scenes", {}).get("agents", {}).get(name)
+        if not a or a["job"] != job.id or a["status"] != "running":
+            return
+        d = project_dir(project)
+        if job.status == "cancelled":
+            a.update(status="cancelled", error="Đã hủy")
+        elif job.status != "done":
+            a.update(status="failed", error=job.message)
+        elif missing := [x for x in a["shots"] if not (d / "shots" / f"{x}.py").is_file()]:
+            a.update(status="failed", error=f"Agent xong nhưng thiếu {', '.join(missing)}")
+        else:
+            a.update(status="ok", error=None)
+        a["ended"] = time.time()
+        _fill(project, s)
+        _save(project, s)
+
+
+def _cancel_scenes(project: str, s: dict) -> None:
+    sc = s["scenes"]
+    sc["cancel"] = True
+    for a in sc["agents"].values():
+        if a["status"] != "running":
+            continue
+        job = jobs.JOBS.get(a["job"] or "")
+        if job and job.status == "running":
+            jobs.cancel(job.id)  # callback ghi "cancelled"
+        else:
+            a.update(status="cancelled", error="Đã hủy", ended=time.time())
+    _scenes_status(project, s)
+
+
+# ---------- render test + contact sheet ----------
+
+def _plan_shots(s: dict) -> list[str]:
+    return sorted(x for a in (s.get("scenes") or {}).get("agents", {}).values() for x in a["shots"])
+
+
+def _run_test(project: str, s: dict) -> None:
+    job = jobs.start_test(project, _plan_shots(s), TEST_RES, on_end=lambda j: _test_end(project, j))
+    _set(s, "test", "running", job=job.id)
+    s["message"] = "Đang render test các shot"
+
+
+def _test_end(project: str, job: Job) -> None:
+    with _LOCK:
+        if not (s := _current(project, "test", job)):
+            return
+        _set(s, "test", "ok")
+        s["test_failed"] = sorted(job.failed)
+        _advance(project, s, "sheet")
+
+
+def _run_sheet(project: str, s: dict) -> None:
+    s["sheet"] = make_sheet(project)
+    _set(s, "sheet", "ok")
+    _set(s, "approve_shots", "waiting")
+    bad = s.get("test_failed") or []
+    s["message"] = ("Chấm từng shot ở tab Chấm hình rồi bấm Duyệt hình" if not bad else
+                    f"{len(bad)} shot lỗi khi dựng ({', '.join(bad[:8])}): chạy lại agent của shot đó ở tab Agent, "
+                    "render test lại ở tab Chấm hình, rồi chấm và duyệt hình")
+
+
+RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts, "direct": _run_direct,
+           "scenes": _run_scenes, "test": _run_test, "sheet": _run_sheet}
 
 
 def _launch(project: str, s: dict, step: str) -> None:
@@ -177,6 +468,14 @@ def _launch(project: str, s: dict, step: str) -> None:
         _save(project, s)
         raise
     _save(project, s)
+
+
+def _advance(project: str, s: dict, step: str) -> None:
+    """Đi tiếp từ trong callback: lỗi khởi động đã được _launch ghi vào bước."""
+    try:
+        _launch(project, s, step)
+    except (Busy, ProjectError, OSError):
+        pass
 
 
 # ---------- callback khi job xong ----------
@@ -263,12 +562,8 @@ def _tts_end(project: str, job: Job) -> None:
         if not (s := _current(project, "tts", job)):
             return
         _set(s, "tts", "ok")
-        s["step"] = NEXT_TODO
-        s["status"] = "paused"
-        dur = job.params.get("dur")
-        s["message"] = (f"Đã có giọng (DUR = {dur} s). Bước tiếp theo (DIRECTOR viết shotlist) "
-                        "chưa tự chạy được: làm tay ở tab Kịch bản/Agent")
-        _save(project, s)
+        s["dur"] = job.params.get("dur")
+        _advance(project, s, "direct")
 
 
 # ---------- API ----------
@@ -277,7 +572,15 @@ def _reconcile(project: str, s: dict) -> dict:
     """Sửa trạng thái lệch: job mất do runner khởi động lại, kịch bản bị sửa sau khi duyệt."""
     changed = False
     st = s["steps"].get(s["step"], {})
-    if st.get("status") == "running":
+    if st.get("status") == "running" and s["step"] == "scenes":
+        for a in s.get("scenes", {}).get("agents", {}).values():
+            job = jobs.JOBS.get(a.get("job") or "")
+            if a["status"] == "running" and (job is None or (job.status != "running" and not job.finishing)):
+                a.update(status="failed", error="Mất job (runner khởi động lại)", ended=time.time())
+                changed = True
+        if changed:
+            _scenes_status(project, s)
+    elif st.get("status") == "running":
         job = jobs.JOBS.get(st.get("job") or "")
         if job is None or (job.status != "running" and not job.finishing):
             _set(s, s["step"], "failed", error="Mất job (runner khởi động lại hoặc lỗi callback)")
@@ -289,6 +592,19 @@ def _reconcile(project: str, s: dict) -> dict:
             _reset_from(s, "approve_script")
             _set(s, "approve_script", "waiting")
             s["message"] = "Kịch bản đã sửa sau khi duyệt: duyệt lại để chạy tiếp"
+            changed = True
+    if s["step"] == "approve_shots" and s["status"] == "waiting":
+        if studio.shots_approved(project):
+            _set(s, "approve_shots", "ok")
+            s["step"], s["status"] = NEXT_TODO, "paused"
+            s["message"] = ("Đã duyệt hình. Các bước sau (render full → âm thanh → phụ đề → ghép → soạn đăng) "
+                            "chưa tự chạy: làm tay ở các tab Render full / Âm thanh / Ghép / Đăng")
+            changed = True
+    elif s["steps"]["approve_shots"]["status"] == "ok" and s["status"] != "running":
+        if not studio.shots_approved(project):
+            _reset_from(s, "approve_shots")
+            _set(s, "approve_shots", "waiting")
+            s["message"] = "Shot đã sửa sau khi duyệt hình (hoặc bỏ duyệt): chấm và duyệt lại"
             changed = True
     if changed:
         _save(project, s)
@@ -308,6 +624,12 @@ def view(project: str) -> dict:
         out["job"] = agents._job_view(job)
         if s["step"] == "approve_script":
             out["script_problems"] = script_problems(project)
+        if sc := s.get("scenes"):
+            out["scenes"] = [{"name": n, **{k: a[k] for k in ("shots", "status", "error", "started", "ended")},
+                              "job": agents._job_view(jobs.JOBS.get(a["job"] or ""))}
+                             for n, a in sc["agents"].items()]
+        if s["step"] == "direct" and s["status"] == "failed":
+            out["direction_problems"] = direction_problems(project)[0]
     return out
 
 
@@ -323,6 +645,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int) -> dict:
         raise ProjectError("Nhập ý tưởng")
     with _LOCK:
         old = _load(project)
+        if not old and (shots(d) or (d / "shotlist.md").exists()):
+            raise ProjectError("Project đã có shot/shotlist; quy trình tự động chỉ chạy trên video mới tạo")
         if old and old["status"] == "running":
             raise Busy("Quy trình đang chạy; hủy trước khi bắt đầu lại")
         if old and old["steps"]["approve_script"]["status"] == "ok":
@@ -373,6 +697,10 @@ def cancel(project: str) -> dict:
         s = _load(project)
         if not s or s["status"] != "running":
             raise ProjectError("Quy trình không có bước nào đang chạy")
+        if s["step"] == "scenes":
+            _cancel_scenes(project, s)
+            _save(project, s)
+            return view(project)
         jid = s["steps"][s["step"]].get("job")
         job = jobs.JOBS.get(jid or "")
         if job and (job.status == "running"):
@@ -393,8 +721,26 @@ def retry(project: str) -> dict:
         step = s["step"]
         if s["status"] not in ("failed", "cancelled") or step not in RUNNABLE:
             raise ProjectError(f"Không chạy lại được bước {step} ({s['status']})")
-        _reset_from(s, step)
+        if step == "direct" and s["steps"]["direct"].get("invalid"):
+            _reset_from(s, "scenes")
+            if _accept_direction(project, s):  # đã sửa tay cho hợp lệ: đi tiếp, không chạy lại DIRECTOR
+                return view(project)
+            if (project_dir(project) / "shotlist.md").exists():
+                raise ProjectError("Shotlist/brief vẫn chưa hợp lệ: " + (s["steps"]["direct"]["error"] or ""))
+        if step == "scenes":  # giữ kết quả agent đã xong
+            for n in STEPS[STEPS.index("test"):]:
+                s["steps"][n] = {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
+        else:
+            _reset_from(s, step)
         _launch(project, s, step)
+    return view(project)
+
+
+def approve_shots(project: str) -> dict:
+    with _LOCK:
+        s = _load(project)
+        _require(_reconcile(project, s) if s else None, "approve_shots", ("waiting",))
+        studio.approve(project, "shots", True)  # còn shot chấm Lỗi -> ProjectError
     return view(project)
 
 

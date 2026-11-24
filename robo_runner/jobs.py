@@ -193,7 +193,7 @@ def _check_blender_free() -> None:
         raise Busy(f"Blender đang bận ({j.kind} {j.project}); mỗi lúc chỉ một lần render")
 
 
-def start_test(project: str, only: list[str], res: int) -> Job:
+def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:
     d = project_dir(project)
     all_shots = shots(d)
     bad = [s for s in only if s not in all_shots]
@@ -205,6 +205,7 @@ def start_test(project: str, only: list[str], res: int) -> Job:
         out.mkdir(exist_ok=True)
         job = Job(uuid.uuid4().hex[:10], project, "test", {"shots": only, "res": res},
                   total=len(only) or len(all_shots))
+        job.on_end = on_end
         return _start(job, _blender_cmd(d, out, "test", res, only), d, _blender_line)
 
 
