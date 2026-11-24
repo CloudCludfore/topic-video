@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 import agents
 import jobs
+import studio
 from projects import (ROBO_ROOT, SHOT_RE, STATE_ROOT, ProjectError, detail, list_projects, project_dir,
                       state_dir)
 
@@ -65,7 +66,7 @@ def projects():
 
 @app.get("/projects/{p}")
 def project(p: str):
-    return _call(detail, p)
+    return _call(lambda: {**detail(p), "studio": studio.state(p)})
 
 
 class TestReq(BaseModel):
@@ -76,6 +77,7 @@ class TestReq(BaseModel):
 class FullReq(BaseModel):
     res: int = Field(default=100, ge=10, le=100)
     source: str = Field(default="preview", pattern="^(frames|preview)$")
+    force: bool = False  # render vào frames/ khi chưa "Duyệt hình"
 
 
 class ComposeReq(BaseModel):
@@ -92,6 +94,8 @@ def render_test(p: str, req: TestReq):
 
 @app.post("/projects/{p}/render/full")
 def render_full(p: str, req: FullReq):
+    if req.source == "frames" and not req.force and not _call(studio.shots_approved, p):
+        raise HTTPException(428, "Chưa duyệt hình (hoặc file shot/shotlist đã đổi sau lúc duyệt); xác nhận nếu vẫn muốn render vào frames/")
     return _call(jobs.start_full, p, req.res, req.source).public()
 
 
@@ -157,6 +161,48 @@ def agent_brief(p: str, name: str):
 @app.get("/projects/{p}/agents/{name}/log")
 def agent_log(p: str, name: str, since: int = 0):
     return _call(agents.agent_log, p, name, max(since, 0))
+
+
+# ---------- GĐ3: file sửa được + duyệt + chấm ----------
+
+class FileReq(BaseModel):
+    text: str = Field(max_length=studio.MAX_TEXT)
+    base_mtime_ns: str | None = Field(default=None, pattern=r"^\d{1,25}$")
+
+
+class ApproveReq(BaseModel):
+    step: str = Field(pattern="^(script|shots)$")
+    approve: bool = True
+
+
+class ReviewReq(BaseModel):
+    ok: bool | None = None
+    note: str = Field(default="", max_length=2000)
+
+
+@app.get("/projects/{p}/files/{key}")
+def file_get(p: str, key: str):
+    return _call(studio.read_file, p, key)
+
+
+@app.put("/projects/{p}/files/{key}")
+def file_put(p: str, key: str, req: FileReq):
+    return _call(studio.write_file, p, key, req.text, req.base_mtime_ns)
+
+
+@app.get("/projects/{p}/state")
+def state_get(p: str):
+    return _call(studio.state, p)
+
+
+@app.post("/projects/{p}/approve")
+def approve(p: str, req: ApproveReq):
+    return _call(studio.approve, p, req.step, req.approve)
+
+
+@app.put("/projects/{p}/review/{shot}")
+def review(p: str, shot: str, req: ReviewReq):
+    return _call(studio.review, p, shot, req.ok, req.note)
 
 
 @app.get("/jobs")

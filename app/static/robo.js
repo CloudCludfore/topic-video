@@ -2,12 +2,13 @@
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
-  const TABS = [["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["compose", "Ghép"]];
+  const TABS = [["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["compose", "Ghép"]];
   const KIND = { test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
-               agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {} };
+               agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
+               files: {}, briefEdit: "" };
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -26,10 +27,14 @@
   const fileUrl = (rootName, path, t) => `${API}/file/${rootName}/${st.project}/${path}?t=${t || Date.now()}`;
 
   async function api(path, opts = {}) {
-    const res = await fetch(API + path, opts.body ? { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(API + path, opts.body ? { method: opts.method || "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(opts.body) } : opts);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : res.statusText);
+    if (!res.ok) {
+      const err = new Error(data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : res.statusText);
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
   const post = (path, body = {}) => api(path, { body });
@@ -119,11 +124,12 @@
       el("p", { class: "hint" }, `${i.shots} shot · ${i.duration ?? "?"} s · khung thật (frames/) ${i.frames}/${i.total_frames ?? "?"}`,
         ` · bản xem thử ${i.preview_frames}/${i.total_frames ?? "?"} · âm thanh: ${i.audio ?? "chưa có"}`,
         ` · phụ đề: ${i.captions ? "có" : "chưa có"}`),
+      apprLine(),
       jobBox(),
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
       el("div", { role: "tabpanel", class: "robo-panel" },
-        st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : composeTab()));
+        st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : composeTab()));
     renderJob();
     if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
   }
@@ -132,25 +138,30 @@
     el("input", { type: "number", id, min: 10, max: 100, step: 5, value: val }));
   const num = (id) => Number(q(`#${id}`).value);
 
+  function shotCard(s) {
+    const img = s.image, rv = st.info.studio?.review?.[s.shot];
+    const cb = el("input", { type: "checkbox", "aria-label": `Chọn ${s.shot}`, checked: st.selected.has(s.shot),
+      on: { change: (e) => { e.target.checked ? st.selected.add(s.shot) : st.selected.delete(s.shot); } } });
+    return el("li", { id: `shot-${s.shot}`, class: `shot ${s.status === "failed" ? "failed" : ""} ${rv?.ok === true ? "rv-ok" : rv?.ok === false ? "rv-bad" : ""}` },
+      img ? el("a", { href: fileUrl(img.root, img.path, img.mtime), target: "_blank" },
+        el("img", { src: fileUrl(img.root, img.path, img.mtime), alt: `Ảnh test ${s.shot}`, loading: "lazy" }))
+        : el("div", { class: "noimg" }, "Chưa có ảnh"),
+      el("div", { class: "shot-bar" },
+        el("label", {}, cb, ` ${s.shot}`),
+        s.status === "failed" ? el("span", { class: "badge bad" }, "FAILED") : s.status === "ok" ? el("span", { class: "badge ok" }, "OK") : null,
+        el("button", { type: "button", class: "small secondary", on: { click: () => runTest([s.shot]) } }, "Render lại")),
+      img ? el("small", { class: "hint" }, `${img.root === "state" ? "studio" : img.path.split("/")[0]} · ${new Date(img.mtime * 1000).toLocaleString("vi-VN")}`) : null,
+      s.status === "failed" ? el("details", {}, el("summary", {}, "Traceback"), el("pre", {}, s.traceback || "(không có)")) : null,
+      reviewBox(s));
+  }
+
   function shotsTab() {
-    const i = st.info;
+    const i = st.info, rv = i.studio?.review || {};
     const failed = i.shot_list.filter((s) => s.status === "failed").length;
-    const grid = el("ul", { class: "shot-grid" }, i.shot_list.map((s) => {
-      const img = s.image;
-      const cb = el("input", { type: "checkbox", "aria-label": `Chọn ${s.shot}`, checked: st.selected.has(s.shot),
-        on: { change: (e) => { e.target.checked ? st.selected.add(s.shot) : st.selected.delete(s.shot); } } });
-      return el("li", { class: `shot ${s.status === "failed" ? "failed" : ""}` },
-        img ? el("a", { href: fileUrl(img.root, img.path, img.mtime), target: "_blank" },
-          el("img", { src: fileUrl(img.root, img.path, img.mtime), alt: `Ảnh test ${s.shot}`, loading: "lazy" }))
-          : el("div", { class: "noimg" }, "Chưa có ảnh"),
-        el("div", { class: "shot-bar" },
-          el("label", {}, cb, ` ${s.shot}`),
-          s.status === "failed" ? el("span", { class: "badge bad" }, "FAILED") : s.status === "ok" ? el("span", { class: "badge ok" }, "OK") : null,
-          el("button", { type: "button", class: "small secondary", on: { click: () => runTest([s.shot]) } }, "Render lại")),
-        img ? el("small", { class: "hint" }, `${img.root === "state" ? "studio" : img.path.split("/")[0]} · ${new Date(img.mtime * 1000).toLocaleString("vi-VN")}`) : null,
-        s.status === "failed" ? el("details", {}, el("summary", {}, "Traceback"), el("pre", {}, s.traceback || "(không có)")) : null);
-    }));
+    const nOk = i.shot_list.filter((s) => rv[s.shot]?.ok === true).length;
+    const nBad = i.shot_list.filter((s) => rv[s.shot]?.ok === false).length;
     return [
+      shotsApprBar(),
       el("div", { class: "actions" },
         resInput("robo-test-res", 40, "Độ phân giải %"),
         el("button", { type: "button", on: { click: () => runTest([]) } }, "Test tất cả"),
@@ -160,10 +171,13 @@
         } } }, "Test shot đã chọn"),
         el("button", { type: "button", class: "secondary", on: { click: makeSheet } }, "Tạo contact sheet")),
       el("p", { class: "hint" }, failed ? `${failed} shot lỗi ở lần test gần nhất.` : "",
+        ` Đã chấm: ${nOk} OK, ${nBad} Lỗi, ${i.shot_list.length - nOk - nBad} chưa chấm.`,
         " Ảnh lấy bản mới nhất trong: test của studio, review/, agents/out_*/."),
+      el("details", { class: "checklist" }, el("summary", {}, "Checklist chấm hình (WORKFLOW mục 7)"),
+        el("ul", {}, CHECKLIST.map((c) => el("li", {}, c)))),
       i.sheet ? el("details", { class: "sheet" }, el("summary", {}, "Contact sheet"),
         el("img", { src: `${API}/file/state/${st.project}/sheet.jpg?t=${i.sheet}`, alt: "Contact sheet các shot" })) : null,
-      grid];
+      el("ul", { class: "shot-grid" }, i.shot_list.map(shotCard))];
   }
 
   async function runTest(shots) {
@@ -195,6 +209,8 @@
             el("option", { value: "frames" }, "frames/ của project (bản thật)"))),
         resInput("robo-full-res", 100, "Độ phân giải %"),
         el("button", { type: "button", on: { click: runFull } }, "Render full")),
+      el("p", { class: "appr" }, apprChip("shots", "Hình"),
+        st.info.studio?.approvals?.shots?.valid ? "" : " — render vào frames/ cần duyệt hình ở tab Chấm hình (bản xem thử thì không cần)."),
       el("p", { class: "hint" }, "Render chạy Blender nền (-b --factory-startup), không đụng Blender đang mở. Mỗi lúc chỉ một lần render."),
       el("div", { class: "frames-row" },
         i.latest_frame ? el("figure", {}, el("figcaption", {}, `frames/ khung mới nhất: ${i.latest_frame}`),
@@ -206,9 +222,17 @@
 
   async function runFull() {
     const source = q("#robo-full-src").value;
-    if (source === "frames" && !confirm(`Render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
+    let force = false;
+    if (source === "frames") {
+      const a = st.info.studio?.approvals?.shots;
+      if (!a?.valid) {
+        const why = !a ? "Hình chưa được duyệt" : `Đã mất duyệt hình (${a.n_changed} file đổi: ${a.changed.slice(0, 5).join(", ")})`;
+        if (!confirm(`${why}. Vẫn render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
+        force = true;
+      } else if (!confirm(`Render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
+    }
     try {
-      startJob(await post(`/projects/${st.project}/render/full`, { source, res: num("robo-full-res") }));
+      startJob(await post(`/projects/${st.project}/render/full`, { source, res: num("robo-full-res"), force }));
       say("Đã bắt đầu render full");
     } catch (e) { say(e.message, true); }
   }
@@ -249,6 +273,8 @@
     return [
       el("p", { class: "hint" }, "Chạy agents/run_agent.sh (Claude headless qua proxy 8317). Tối đa 2 agent cùng lúc; ",
         "agent sửa trùng file với agent đang chạy sẽ bị từ chối. Thử lại = chạy lại script, agent đọc progress_X.md để làm tiếp."),
+      briefToolbar(),
+      el("div", { id: "agent-editor" }, briefEditorView()),
       el("div", { id: "agent-list" }, agentListView()),
       el("div", { id: "agent-detail" }, agentDetailView())];
   }
@@ -307,7 +333,9 @@
       el("h4", {}, `Agent ${n}`, d.sessions.length ? el("small", { class: "hint" }, ` · ${d.sessions.length} phiên`) : null),
       d.problem ? el("p", { class: "err", role: "alert" }, "⚠ ", d.problem.label) : null,
       el("details", { id: "agent-brief-box", on: { toggle: (e) => { if (e.target.open) loadBrief(n); } } },
-        el("summary", {}, `brief_${n}.md`), el("pre", { class: "log", id: "agent-brief" }, L.brief || "Đang tải...")),
+        el("summary", {}, `brief_${n}.md`),
+        el("button", { type: "button", class: "small secondary", on: { click: () => editBrief(`brief_${n}`) } }, "Sửa brief"),
+        el("pre", { class: "log", id: "agent-brief" }, L.brief || "Đang tải...")),
       el("h5", {}, "Log trực tiếp (tool call từ transcript)"),
       L.entries.length ? pre : el("p", { class: "hint" }, "Chưa có transcript cho lần chạy này."),
       el("h5", {}, `progress_${n}.md`),
@@ -393,6 +421,269 @@
     catch (e) { say(e.message, true); }
   }
 
+  // ---------- GĐ3: file sửa được (shotlist / script / brief) ----------
+  const CHECKLIST = [
+    "Chủ thể nằm giữa theo chiều ngang (1/3 giữa); mặt không rơi vào vùng phụ đề (60–72% chiều cao).",
+    "Không nhân vật nào bị cắt nửa ở mép; không vật gì che chủ thể.",
+    "Dolly/orbit dài: xem cả khung đầu và khung cuối.",
+    "Trời xanh đậm, cỏ nhiều tông, nền không trống.",
+    "So với refs/sheets/.",
+  ];
+  const fmtAt = (t) => t ? new Date(t * 1000).toLocaleString("vi-VN") : "";
+  const anyDirty = () => Object.values(st.files).some((f) => f.dirty);
+
+  // markdown tối giản (tiêu đề, bảng, danh sách, đoạn; **đậm**, `code`) dựng bằng DOM, không dùng innerHTML
+  function mdInline(s) {
+    return s.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map((t) =>
+      t.startsWith("`") && t.endsWith("`") && t.length > 1 ? el("code", {}, t.slice(1, -1))
+        : t.startsWith("**") && t.endsWith("**") && t.length > 3 ? el("strong", {}, t.slice(2, -2)) : t);
+  }
+  function md(text) {
+    const out = [], lines = text.split("\n");
+    const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    for (let i = 0; i < lines.length;) {
+      const l = lines[i];
+      if (!l.trim()) { i++; continue; }
+      const h = l.match(/^(#{1,6})\s+(.*)/);
+      if (h) { out.push(el(`h${Math.min(h[1].length + 3, 6)}`, {}, mdInline(h[2]))); i++; continue; }
+      if (l.trim().startsWith("|")) {
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(lines[i++]);
+        const head = cells(rows[0]);
+        const body = rows.slice(/^[\s|:-]+$/.test(rows[1] || "") ? 2 : 1);
+        out.push(el("div", { class: "md-table" }, el("table", {},
+          el("thead", {}, el("tr", {}, head.map((c) => el("th", {}, mdInline(c))))),
+          el("tbody", {}, body.map((r) => el("tr", {}, cells(r).map((c) => el("td", {}, mdInline(c)))))))));
+        continue;
+      }
+      if (/^\s*[-*]\s/.test(l)) {
+        const items = [];
+        while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*]\s/, ""));
+        out.push(el("ul", {}, items.map((t) => el("li", {}, mdInline(t)))));
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*\||\s*[-*]\s)/.test(lines[i])) para.push(lines[i++]);
+      if (!para.length) para.push(lines[i++]);
+      out.push(el("p", {}, mdInline(para.join(" "))));
+    }
+    return out;
+  }
+
+  async function loadFile(key) {
+    const r = await api(`/projects/${st.project}/files/${key}`);
+    st.files[key] = { ...r, dirty: false, conflict: false };
+    return st.files[key];
+  }
+
+  const edStatus = (f) => f.conflict ? "File đã bị sửa bên ngoài — bấm Tải lại (sẽ mất phần chưa lưu) hoặc chép phần sửa ra trước"
+    : f.dirty ? "Chưa lưu" : f.exists ? "Đã lưu" : "File chưa có (mẫu WORKFLOW mục 3) — sửa rồi bấm Tạo file";
+
+  function fileEditor(key, opts = {}) {
+    const box = el("section", { class: "file-ed", "data-key": key });
+    const paint = () => {
+      const f = st.files[key];
+      if (!f) { box.replaceChildren(el("p", { class: "hint" }, `Đang tải ${key}...`)); return; }
+      const status = el("span", { class: `ed-status ${f.conflict ? "err" : f.dirty ? "dirty" : "hint"}`, role: "status" }, edStatus(f));
+      let pv = null, timer = 0;
+      const ta = el("textarea", { rows: opts.rows || 16, spellcheck: "false", "aria-label": `Nội dung ${f.path}`,
+        on: { input: (e) => {
+          f.text = e.target.value;
+          if (!f.dirty) { f.dirty = true; status.className = "ed-status dirty"; status.textContent = edStatus(f); }
+          if (pv) { clearTimeout(timer); timer = setTimeout(() => pv.replaceChildren(...md(f.text)), 300); }
+        } } });
+      ta.value = f.text;
+      if (opts.preview) pv = el("div", { class: "md-preview", "aria-label": `Xem trước ${f.path}` }, md(f.text));
+      box.replaceChildren(
+        el("div", { class: "ed-head" },
+          el("strong", {}, f.path), status,
+          el("button", { type: "button", class: "small", on: { click: () => saveFile(key, paint, opts.onSaved) } },
+            f.exists ? "Lưu" : "Tạo file"),
+          el("button", { type: "button", class: "small secondary", on: { click: async () => {
+            if (f.dirty && !f.conflict && !confirm(`Bỏ phần chưa lưu của ${f.path}?`)) return;
+            try { await loadFile(key); paint(); } catch (e) { say(e.message, true); }
+          } } }, "Tải lại"),
+          opts.extra || null),
+        ...(opts.note ? [el("p", { class: "hint" }, opts.note)] : []),
+        el("div", { class: pv ? "ed-split" : "ed-one" }, ta, pv));
+    };
+    if (st.files[key]) paint();
+    else { paint(); loadFile(key).then(paint, (e) => box.replaceChildren(el("p", { class: "err" }, e.message))); }
+    return box;
+  }
+
+  async function saveFile(key, paint, onSaved) {
+    const f = st.files[key];
+    const wasCreate = !f.exists;
+    const before = st.info.studio?.approvals || {};
+    try {
+      const r = await api(`/projects/${st.project}/files/${key}`, { method: "PUT",
+        body: { text: f.text, base_mtime_ns: f.mtime_ns } });
+      st.files[key] = { ...r, dirty: false, conflict: false };
+      await refreshStudio();
+      const lost = ["script", "shots"].filter((s) => before[s]?.valid && !st.info.studio.approvals[s]?.valid)
+        .map((s) => s === "script" ? "kịch bản" : "hình");
+      say(`Đã ${wasCreate ? "tạo" : "lưu"} ${r.path}` + (lost.length ? ` — đã MẤT duyệt ${lost.join(" và ")}, cần duyệt lại` : ""), lost.length > 0);
+      paint();
+      if (onSaved) onSaved(r, wasCreate);
+    } catch (e) {
+      if (e.status === 409 && /bên ngoài|có sẵn/.test(e.message)) { f.conflict = true; paint(); }
+      say(e.message, true);
+    }
+  }
+
+  // ---------- duyệt ----------
+  async function refreshStudio() {
+    st.info.studio = await api(`/projects/${st.project}/state`);
+    paintAppr();
+  }
+
+  function apprChip(step, label) {
+    const a = st.info.studio?.approvals?.[step];
+    if (!a) return el("span", { class: "badge" }, `${label}: chưa duyệt`);
+    if (a.valid) return el("span", { class: "badge ok", title: `Duyệt lúc ${fmtAt(a.at)}` }, `${label}: đã duyệt`);
+    return el("span", { class: "badge warn", title: `Đổi sau lúc duyệt: ${a.changed.join(", ")}` },
+      `${label}: mất duyệt (${a.n_changed} file đổi)`);
+  }
+  const apprLine = () => el("p", { class: "appr", id: "robo-appr" }, apprChip("script", "Kịch bản"), " ", apprChip("shots", "Hình"));
+  function paintAppr() {
+    q("#robo-appr")?.replaceWith(apprLine());
+    q("#shots-appr")?.replaceWith(shotsApprBar());
+    q("#script-appr")?.replaceWith(scriptApprBar());
+  }
+
+  async function setApproval(step, on) {
+    try {
+      st.info.studio = await post(`/projects/${st.project}/approve`, { step, approve: on });
+      paintAppr();
+      say(on ? `Đã duyệt ${step === "script" ? "kịch bản" : "hình"}` : `Đã bỏ duyệt ${step === "script" ? "kịch bản" : "hình"}`);
+    } catch (e) { say(e.message, true); }
+  }
+
+  function staleNote(a) {
+    return a && !a.valid ? el("p", { class: "warn-text" }, `Đã duyệt lúc ${fmtAt(a.at)} nhưng sau đó đã đổi: `,
+      a.changed.join(", "), a.n_changed > a.changed.length ? ` … (+${a.n_changed - a.changed.length})` : "", ". Cần duyệt lại.") : null;
+  }
+
+  // ---------- tab Kịch bản ----------
+  function scriptApprBar() {
+    const a = st.info.studio?.approvals?.script;
+    return el("div", { id: "script-appr" },
+      el("div", { class: "actions" },
+        apprChip("script", "Kịch bản"),
+        a?.valid ? el("button", { type: "button", class: "secondary", on: { click: () => setApproval("script", false) } }, "Bỏ duyệt")
+          : el("button", { type: "button", on: { click: () => {
+            if (["shotlist", "script"].some((k) => st.files[k]?.dirty)) return say("Lưu shotlist.md / script.txt trước khi duyệt", true);
+            setApproval("script", true);
+          } } }, a ? "Duyệt lại kịch bản" : "Duyệt kịch bản")),
+      staleNote(a));
+  }
+
+  function scriptTab() {
+    return [
+      scriptApprBar(),
+      el("p", { class: "hint" }, "Sửa shotlist.md hoặc script.txt sau khi duyệt thì mất duyệt. ",
+        "Lưu bị từ chối nếu file đã bị sửa ở nơi khác (agent, editor) từ lúc mở, hoặc khi project đang render full / ghép."),
+      el("h4", {}, "Shotlist"),
+      fileEditor("shotlist", { preview: true, rows: 26 }),
+      el("h4", {}, "Lời thoại"),
+      fileEditor("script", { rows: 10 })];
+  }
+
+  // ---------- chấm từng shot ----------
+  function shotsApprBar() {
+    const a = st.info.studio?.approvals?.shots;
+    return el("div", { id: "shots-appr" },
+      el("div", { class: "actions" },
+        apprChip("shots", "Hình"),
+        a?.valid ? el("button", { type: "button", class: "secondary", on: { click: () => setApproval("shots", false) } }, "Bỏ duyệt hình")
+          : el("button", { type: "button", on: { click: approveShots } }, a ? "Duyệt lại hình" : "Duyệt hình")),
+      staleNote(a));
+  }
+
+  async function approveShots() {
+    const list = st.info.shot_list, rv = st.info.studio?.review || {};
+    const failed = list.filter((s) => s.status === "failed").map((s) => s.shot);
+    if (failed.length) return say(`Còn shot FAILED: ${failed.join(", ")} — render test lại cho qua trước`, true);
+    const bad = list.filter((s) => rv[s.shot]?.ok === false).map((s) => s.shot);
+    if (bad.length) return say(`Còn shot chấm Lỗi: ${bad.join(", ")}`, true);
+    const un = list.filter((s) => rv[s.shot]?.ok !== true).map((s) => s.shot);
+    if (un.length && !confirm(`${un.length} shot chưa chấm OK (${un.join(", ")}). Vẫn duyệt hình?`)) return;
+    await setApproval("shots", true);
+  }
+
+  async function setReview(shot, ok, note) {
+    const cur = st.info.studio?.review?.[shot];
+    try {
+      st.info.studio = await api(`/projects/${st.project}/review/${shot}`, { method: "PUT",
+        body: { ok, note: note ?? cur?.note ?? "" } });
+      const s = st.info.shot_list.find((x) => x.shot === shot);
+      q(`#shot-${shot}`)?.replaceWith(shotCard(s));
+      paintAppr();
+    } catch (e) { say(e.message, true); }
+  }
+
+  function reviewBox(s) {
+    const rv = st.info.studio?.review?.[s.shot], img = s.image;
+    const stale = rv && img && rv.img_mtime !== img.mtime;
+    return el("div", { class: "review" },
+      el("div", { class: "review-bar", role: "group", "aria-label": `Chấm ${s.shot}` },
+        el("button", { type: "button", class: `small ${rv?.ok === true ? "pick-ok" : "secondary"}`, "aria-pressed": String(rv?.ok === true),
+          on: { click: () => setReview(s.shot, rv?.ok === true ? null : true) } }, "OK"),
+        el("button", { type: "button", class: `small ${rv?.ok === false ? "pick-bad" : "secondary"}`, "aria-pressed": String(rv?.ok === false),
+          on: { click: () => setReview(s.shot, rv?.ok === false ? null : false) } }, "Lỗi"),
+        stale ? el("span", { class: "badge warn", title: `Chấm lúc ${fmtAt(rv.at)}; ảnh mới hơn` }, "ảnh đã đổi sau khi chấm") : null),
+      el("input", { type: "text", class: "review-note", maxlength: 2000, value: rv?.note || "",
+        placeholder: "Ghi chú (vd: mặt vào vùng phụ đề)", "aria-label": `Ghi chú ${s.shot}`,
+        on: { change: (e) => setReview(s.shot, rv?.ok ?? null, e.target.value) } }));
+  }
+
+  // ---------- brief (tab Agent) ----------
+  const BRIEF_NOTE = "Tiêu đề phải có \"(edit ONLY shots/sNN.py, …)\" để studio biết agent sửa file nào (khoá trùng file). " +
+    "Không sửa được brief khi agent đó đang chạy.";
+
+  function briefEditorView() {
+    const key = st.briefEdit;
+    if (!key) return null;
+    const name = key.slice(6);
+    return el("section", { class: "brief-ed" },
+      el("h4", {}, key === "brief_common" ? "brief_common.md (quy tắc chung)" : `Brief ${name}`),
+      fileEditor(key, { rows: 20, note: key === "brief_common" ? null : BRIEF_NOTE,
+        extra: el("button", { type: "button", class: "small secondary", on: { click: () => {
+          if (st.files[key]?.dirty && !confirm("Đóng và bỏ phần chưa lưu?")) return;
+          delete st.files[key]; st.briefEdit = ""; paintBriefEditor();
+        } } }, "Đóng"),
+        onSaved: (r, created) => {
+          if (st.alog) st.alog.brief = "";
+          if (created && key !== "brief_common") { st.agentSel = name; st.alog = null; }
+          scheduleAgents(0);
+        } }));
+  }
+  function paintBriefEditor() {
+    const box = q("#agent-editor");
+    if (box) box.replaceChildren(...[briefEditorView()].filter(Boolean));
+  }
+  function editBrief(key) {
+    if (st.briefEdit && st.briefEdit !== key && st.files[st.briefEdit]?.dirty
+        && !confirm(`Bỏ phần chưa lưu của ${st.briefEdit}.md?`)) return;
+    if (st.briefEdit && st.briefEdit !== key) delete st.files[st.briefEdit];
+    st.briefEdit = key;
+    paintBriefEditor();
+    q("#agent-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function briefToolbar() {
+    const inp = el("input", { type: "text", id: "new-brief", maxlength: 16, placeholder: "vd H", "aria-label": "Tên agent mới",
+      on: { input: (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); } } });
+    return el("div", { class: "actions" },
+      el("label", { class: "inline" }, "Tên agent mới (chữ hoa, số)", inp),
+      el("button", { type: "button", class: "secondary", on: { click: () => {
+        const n = inp.value;
+        if (!/^[A-Z][A-Z0-9]{0,15}$/.test(n)) return say("Tên agent: bắt đầu bằng chữ hoa, chỉ chữ hoa và số", true);
+        editBrief(`brief_${n}`);
+      } } }, "Tạo / sửa brief"),
+      el("button", { type: "button", class: "secondary", on: { click: () => editBrief("brief_common") } }, "Sửa brief_common.md"));
+  }
+
   // ---------- job ----------
   function jobBox() {
     return el("section", { class: "robo-job", id: "robo-job", hidden: true, "aria-live": "polite" },
@@ -454,7 +745,7 @@
       renderJob();
       if (j.status !== "running") { loadDetail(); loadProjects(); loadHealth(); return; }
       // ảnh khung mới nhất / ảnh shot vừa render: tải lại chi tiết mỗi 5 giây
-      if (Date.now() - st.detailAt > 5000 && j.project === st.project) {
+      if (Date.now() - st.detailAt > 5000 && j.project === st.project && st.tab !== "script") {
         const log = q("#job-log")?.textContent, open = q("#robo-job details")?.open;
         await loadDetail();
         q("#job-log").textContent = log || "";
@@ -491,7 +782,8 @@
     st.project = project;
     await loadProjects();
     if (!project) { q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái.")); return; }
-    if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null; }
+    if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null;
+      st.files = {}; st.briefEdit = ""; }
     await loadDetail();
     if (changed) attachRunningJob();
   }
@@ -503,6 +795,8 @@
     clearTimeout(st.pollTimer);
     clearTimeout(st.agentTimer);
   }
+
+  window.addEventListener("beforeunload", (e) => { if (st.active && anyDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
   window.roboStudio = { open, close };
 })();

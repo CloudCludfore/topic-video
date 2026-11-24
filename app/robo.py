@@ -36,6 +36,8 @@ async def _runner(method: str, path: str, *, json=None, params=None):
 
 
 AGENT_RE = re.compile(r"[A-Z][A-Z0-9]{0,15}")
+FILE_KEY_RE = re.compile(r"shotlist|script|brief_(?:[A-Z][A-Z0-9]{0,15}|common)", re.ASCII)
+SHOT_RE = re.compile(r"s\d{2}", re.ASCII)
 
 
 def _project(p: str) -> str:
@@ -72,12 +74,41 @@ async def agent_info(p: str, name: str, what: str, since: int = 0):
                          params={"since": since} if what == "log" else None)
 
 
+async def _body(request: Request) -> dict:
+    return await request.json() if await request.body() else {}
+
+
+@router.get("/projects/{p}/files/{key}")
+async def file_get(p: str, key: str):
+    if not FILE_KEY_RE.fullmatch(key):
+        raise HTTPException(404)
+    return await _runner("GET", f"/projects/{_project(p)}/files/{key}")
+
+
+@router.put("/projects/{p}/files/{key}")
+async def file_put(p: str, key: str, request: Request):
+    if not FILE_KEY_RE.fullmatch(key):
+        raise HTTPException(404)
+    return await _runner("PUT", f"/projects/{_project(p)}/files/{key}", json=await _body(request))
+
+
+@router.get("/projects/{p}/state")
+async def state(p: str):
+    return await _runner("GET", f"/projects/{_project(p)}/state")
+
+
+@router.put("/projects/{p}/review/{shot}")
+async def review(p: str, shot: str, request: Request):
+    if not SHOT_RE.fullmatch(shot):
+        raise HTTPException(404)
+    return await _runner("PUT", f"/projects/{_project(p)}/review/{shot}", json=await _body(request))
+
+
 @router.post("/projects/{p}/{action:path}")
 async def project_action(p: str, action: str, request: Request):
-    if action not in ("render/test", "render/full", "compose", "sheet", "agents"):
+    if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve"):
         raise HTTPException(404)
-    body = await request.json() if await request.body() else {}
-    return await _runner("POST", f"/projects/{_project(p)}/{action}", json=body)
+    return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 
 
 @router.get("/jobs")
