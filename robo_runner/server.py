@@ -217,6 +217,7 @@ class PipelineStartReq(BaseModel):
     text: str = Field(default="", max_length=pipeline.MAX_IDEA)
     mood: str = Field(default="", max_length=pipeline.MAX_MOOD)
     seconds: int = Field(default=60, ge=30, le=90)
+    auto: bool = False
 
 
 class PickReq(BaseModel):
@@ -236,7 +237,16 @@ def pipeline_get(p: str):
 
 @app.post("/projects/{p}/pipeline/start")
 def pipeline_start(p: str, req: PipelineStartReq):
-    return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds)
+    return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds, req.auto)
+
+
+class AutoReq(BaseModel):
+    on: bool
+
+
+@app.post("/projects/{p}/pipeline/auto")
+def pipeline_auto(p: str, req: AutoReq):
+    return _call(pipeline.set_auto, p, req.on)
 
 
 @app.post("/projects/{p}/pipeline/pick")

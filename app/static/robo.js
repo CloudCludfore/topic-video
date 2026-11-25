@@ -637,6 +637,9 @@
     return [
       el("div", { class: "actions" },
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
+        p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
+        p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto) } },
+          p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
         p.status === "running" && idx(p.step) > idx("approve_shots") ? (p.pause
           ? el("button", { type: "button", class: "small secondary", on: { click: () => flowAction("resume") } }, "Bỏ tạm dừng")
           : el("button", { type: "button", class: "small secondary", on: { click: () => flowAction("pause") } }, "Tạm dừng")) : null,
@@ -709,19 +712,23 @@
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Độ dài (giây) ", sec),
-        el("button", { type: "submit" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "Giao WRITER gợi ý ý tưởng")));
+        el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "Giao WRITER gợi ý ý tưởng"),
+        el("button", { type: "button", on: { click: () => startFlow(true) },
+          title: "Tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng" }, "Chạy tự động từ đầu đến cuối")));
   }
 
-  async function startFlow() {
+  async function startFlow(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
     if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
-    if (!confirm(`${again}${what} Tiếp tục?`)) return;
+    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
+      + " Chỉ dừng khi có bước lỗi, kịch bản sai luật hoặc có shot dựng lỗi." : "";
+    if (!confirm(`${again}${what}${autoNote} Tiếp tục?`)) return;
     try {
-      await post(`/projects/${st.project}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds });
+      await post(`/projects/${st.project}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds, auto });
       say("Đã giao cho WRITER");
       await loadFlow(); scheduleFlow(3000);
     } catch (e) { say(e.message, true); }
@@ -821,6 +828,15 @@
         gotoTab("shots", "Đến tab Chấm hình"),
         el("button", { type: "button", on: { click: () => flowAction("approve_shots",
           "Duyệt hình cho toàn bộ shot hiện tại? Sửa shot/shotlist/lib.py/build2.py sau đó sẽ mất duyệt.") } }, "Duyệt hình")));
+  }
+
+  async function setAuto(on) {
+    if (!confirm(on ? "Bật chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
+      : "Tắt chạy tự động? Quy trình sẽ dừng chờ bạn ở các bước duyệt.")) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/auto`, { on });
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
   }
 
   async function flowAction(action, ask) {

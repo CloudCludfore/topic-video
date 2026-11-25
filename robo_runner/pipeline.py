@@ -769,7 +769,40 @@ def _advance(project: str, s: dict, step: str) -> None:
     try:
         _launch(project, s, step)
     except (Busy, ProjectError, OSError):
-        pass
+        return
+    _auto_gate(project, s)
+
+
+def _auto_gate(project: str, s: dict) -> None:
+    """Chế độ tự động: tự qua cổng đang chờ (chọn ý tưởng 1, duyệt kịch bản, duyệt hình). Kịch bản còn lỗi hoặc
+    có shot dựng lỗi thì dừng ở cổng, chờ user."""
+    if not s.get("auto") or s["status"] != "waiting" or s["step"] not in GATES:
+        return
+    step = s["step"]
+    try:
+        if step == "pick":
+            _do_pick(project, s, 0, "")
+        elif step == "approve_script":
+            if probs := script_problems(project):
+                s["message"] = (f"Tự động dừng: kịch bản còn {len(probs)} lỗi; sửa rồi Duyệt kịch bản "
+                                "(hoặc chạy lại WRITER)")
+                _save(project, s)
+                return
+            _do_approve(project, s)
+        elif step == "approve_shots":
+            if bad := s.get("test_failed"):
+                s["message"] = (f"Tự động dừng: {len(bad)} shot dựng lỗi ({', '.join(bad[:8])}); sửa ở tab Agent / "
+                                "Chấm hình rồi Duyệt hình")
+                _save(project, s)
+                return
+            studio.approve(project, "shots", True)
+            _set(s, "approve_shots", "ok")
+            _reset_from(s, "full")
+            _launch(project, s, "full")
+    except (Busy, ProjectError, OSError) as e:
+        if s["status"] == "waiting":  # lỗi trước khi chạy bước sau (vd. còn shot chấm Lỗi): ở lại cổng
+            s["message"] = f"Tự động dừng ở {step}: {e}"
+            _save(project, s)
 
 
 # ---------- callback khi job xong ----------
@@ -822,6 +855,7 @@ def _ideas_end(project: str, job: Job) -> None:
         _set(s, "pick", "waiting")
         s["message"] = "Chọn một ý tưởng (sửa được) rồi bấm Viết kịch bản"
         _save(project, s)
+        _auto_gate(project, s)
 
 
 def _accept_ideas(project: str, s: dict) -> bool:
@@ -839,6 +873,7 @@ def _accept_ideas(project: str, s: dict) -> bool:
     _set(s, "pick", "waiting")
     s["message"] = "Chọn một ý tưởng (sửa được) rồi bấm Viết kịch bản"
     _save(project, s)
+    _auto_gate(project, s)
     return True
 
 
@@ -867,6 +902,7 @@ def _script_end(project: str, job: Job) -> None:
         s["message"] = ("Đọc, sửa nếu cần, rồi bấm Duyệt kịch bản" if not probs else
                         f"Kịch bản còn {len(probs)} lỗi; sửa rồi duyệt, hoặc chạy lại WRITER")
         _save(project, s)
+        _auto_gate(project, s)
 
 
 def _tts_end(project: str, job: Job) -> None:
@@ -951,7 +987,7 @@ def view(project: str) -> dict:
     return out
 
 
-def start(project: str, mode: str, text: str, mood: str, seconds: int) -> dict:
+def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False) -> dict:
     d = project_dir(project)
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
@@ -970,6 +1006,7 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int) -> dict:
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
         s = _new(mode, text, mood, int(seconds))
+        s["auto"] = bool(auto)
         if mode == "idea":
             s["idea"] = text
             _write_text(d / "idea.md", text + "\n")
@@ -983,30 +1020,50 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int) -> dict:
 
 def pick(project: str, index: int, text: str) -> dict:
     with _LOCK:
-        s = _require(_load(project), "pick", ("waiting",))
-        if not 0 <= index < len(s["ideas"]):
-            raise ProjectError("Chọn ý tưởng không hợp lệ")
-        text = _clean(text, MAX_IDEA, "Ý tưởng")
-        if not text:
-            it = s["ideas"][index]
-            text = f"{it['title']}\n{it['premise']}\n{it['pitch']}"
-        s["idea"] = text
-        s["picked"] = index
-        _write_text(project_dir(project) / "idea.md", text + "\n")
-        _set(s, "pick", "ok")
-        _launch(project, s, "script")
+        _do_pick(project, _require(_load(project), "pick", ("waiting",)), index, text)
     return view(project)
+
+
+def _do_pick(project: str, s: dict, index: int, text: str) -> None:
+    if not 0 <= index < len(s["ideas"]):
+        raise ProjectError("Chọn ý tưởng không hợp lệ")
+    text = _clean(text, MAX_IDEA, "Ý tưởng")
+    if not text:
+        it = s["ideas"][index]
+        text = f"{it['title']}\n{it['premise']}\n{it['pitch']}"
+    s["idea"] = text
+    s["picked"] = index
+    _write_text(project_dir(project) / "idea.md", text + "\n")
+    _set(s, "pick", "ok")
+    _launch(project, s, "script")
 
 
 def approve(project: str) -> dict:
     with _LOCK:
         s = _load(project)
-        s = _require(_reconcile(project, s) if s else None, "approve_script", ("waiting",))
-        if probs := script_problems(project):
-            raise ProjectError("Kịch bản chưa hợp lệ: " + "; ".join(probs[:5]))
-        studio.approve(project, "script", True)
-        _set(s, "approve_script", "ok")
-        _launch(project, s, "tts")
+        _do_approve(project, _require(_reconcile(project, s) if s else None, "approve_script", ("waiting",)))
+    return view(project)
+
+
+def _do_approve(project: str, s: dict) -> None:
+    if probs := script_problems(project):
+        raise ProjectError("Kịch bản chưa hợp lệ: " + "; ".join(probs[:5]))
+    studio.approve(project, "script", True)
+    _set(s, "approve_script", "ok")
+    _launch(project, s, "tts")
+
+
+def set_auto(project: str, on: bool) -> dict:
+    """Bật/tắt chạy tự động; bật khi đang chờ ở cổng thì đi tiếp luôn."""
+    with _LOCK:
+        s = _load(project)
+        if not s:
+            raise ProjectError("Project chưa có quy trình")
+        s = _reconcile(project, s)
+        s["auto"] = bool(on)
+        _save(project, s)
+        if on:
+            _auto_gate(project, s)
     return view(project)
 
 

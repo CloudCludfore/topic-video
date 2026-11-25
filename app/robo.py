@@ -156,7 +156,8 @@ async def project_action(p: str, action: str, request: Request):
                       "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum",
                       "publish/export", "publish/refs", "pipeline/start", "pipeline/pick",
                       "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite",
-                      "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip"):
+                      "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip",
+                      "pipeline/auto"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 
