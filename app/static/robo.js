@@ -40,6 +40,22 @@
   }
   const post = (path, body = {}) => api(path, { body });
 
+  // Hộp xác nhận vẽ trong trang thay cho window.confirm/alert: trình duyệt tích hợp của app không có confirm(),
+  // gọi nó ném lỗi ngầm nên nút bấm "không chạy gì". ok=false -> chỉ có nút OK (thay alert).
+  function ask(msg, ok = true) {
+    return new Promise((resolve) => {
+      const dlg = el("dialog", { class: "robo-ask" },
+        el("p", { style: "white-space: pre-wrap; max-width: 34rem" }, msg),
+        el("div", { class: "actions" },
+          el("button", { type: "button", on: { click: () => dlg.close("ok") } }, "OK"),
+          ok ? el("button", { type: "button", class: "secondary", on: { click: () => dlg.close("") } }, "Hủy") : null));
+      dlg.addEventListener("close", () => { dlg.remove(); resolve(dlg.returnValue === "ok"); });
+      document.body.append(dlg);
+      dlg.showModal();
+      dlg.querySelector("button").focus();
+    });
+  }
+
   function say(msg, isErr = false) {
     const m = q("#robo-msg");
     if (!m) return;
@@ -234,9 +250,9 @@
       const a = st.info.studio?.approvals?.shots;
       if (!a?.valid) {
         const why = !a ? "Hình chưa được duyệt" : `Đã mất duyệt hình (${a.n_changed} file đổi: ${a.changed.slice(0, 5).join(", ")})`;
-        if (!confirm(`${why}. Vẫn render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
+        if (!await ask(`${why}. Vẫn render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
         force = true;
-      } else if (!confirm(`Render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
+      } else if (!await ask(`Render vào frames/ của ${st.project}? Khung cũ cùng số sẽ bị ghi đè.`)) return;
     }
     try {
       startJob(await post(`/projects/${st.project}/render/full`, { source, res: num("robo-full-res"), force }));
@@ -266,7 +282,7 @@
 
   async function runCompose() {
     const source = q("#robo-comp-src").value;
-    if (source === "frames" && st.info.mp4 && !confirm(`Ghi đè ${st.info.name}.mp4?`)) return;
+    if (source === "frames" && st.info.mp4 && !await ask(`Ghi đè ${st.info.name}.mp4?`)) return;
     try {
       startJob(await post(`/projects/${st.project}/compose`, { source, force: q("#robo-comp-force").checked }));
       say("Đang ghép video");
@@ -423,7 +439,7 @@
   }
 
   async function cancelAgent(a) {
-    if (!confirm(`Hủy agent ${a.name}? File đang sửa dở giữ nguyên.`)) return;
+    if (!await ask(`Hủy agent ${a.name}? File đang sửa dở giữ nguyên.`)) return;
     try { await post(`/jobs/${a.job.id}/cancel`); say(`Đã hủy agent ${a.name}`); scheduleAgents(300); }
     catch (e) { say(e.message, true); }
   }
@@ -507,7 +523,7 @@
           el("button", { type: "button", class: "small", on: { click: () => saveFile(key, paint, opts.onSaved) } },
             f.exists ? "Lưu" : "Tạo file"),
           el("button", { type: "button", class: "small secondary", on: { click: async () => {
-            if (f.dirty && !f.conflict && !confirm(`Bỏ phần chưa lưu của ${f.path}?`)) return;
+            if (f.dirty && !f.conflict && !await ask(`Bỏ phần chưa lưu của ${f.path}?`)) return;
             try { await loadFile(key); paint(); } catch (e) { say(e.message, true); }
           } } }, "Tải lại"),
           opts.extra || null),
@@ -748,7 +764,7 @@
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
     const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
       + " Chỉ dừng khi có bước lỗi, kịch bản sai luật hoặc có shot dựng lỗi." : "";
-    if (!confirm(`${again}${what}${autoNote} Tiếp tục?`)) return;
+    if (!await ask(`${again}${what}${autoNote} Tiếp tục?`)) return;
     try {
       await post(`/projects/${st.project}/pipeline/start`, startBody(d, text, seconds, auto));
       say("Đã giao cho WRITER");
@@ -778,7 +794,7 @@
   async function pickIdea() {
     const f = st.flow, text = f.pickText.trim();
     if (!text) return say("Ý tưởng đang trống", true);
-    if (!confirm("Ghi idea.md và giao WRITER viết kịch bản?")) return;
+    if (!await ask("Ghi idea.md và giao WRITER viết kịch bản?")) return;
     try {
       await post(`/projects/${st.project}/pipeline/pick`, { index: f.pickIdx, text });
       say("WRITER đang viết kịch bản");
@@ -806,7 +822,7 @@
 
   async function approveFlow() {
     if (["script", "vieneu"].some((k) => st.files[k]?.dirty)) return say("Lưu script.txt / vieneu/script.txt trước khi duyệt", true);
-    if (!confirm("Duyệt kịch bản và tạo giọng VieNeu? Bước này ghi vieneu/<giọng>/, voice.m4a, words.json và đặt DUR trong build2.py.")) return;
+    if (!await ask("Duyệt kịch bản và tạo giọng VieNeu? Bước này ghi vieneu/<giọng>/, voice.m4a, words.json và đặt DUR trong build2.py.")) return;
     try {
       await post(`/projects/${st.project}/pipeline/approve`);
       await refreshStudio();
@@ -858,7 +874,7 @@
   }
 
   async function setAuto(on) {
-    if (!confirm(on ? "Bật chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
+    if (!await ask(on ? "Bật chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
       : "Tắt chạy tự động? Quy trình sẽ dừng chờ bạn ở các bước duyệt.")) return;
     try {
       await post(`/projects/${st.project}/pipeline/auto`, { on });
@@ -867,7 +883,7 @@
   }
 
   async function flowAction(action, ask) {
-    if (ask && !confirm(ask)) return;
+    if (ask && !await ask(ask)) return;
     try {
       await post(`/projects/${st.project}/pipeline/${action}`);
       await loadFlow(); scheduleFlow(3000);
@@ -875,8 +891,8 @@
   }
 
   // Màn "Video mới": chưa tạo gì cho tới khi bấm AutoGen / Chạy tự động; tiêu đề lấy từ ý tưởng được chọn.
-  function newProject() {
-    if (anyDirty() && !confirm("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
+  async function newProject() {
+    if (anyDirty() && !await ask("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
     st.flow = newFlow();
     if (st.project) { st.pendingNew = true; location.hash = "#/robo"; return; }  // open() sẽ vẽ màn tạo
     paintCreate();
@@ -901,12 +917,12 @@
       : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
     const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"
       + " chỉ dừng khi có bước lỗi." : "";
-    if (!confirm(`Tạo project mới trong robo-videos (chép khung từ khong_trong_luc, chưa có shot nào). ${what}${autoNote} Tiếp tục?`)) return;
+    if (!await ask(`Tạo project mới trong robo-videos (chép khung từ khong_trong_luc, chưa có shot nào). ${what}${autoNote} Tiếp tục?`)) return;
     let r;
     try { r = await post("/projects", {}); } catch (e) { return say(e.message, true); }
     try {
       await post(`/projects/${r.name}/pipeline/start`, startBody(d, text, seconds, auto));
-    } catch (e) { alert(`Đã tạo ${r.name} nhưng chưa giao được cho WRITER: ${e.message}`); }
+    } catch (e) { await ask(`Đã tạo ${r.name} nhưng chưa giao được cho WRITER: ${e.message}`, false); }
     st.tab = "flow";
     location.hash = `#/robo/${r.name}`;
   }
@@ -954,7 +970,7 @@
     const bad = list.filter((s) => rv[s.shot]?.ok === false).map((s) => s.shot);
     if (bad.length) return say(`Còn shot chấm Lỗi: ${bad.join(", ")}`, true);
     const un = list.filter((s) => rv[s.shot]?.ok !== true).map((s) => s.shot);
-    if (un.length && !confirm(`${un.length} shot chưa chấm OK (${un.join(", ")}). Vẫn duyệt hình?`)) return;
+    if (un.length && !await ask(`${un.length} shot chưa chấm OK (${un.join(", ")}). Vẫn duyệt hình?`)) return;
     await setApproval("shots", true);
   }
 
@@ -995,8 +1011,8 @@
     return el("section", { class: "brief-ed" },
       el("h4", {}, key === "brief_common" ? "brief_common.md (quy tắc chung)" : `Brief ${name}`),
       fileEditor(key, { rows: 20, note: key === "brief_common" ? null : BRIEF_NOTE,
-        extra: el("button", { type: "button", class: "small secondary", on: { click: () => {
-          if (st.files[key]?.dirty && !confirm("Đóng và bỏ phần chưa lưu?")) return;
+        extra: el("button", { type: "button", class: "small secondary", on: { click: async () => {
+          if (st.files[key]?.dirty && !await ask("Đóng và bỏ phần chưa lưu?")) return;
           delete st.files[key]; st.briefEdit = ""; paintBriefEditor();
         } } }, "Đóng"),
         onSaved: (r, created) => {
@@ -1009,9 +1025,9 @@
     const box = q("#agent-editor");
     if (box) box.replaceChildren(...[briefEditorView()].filter(Boolean));
   }
-  function editBrief(key) {
+  async function editBrief(key) {
     if (st.briefEdit && st.briefEdit !== key && st.files[st.briefEdit]?.dirty
-        && !confirm(`Bỏ phần chưa lưu của ${st.briefEdit}.md?`)) return;
+        && !await ask(`Bỏ phần chưa lưu của ${st.briefEdit}.md?`)) return;
     if (st.briefEdit && st.briefEdit !== key) delete st.files[st.briefEdit];
     st.briefEdit = key;
     paintBriefEditor();
@@ -1123,7 +1139,7 @@
   async function runAudio(step) {
     const F = st.audio.files;
     const over = { make: [F.bgm, F.sfx], mix: [F.mix], captions: [F.captions] }[step].filter((f) => !f.missing).map((f) => f.path);
-    if (over.length && !confirm(`Ghi đè ${over.join(", ")} trong robo-videos/${st.project}? Bản cũ được chép vào output/robo/${st.project}/backup/.`)) return;
+    if (over.length && !await ask(`Ghi đè ${over.join(", ")} trong robo-videos/${st.project}? Bản cũ được chép vào output/robo/${st.project}/backup/.`)) return;
     try {
       startJob(await post(`/projects/${st.project}/audio/${step}`));
       say(`Đang chạy ${AUDIO_STEP[step]}`);
@@ -1345,7 +1361,7 @@
     if (P.dirty && !(await savePub())) return;
     const I = st.pub.info;
     if (I.md.same) { say("publish.md đã khớp bản soạn, không cần ghi"); return; }
-    if (I.md.exists && !confirm(`Ghi đè robo-videos/${P.project}/publish.md? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
+    if (I.md.exists && !await ask(`Ghi đè robo-videos/${P.project}/publish.md? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
     try {
       setPub(P.project, await post(`/projects/${P.project}/publish/export`));
       say("Đã xuất publish.md");
@@ -1355,7 +1371,7 @@
 
   async function exportRefs() {
     const P = st.pub, have = [1, 2, 3].map((i) => F(`thumb/ref_${i}.jpg`)).concat(F("thumb/_refs3.jpg")).filter(Boolean);
-    if (have.length && !confirm(`Ghi đè ${have.map((f) => f.path).join(", ")} bằng khung ${P.refs.join(", ")}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
+    if (have.length && !await ask(`Ghi đè ${have.map((f) => f.path).join(", ")} bằng khung ${P.refs.join(", ")}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) return;
     try {
       const info = await post(`/projects/${P.project}/publish/refs`, { frames: P.refs });
       const draft = P.dirty ? P.draft : null;
@@ -1377,7 +1393,7 @@
     if (!text.trim()) { thumbSay("Prompt thumbnail trống", true); return; }
     if (![1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`))) { thumbSay("Chưa có thumb/ref_*.jpg: bấm Xuất ảnh tham chiếu trước", true); return; }
     const th = F("thumb/thumbnail.png");
-    if (!confirm(`Tạo thumbnail bằng AI (Neon viết prompt + Flash vẽ, khoảng 1–3 phút)?` +
+    if (!await ask(`Tạo thumbnail bằng AI (Neon viết prompt + Flash vẽ, khoảng 1–3 phút)?` +
       (th ? `
 Ảnh xong sẽ ghi đè robo-videos/${P.project}/thumb/thumbnail.png; bản cũ chép vào output/robo/${P.project}/backup/.` : ""))) return;
     if (P.dirty && !(await savePub())) return;
@@ -1404,7 +1420,7 @@
     const P = st.pub, f = input.files[0];
     if (!f) return;
     if (f.size > 20 * 1024 * 1024) { say("Ảnh quá 20 MB", true); input.value = ""; return; }
-    if (F("thumb/thumbnail.png") && !confirm(`Ghi đè robo-videos/${P.project}/thumb/thumbnail.png bằng ${f.name}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) { input.value = ""; return; }
+    if (F("thumb/thumbnail.png") && !await ask(`Ghi đè robo-videos/${P.project}/thumb/thumbnail.png bằng ${f.name}? Bản cũ chép vào output/robo/${P.project}/backup/.`)) { input.value = ""; return; }
     say("Đang tải thumbnail lên...");
     try {
       const res = await fetch(`${API}/projects/${P.project}/publish/thumbnail`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: f });
@@ -1494,7 +1510,7 @@
   }
 
   async function cancelJob() {
-    if (!st.job || !confirm("Hủy job đang chạy?")) return;
+    if (!st.job || !await ask("Hủy job đang chạy?")) return;
     try { st.job = await post(`/jobs/${st.job.id}/cancel`); renderJob(); } catch (e) { say(e.message, true); }
   }
 
