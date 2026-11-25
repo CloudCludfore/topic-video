@@ -78,7 +78,10 @@
         h.running.length ? ` · Đang chạy: ${h.running.map((j) => `${KIND[j.kind]} ${j.project}`).join(", ")}` : "");
     } catch (e) {
       st.down = true;
-      box.replaceChildren(el("span", { class: "dot bad" }), " ", e.message);
+      box.replaceChildren(el("span", { class: "dot bad" }), " ", e.message,
+        el("br"), "Chạy runner trên Windows (PowerShell): ",
+        el("code", {}, "powershell -NoProfile -ExecutionPolicy Bypass -File E:\\Projects\\topic-video\\robo_runner\\start.ps1"),
+        " — để cửa sổ mở; trang tự nhận khi runner bật.");
     }
   }
 
