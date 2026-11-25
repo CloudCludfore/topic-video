@@ -284,6 +284,12 @@ ok(agents.patch_runner("thu_sh") and agents.RUNNER_MARK in f_sh.read_text(encodi
 ok((d_sh / "agents" / "run_agent.sh.bak").read_text(encoding="utf-8") == old_sh, "patch_runner phải sao lưu bản cũ")
 f_sh.write_text(old_sh + "# sửa tay\n", encoding="utf-8", newline="")
 ok(not agents.patch_runner("thu_sh") and "# sửa tay" in f_sh.read_text(encoding="utf-8"), "script sửa tay không được thay")
+_sh_saved = f_sh.read_bytes()
+f_sh.unlink()
+ok(agents.patch_runner("thu_sh") is False, "thiếu run_agent.sh thì patch_runner trả False, không ném lỗi")
+f_sh.write_bytes(_sh_saved)
+_srv_src = (Path(agents.__file__).parent / "server.py").read_text(encoding="utf-8")  # không import: server bật modelfwd
+ok("agents.patch_runner(p)" in _srv_src, "nút chạy agent tay phải vá script như quy trình (patch_runner)")
 mau_before = (MAU / "agents" / "run_agent.sh").read_bytes()
 ok(not agents.patch_runner(MAU.name) and (MAU / "agents" / "run_agent.sh").read_bytes() == mau_before,
    "không được vá project mẫu")

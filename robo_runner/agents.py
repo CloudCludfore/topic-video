@@ -42,7 +42,10 @@ def patch_runner(project: str) -> bool:
     đụng project gốc hay script đã sửa tay; không thay khi có agent của project đang chạy (bash đọc script dần).
     Sao lưu bản cũ thành run_agent.sh.bak. Trả True nếu script đã là bản mới."""
     f = _agents_dir(project) / "run_agent.sh"
-    text = f.read_text(encoding="utf-8")
+    try:
+        text = f.read_text(encoding="utf-8")
+    except OSError:
+        return False  # start_agent báo lỗi thiếu script
     if RUNNER_MARK in text:
         return True
     if project in PROTECTED or EFFORT_VAR not in text:

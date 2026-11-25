@@ -154,7 +154,10 @@ def agent_list(p: str):
 
 @app.post("/projects/{p}/agents")
 def agent_start(p: str, req: AgentReq):
-    return _call(agents.start_agent, p, req.name, req.tries).public()
+    def run():
+        agents.patch_runner(p)  # chạy tay cũng có model dự phòng như quy trình (không đụng project gốc/script sửa tay)
+        return agents.start_agent(p, req.name, req.tries)
+    return _call(run).public()
 
 
 @app.get("/projects/{p}/agents/{name}/brief")
