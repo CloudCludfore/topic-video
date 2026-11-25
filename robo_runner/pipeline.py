@@ -48,6 +48,7 @@ AFTER_SHOTS = STEPS[STEPS.index("full"):]
 DIRECTOR = "DIRECTOR"
 DIRECTOR_TRIES = 2
 SCENE_TRIES = 3
+SCENE_PROXY_RELAUNCH = 2  # agent hỏng vì proxy (400 orphaned tool_result) sau đủ số lần thử: tự chạy lại tối đa N lần
 SCENE_RELAUNCH = 2  # agent báo xong nhưng thiếu file shot (thường do bị ngắt rồi chỉ phân tích): tự chạy lại tối đa N lần
 SOUND = "SOUND"
 SOUND_TRIES = 2
@@ -396,17 +397,19 @@ def _run_scenes(project: str, s: dict) -> None:
             a.update(status="ok", job=None, error=None, relaunch=0,
                      note="Đã có đủ file shot → coi như xong (không chạy lại)")
             continue
-        a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, note=None)
+        a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, proxy_relaunch=0,
+                 note=None)
     sc["cancel"] = False
     _set(s, "scenes", "running")
     _fill(project, s)
 
 
 def _fill(project: str, s: dict) -> None:
-    """Chạy các agent đang chờ khi còn chỗ (dừng xếp lượt nếu đã có agent lỗi hoặc đang hủy)."""
+    """Chạy các agent đang chờ khi còn chỗ. Một agent lỗi không chặn các agent khác (shot của chúng độc lập);
+    chỉ dừng xếp lượt khi đang hủy."""
     sc = s["scenes"]
     sc["wait"] = ""
-    stop = sc.get("cancel") or any(a["status"] in ("failed", "cancelled") for a in sc["agents"].values())
+    stop = bool(sc.get("cancel"))
     for name in sc["order"]:
         a = sc["agents"][name]
         if stop or a["status"] != "pending":
@@ -418,7 +421,6 @@ def _fill(project: str, s: dict) -> None:
             break
         except (ProjectError, OSError) as e:
             a.update(status="failed", error=str(e), ended=time.time())
-            stop = True
             continue
         a.update(status="running", job=job.id, error=None, started=time.time(), ended=None)
     _scenes_status(project, s)
@@ -431,12 +433,19 @@ def _scenes_status(project: str, s: dict) -> None:
     count = {k: sum(a["status"] == k for a in items) for k in ("ok", "running", "pending", "failed", "cancelled")}
     if count["running"]:
         s["message"] = (f"Agent cảnh: {count['ok']}/{n} xong, {count['running']} đang chạy, {count['pending']} chờ"
+                        + (f", {count['failed']} lỗi (chạy lại sau khi các agent khác xong)" if count["failed"] else "")
                         + (f" ({sc['wait']})" if sc.get("wait") and count["pending"] else ""))
         return
     if count["ok"] == n:
         _set(s, "scenes", "ok")
         s["message"] = f"{n} agent cảnh đã xong"
         _advance(project, s, "test")
+        return
+    if count["pending"] and not sc.get("cancel"):
+        # còn agent chờ nhưng không có agent nào của project này chạy: chỗ bị project khác chiếm
+        s["message"] = (f"Agent cảnh: {count['ok']}/{n} xong" + (f", {count['failed']} lỗi" if count["failed"] else "")
+                        + f", đang chờ chỗ trống ({sc.get('wait') or 'đang xếp lượt'})")
+        _wake_later(project)
         return
     if count["failed"]:
         errs = [f"{name}: {a['error']}" for name, a in sc["agents"].items() if a["status"] == "failed"]
@@ -465,7 +474,16 @@ def _scene_end(project: str, name: str, job: Job) -> None:
         if job.status == "cancelled":
             a.update(status="cancelled", error="Đã hủy")
         elif job.status != "done":
-            a.update(status="failed", error=job.message)
+            res = agents._result(d / "agents", name) or {}
+            n = a.get("proxy_relaunch", 0)
+            if (res.get("problem") or {}).get("code") == "orphaned" and n < SCENE_PROXY_RELAUNCH and not sc_cancelled(s):
+                a.update(status="pending", job=None, error=None, proxy_relaunch=n + 1,
+                         note=f"Proxy báo 400 orphaned tool_result ở cả {SCENE_TRIES} lần thử → tự chạy lại phiên mới "
+                              f"({n + 1}/{SCENE_PROXY_RELAUNCH})")
+                _fill(project, s)
+                _save(project, s)
+                return
+            a.update(status="failed", error=job.message + (f" (đã tự chạy lại {n} lần vì lỗi proxy)" if n else ""))
         elif missing := [x for x in a["shots"] if not (d / "shots" / f"{x}.py").is_file()]:
             n = a.get("relaunch", 0)
             if n < SCENE_RELAUNCH and not sc_cancelled(s):

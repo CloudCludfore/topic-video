@@ -345,13 +345,44 @@ ok("Đã có 2 agent" in s["message"], "message không nói lý do chờ")
 ok(RUNNING[0].params["effort"] == "high" and "activity" in v["scenes"][0], "agent cảnh phải chạy effort high + có activity")
 ok(studio.state("thu")["approvals"]["script"]["valid"], "duyệt kịch bản mất sau khi DIRECTOR ghi shotlist")
 
-ja, jb = RUNNING[0], RUNNING[1]
+# A hỏng vì proxy (400 orphaned tool_result ở mọi lần thử) -> tự chạy lại phiên mới; hết lượt thì failed
+# nhưng hàng đợi vẫn chạy C (agent lỗi không chặn agent khác)
+orphan = d / "agents" / "A.json"
+orphan.write_text(json.dumps({"is_error": True, "result": "API Error: 400 orphaned tool_result in conversation history."}),
+                  encoding="utf-8")
+
+
+def last(name):
+    return [j for j in RUNNING if j.params["name"] == name][-1]
+
+
+finish(last("A"), "error", "agent lỗi")
+sa = {x["name"]: x for x in pipeline.view("thu")["scenes"]}["A"]
+ok(sa["status"] == "running" and "orphaned" in sa["note"] and last("A") is not RUNNING[0],
+   f"lỗi orphaned phải tự chạy lại: {sa}")
+for i in range(pipeline.SCENE_PROXY_RELAUNCH):
+    finish(last("A"), "error", "agent lỗi")
+st = {x["name"]: x for x in pipeline.view("thu")["scenes"]}
+ok(st["A"]["status"] == "failed" and "vì lỗi proxy" in st["A"]["error"], f"hết lượt chạy lại phải failed: {st['A']}")
+ok(sum(j.params["name"] == "A" for j in RUNNING) == 1 + pipeline.SCENE_PROXY_RELAUNCH, "số lần chạy A sai")
+ok(st["B"]["status"] == "running" and st["C"]["status"] == "running" and P()["status"] == "running",
+   f"agent lỗi không được chặn hàng đợi: {[(k, v['status']) for k, v in st.items()]}")
+finish(last("B"), "error", "agent lỗi")  # agent lỗi thường (không phải proxy): không tự chạy lại
+ok({x["name"]: x["status"] for x in pipeline.view("thu")["scenes"]}["B"] == "failed", "lỗi thường không được tự chạy lại")
+finish(last("C"), "error", "agent lỗi")
+ok(P()["status"] == "failed" and "A:" in P()["steps"]["scenes"]["error"], "hết agent chạy phải báo scenes lỗi")
+orphan.unlink()
+pipeline.retry("thu")
+st = {x["name"]: x["status"] for x in pipeline.view("thu")["scenes"]}
+ok(st == {"A": "running", "B": "running", "C": "pending"}, f"retry sau lỗi proxy sai: {st}")
+
+ja, jb = last("A"), last("B")
 for x in ("s01", "s02"):
     (d / "shots" / f"{x}.py").write_text("#\n", encoding="utf-8")
 finish(ja)
 st = {x["name"]: x["status"] for x in pipeline.view("thu")["scenes"]}
 ok(st == {"A": "ok", "B": "running", "C": "running"}, f"A xong không chạy C: {st}")
-jc = RUNNING[2]
+jc = last("C")
 finish(jb)  # B "xong" nhưng không ghi s03/s04 -> tự chạy lại (tối đa SCENE_RELAUNCH lần) rồi mới failed
 sb = {x["name"]: x for x in pipeline.view("thu")["scenes"]}["B"]
 ok(sb["status"] == "running" and RUNNING[-1].params["name"] == "B" and "s03, s04" in sb["note"] and not sb["error"],
@@ -361,7 +392,8 @@ for i in range(pipeline.SCENE_RELAUNCH):
 sb = {x["name"]: x for x in pipeline.view("thu")["scenes"]}["B"]
 ok(sb["status"] == "failed" and f"đã tự chạy lại {pipeline.SCENE_RELAUNCH} lần" in sb["error"],
    f"hết lượt tự chạy lại phải failed: {sb}")
-ok(sum(j.params["name"] == "B" for j in RUNNING) == 1 + pipeline.SCENE_RELAUNCH, "số lần chạy B sai")
+ok(sum(j.params["name"] == "B" for j in RUNNING[RUNNING.index(jb):]) == 1 + pipeline.SCENE_RELAUNCH,
+   "số lần chạy B sai")
 ok(P()["status"] == "running", "còn C đang chạy mà đã dừng")
 finish(jc, "error", "agent lỗi")
 s = P()
