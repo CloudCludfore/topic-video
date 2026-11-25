@@ -163,7 +163,7 @@ def _existing(project: str) -> str:
 def _agent(project: str, name: str, tries: int, after) -> jobs.Job:
     """Chạy agent với effort theo loại: agent lên kế hoạch/viết chữ dùng medium (nhanh hơn nhiều), agent dựng cảnh
     giữ high vì phải render, xem ảnh và sửa nhiều vòng."""
-    agents.patch_effort(project)
+    agents.patch_runner(project)
     return agents.start_agent(project, name, tries, after=after, effort=EFFORT.get(name, SCENE_EFFORT))
 
 

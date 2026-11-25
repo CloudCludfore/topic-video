@@ -15,7 +15,7 @@ from pathlib import Path
 
 import jobs
 from jobs import Busy, Job
-from projects import ProjectError, project_dir
+from projects import ROBO_ROOT, ProjectError, project_dir
 
 GIT_BASH = os.getenv("GIT_BASH_EXE", r"C:\Program Files\Git\bin\bash.exe")
 CLAUDE_PROJECTS = Path(os.getenv("CLAUDE_PROJECTS_DIR", Path.home() / ".claude" / "projects"))
@@ -26,23 +26,45 @@ EFFORT_FLAG = "--effort high"
 EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 
-def patch_effort(project: str) -> bool:
-    """Vá agents/run_agent.sh của project cho đọc mức effort từ AGENT_EFFORT (mặc định vẫn high).
-    Chỉ dùng cho project do quy trình tạo; không vá khi có agent của project đang chạy (bash đọc script dần)."""
+RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
+RUNNER_MARK = "AGENT_FALLBACK_MODEL"  # có trong run_agent.sh bản mới (effort + model dự phòng khi Kiro lỗi)
+TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
+PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
+
+
+def runner_script() -> str:
+    return RUNNER_TEMPLATE.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def patch_runner(project: str) -> bool:
+    """Thay agents/run_agent.sh của project do quy trình tạo bằng bản mới (effort qua AGENT_EFFORT, chuyển sang
+    model dự phòng khi Kiro lỗi). Chỉ thay khi script còn đúng bản scaffold đã chép (mẫu + vá effort), không bao giờ
+    đụng project gốc hay script đã sửa tay; không thay khi có agent của project đang chạy (bash đọc script dần).
+    Sao lưu bản cũ thành run_agent.sh.bak. Trả True nếu script đã là bản mới."""
     f = _agents_dir(project) / "run_agent.sh"
     text = f.read_text(encoding="utf-8")
-    if EFFORT_VAR in text:
+    if RUNNER_MARK in text:
         return True
-    if text.count(EFFORT_FLAG) != 1:
+    if project in PROTECTED or EFFORT_VAR not in text:
+        return False
+    try:
+        tpl = (ROBO_ROOT / TEMPLATE_PROJECT / "agents" / "run_agent.sh").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if text.replace("\r\n", "\n") != tpl.replace("\r\n", "\n").replace(EFFORT_FLAG, EFFORT_VAR):
         return False
     with jobs.LOCK:
         if any(j.kind == "agent" and j.project == project and j.status == "running" for j in jobs.JOBS.values()):
             return False
-        f.write_text(text.replace(EFFORT_FLAG, EFFORT_VAR), encoding="utf-8", newline="")
+        bak = f.with_name("run_agent.sh.bak")
+        if not bak.exists():
+            bak.write_text(text, encoding="utf-8", newline="")
+        f.write_text(runner_script(), encoding="utf-8", newline="")
     return True
 
 NAME_RE = re.compile(r"[A-Z][A-Z0-9]{0,15}", re.ASCII)
 TRY_RE = re.compile(r"^try (\d+): (\w+)")
+MODEL_LINE_RE = re.compile(r"^model: ([a-z0-9][a-z0-9.\-]{0,63})$")  # run_agent.sh chuyển sang model dự phòng
 ONLY_RE = re.compile(r"\((?:edit|create) ONLY ([^)]*)\)", re.I)
 PATH_RE = re.compile(r"[\w./-]+\.\w+")
 SHOT_TOKEN_RE = re.compile(r"\bs\d{2}\b")
@@ -158,7 +180,10 @@ def brief(project: str, name: str) -> dict:
 # ---------- chạy ----------
 
 def _agent_line(job: Job, line: str) -> None:
-    if m := TRY_RE.match(line):
+    if m := MODEL_LINE_RE.match(line.strip()):
+        job.params["model"] = m.group(1)
+        job.message = f"Kiro lỗi → chuyển sang {m.group(1)}"
+    elif m := TRY_RE.match(line):
         n, res = int(m.group(1)), m.group(2)
         job.done = n
         job.progress = n / max(job.total, 1)
@@ -166,7 +191,8 @@ def _agent_line(job: Job, line: str) -> None:
         if res == "ok":
             job.message = f"Lần {n}: xong"
         else:
-            job.message = f"Lần {n}: lỗi ({res})" + (", đang thử lại" if n < job.total else "")
+            why = {"api": "API Error", "noparse": "không có kết quả", "err": "lỗi"}.get(res, res)
+            job.message = f"Lần {n}: {why}" + (", đang thử lại" if n < job.total else "")
 
 
 def _agent_end(job: Job) -> None:
@@ -181,7 +207,7 @@ def _agent_end(job: Job) -> None:
 def start_agent(project: str, name: str, tries: int, after=None, effort: str | None = None) -> Job:
     """after(job): gọi sau _agent_end khi tiến trình kết thúc (pipeline dùng để đi bước tiếp).
     effort: mức suy nghĩ (low|medium|high) truyền qua AGENT_EFFORT; chỉ có tác dụng với run_agent.sh đã vá
-    (patch_effort), bản gốc luôn dùng high."""
+    (patch_runner), bản gốc luôn dùng high."""
     if effort is not None and effort not in EFFORTS:
         raise ProjectError("effort không hợp lệ")
     _check_name(name)

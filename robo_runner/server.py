@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import agents
 import audio
 import jobs
+import modelfwd
 import pipeline
 import publish
 import scaffold
@@ -35,6 +36,7 @@ def auth(x_runner_token: str = Header(default="")) -> None:
 
 
 app = FastAPI(title="robo runner", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
+modelfwd.start()  # agent dự phòng (Gemini) đi qua bộ chuyển tiếp đổi tên model, chỉ nghe 127.0.0.1
 
 
 def _call(fn, *a, **kw):
@@ -60,6 +62,7 @@ def health():
         proxy = 0
     return {"ok": True, "robo_root": str(ROBO_ROOT), "blender": os.path.exists(jobs.BLENDER),
             "ffmpeg": jobs.FFMPEG, "proxy_status": proxy, "has_proxy_key": bool(key),
+            "model_fwd": modelfwd._SERVER is not None,
             "running": [j for j in jobs.list_jobs(None) if j["status"] == "running"]}
 
 

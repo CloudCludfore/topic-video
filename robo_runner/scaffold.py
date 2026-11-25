@@ -67,10 +67,8 @@ def create(name: str) -> dict:
         text = KEY_LINE_RE.sub("KEY = set()  # chữ tô đỏ trong phụ đề (điền sau khi có kịch bản)",
                                c.read_text(encoding="utf-8"), count=1)
         c.write_text(text, encoding="utf-8", newline="")
-        r = tmp / "agents" / "run_agent.sh"
-        text = r.read_text(encoding="utf-8")
-        if text.count(agents.EFFORT_FLAG) == 1:  # cho runner chọn effort theo loại agent (mặc định vẫn high)
-            r.write_text(text.replace(agents.EFFORT_FLAG, agents.EFFORT_VAR), encoding="utf-8", newline="")
+        # bản run_agent.sh của runner: effort theo loại agent + chuyển sang model dự phòng khi Kiro lỗi
+        (tmp / "agents" / "run_agent.sh").write_text(agents.runner_script(), encoding="utf-8", newline="")
         (tmp / "idea.md").write_text("", encoding="utf-8")
         if dest.exists():  # kiểm lại ngay trước khi đổi tên
             raise ProjectError("Thư mục project đã tồn tại")

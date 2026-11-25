@@ -265,8 +265,35 @@ ok("- `def pig(loc, s=1.0)` — Một con heo." in kits and "_hid" not in kits, 
 ok("## shots/kit_c.py" in kits and "không đọc được" in kits, "kit lỗi cú pháp phải được ghi chú, không làm hỏng")
 ok(LAUNCHED[-1].params["effort"] == "medium", "DIRECTOR phải chạy effort medium")
 sh = (d / "agents" / "run_agent.sh").read_text(encoding="utf-8")
-ok(agents.EFFORT_VAR in sh and agents.EFFORT_FLAG not in sh, f"run_agent.sh chưa vá effort: {sh}")
+ok(agents.EFFORT_VAR in sh and agents.EFFORT_FLAG not in sh and agents.RUNNER_MARK in sh
+   and b"\r" not in (d / "agents" / "run_agent.sh").read_bytes(),
+   f"run_agent.sh phải là bản của runner (effort + model dự phòng, LF): {sh}")
 ok("--effort high" in (MAU / "agents" / "run_agent.sh").read_text(encoding="utf-8"), "không được sửa project mẫu")
+
+# patch_runner: chỉ thay script đúng bản scaffold cũ (mẫu + vá effort), không đụng project gốc hay script sửa tay
+old_sh = (MAU / "agents" / "run_agent.sh").read_text(encoding="utf-8").replace(agents.EFFORT_FLAG, agents.EFFORT_VAR)
+f_sh = d / "agents" / "run_agent.sh"
+f_sh.write_text(old_sh, encoding="utf-8", newline="")
+ok(not agents.patch_runner("thu") and f_sh.read_text(encoding="utf-8") == old_sh, "agent đang chạy thì không được thay script")
+f_sh.write_text(agents.runner_script(), encoding="utf-8", newline="")
+scaffold.create("thu_sh")
+d_sh = project_dir("thu_sh")
+f_sh = d_sh / "agents" / "run_agent.sh"
+f_sh.write_text(old_sh, encoding="utf-8", newline="")
+ok(agents.patch_runner("thu_sh") and agents.RUNNER_MARK in f_sh.read_text(encoding="utf-8"), "patch_runner phải thay bản scaffold cũ")
+ok((d_sh / "agents" / "run_agent.sh.bak").read_text(encoding="utf-8") == old_sh, "patch_runner phải sao lưu bản cũ")
+f_sh.write_text(old_sh + "# sửa tay\n", encoding="utf-8", newline="")
+ok(not agents.patch_runner("thu_sh") and "# sửa tay" in f_sh.read_text(encoding="utf-8"), "script sửa tay không được thay")
+mau_before = (MAU / "agents" / "run_agent.sh").read_bytes()
+ok(not agents.patch_runner(MAU.name) and (MAU / "agents" / "run_agent.sh").read_bytes() == mau_before,
+   "không được vá project mẫu")
+fj = Job(id="fwdt", kind="agent", project="thu", params={"name": "A"}, total=3)
+agents._agent_line(fj, "try 1: api")
+ok("API Error" in fj.message and "thử lại" in fj.message, f"message lần thử sai: {fj.message}")
+agents._agent_line(fj, "model: gemini-4-neon-xhigh")
+ok(fj.params.get("model") == "gemini-4-neon-xhigh" and "gemini-4-neon-xhigh" in fj.message, "phải ghi model dự phòng")
+agents._agent_line(fj, "model: ../evil")
+ok(fj.params.get("model") == "gemini-4-neon-xhigh", "tên model lạ phải bị bỏ qua")
 
 # tiến độ trực tiếp: dòng cuối transcript của phiên DIRECTOR đang chạy
 agents.CLAUDE_PROJECTS = TMP / "claude"
@@ -731,5 +758,47 @@ with Image.open(d4 / "thumb" / "thumbnail.png") as im:
 ok((state_dir("thu4") / "backup" / "thumb" / "thumbnail.png").is_file(), "chưa sao lưu thumbnail cũ")
 ok(not any("k-test" in line for line in j.log), "log không được chứa key")
 srv.shutdown()
+
+# bộ chuyển tiếp đổi tên model: /m/<model>/... → proxy, chỉ đổi trường model, header đi thẳng
+import modelfwd  # noqa: E402
+import urllib.request as _ur  # noqa: E402
+FWD = []
+
+
+class FakeProxy(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FWD.append((self.path, body, self.headers.get("x-api-key")))
+        out = b"data: hi\n\n"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(out)
+
+
+psrv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeProxy)
+threading.Thread(target=psrv.serve_forever, daemon=True).start()
+modelfwd.PROXY_URL = f"http://127.0.0.1:{psrv.server_address[1]}"
+fsrv = modelfwd.start(0)
+fport = fsrv.server_address[1]
+req = _ur.Request(f"http://127.0.0.1:{fport}/m/gemini-4-neon-xhigh/v1/messages?beta=true", method="POST",
+                  data=json.dumps({"model": "claude-opus-5.5", "messages": []}).encode(),
+                  headers={"x-api-key": "k-fwd", "Content-Type": "application/json"})
+with _ur.urlopen(req, timeout=10) as r:
+    ok(r.status == 200 and r.read() == b"data: hi\n\n", "chuyển tiếp phải trả nguyên thân (stream)")
+ok(FWD and FWD[-1][0] == "/v1/messages?beta=true" and FWD[-1][1]["model"] == "gemini-4-neon-xhigh"
+   and FWD[-1][2] == "k-fwd", f"chuyển tiếp sai: {FWD}")
+for bad in ("/m/Bad Model/v1/messages", "/v1/messages", "/m/../v1/messages"):
+    try:
+        _ur.urlopen(_ur.Request(f"http://127.0.0.1:{fport}{bad.replace(' ', '%20')}", method="POST", data=b"{}"), timeout=10)
+        ok(False, f"đường dẫn lạ phải bị từ chối: {bad}")
+    except _ur.HTTPError as e:
+        ok(e.code == 404, f"đường dẫn lạ phải 404: {bad} {e.code}")
+ok(modelfwd.rewrite(b"not json", "x") == b"not json", "body không phải JSON phải giữ nguyên")
+fsrv.shutdown()
+psrv.shutdown()
 
 print(f"OK {N} kiểm tra ({TMP})")
