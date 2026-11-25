@@ -127,8 +127,8 @@ async def publish_thumb(p: str, request: Request):
 @router.post("/projects")
 async def project_new(request: Request):
     body = await _body(request)
-    title = body.get("title")
-    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+    title = body.get("title", "")  # trống = runner đặt tên tạm theo giờ (màn "Video mới"), tiêu đề lấy từ ý tưởng
+    if not isinstance(title, str) or len(title) > 200:
         raise HTTPException(400, "Tên video không hợp lệ")
     return await _runner("POST", "/projects", json={"title": title})
 
