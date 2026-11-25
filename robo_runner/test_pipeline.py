@@ -390,7 +390,10 @@ for x in ("s03", "s04", "s05", "s06"):
 finish(RUNNING[-2])  # job còn lại kết thúc
 s = P()
 ok(s["status"] == "failed", "mất job phải làm scenes failed khi các agent khác xong")
-pipeline.retry("thu")
+n_launch = len(RUNNING)
+pipeline.retry("thu")  # agent lỗi nhưng đủ file shot (vd. chạy tay ở tab Agent) -> coi như xong, không chạy đè
+ok(len(RUNNING) == n_launch, "đủ file shot mà retry vẫn chạy lại agent")
+ok(any("coi như xong" in (x["note"] or "") for x in pipeline.view("thu")["scenes"]), "thiếu ghi chú coi như xong")
 for j in [j for j in RUNNING if j.status == "running"]:
     finish(j)
 s = P()

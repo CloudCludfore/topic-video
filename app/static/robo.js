@@ -1024,7 +1024,7 @@
         el("ul", { class: "files" }, fileRow("make_audio", "script"), fileRow("bgm", "nhạc nền"), fileRow("sfx", "ambience + SFX")),
         el("div", { class: "actions" }, btn("Chạy make_audio.py", () => runAudio("make"), F.make_audio.missing ? "secondary" : ""),
           el("small", { class: "hint" }, ` Python: ${a.python}`)),
-        F.make_audio.missing ? el("p", { class: "hint" }, "Project chưa có audio/make_audio.py: chép từ project khác (vd. khong_trong_luc) rồi sửa EV/MUS theo cảnh.") : null,
+        F.make_audio.missing ? el("p", { class: "hint" }, "Project chưa có audio/make_audio.py. File này do agent SOUND viết ở bước \"Âm thanh (SOUND)\" của tab Quy trình, chạy tự động sau khi duyệt hình + render full. Không dùng quy trình thì chép từ project khác (vd. khong_trong_luc) rồi sửa EV/MUS theo cảnh.") : null,
         el("div", { class: "players" }, player("bgm", "bgm.wav"), player("sfx", "sfx.wav"))),
       el("section", {},
         el("h4", {}, "2. Mix (giọng làm sidechain)"),

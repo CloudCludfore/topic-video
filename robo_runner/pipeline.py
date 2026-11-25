@@ -384,9 +384,16 @@ def _run_scenes(project: str, s: dict) -> None:
     sc = s.get("scenes")
     if not sc or not sc.get("agents"):
         raise ProjectError("Chưa có kế hoạch agent cảnh (chạy lại DIRECTOR)")
+    d = project_dir(project)
     for a in sc["agents"].values():
-        if a["status"] != "ok":
-            a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, note=None)
+        if a["status"] == "ok":
+            continue
+        if all((d / "shots" / f"{x}.py").is_file() for x in a["shots"]):
+            # đã có đủ file shot (agent lỗi sau khi ghi xong, hoặc user chạy tay ở tab Agent): không chạy đè
+            a.update(status="ok", job=None, error=None, relaunch=0,
+                     note="Đã có đủ file shot → coi như xong (không chạy lại)")
+            continue
+        a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, note=None)
     sc["cancel"] = False
     _set(s, "scenes", "running")
     _fill(project, s)
