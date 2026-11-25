@@ -603,6 +603,9 @@
     let v;
     try { v = await api(`/projects/${project}/pipeline`); } catch (e) { say(e.message, true); return; }
     if (project !== st.project || !st.flow) return;
+    // Job do quy trình tự chạy (Chạy lại, auto test -> full...): gắn vào khung tiến trình như job bấm tay
+    const vj = v.job;
+    if (vj && vj.kind !== "agent" && vj.status === "running" && st.job?.id !== vj.id) startJob(vj);
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
     const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems, v.script_warnings,
       v.scenes?.map((a) => [a.status, a.error, a.note, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
