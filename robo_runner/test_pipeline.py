@@ -193,6 +193,14 @@ s = P()
 ok(s["step"] == "pick" and s["status"] == "waiting" and len(s["ideas"]) == 5, "ideas -> pick waiting")
 ok(len(LAUNCHED) == n_launch, "retry ideas đã có ideas.json hợp lệ vẫn chạy lại WRITER")
 ok(jobs._env()["PYTHONUTF8"] == "1", "tiến trình con chưa bật UTF-8")
+# test vừa xong, on_end (chế độ tự động) chạy full ngay: Blender đã thoát nên không được báo bận
+bj = Job(id="bj", project="thu", kind="test", params={})
+bj.status, bj.finishing = "done", True
+jobs.JOBS[bj.id] = bj
+jobs._check_blender_free()
+bj.status, bj.finishing = "running", False
+raises(Busy, jobs._check_blender_free)
+jobs.JOBS.pop(bj.id)
 
 # chọn ý tưởng
 raises(ProjectError, pipeline.pick, "thu", 7, "")

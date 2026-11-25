@@ -193,7 +193,9 @@ def _blender_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None
 
 
 def _check_blender_free() -> None:
-    if j := _running(lambda j: j.kind in ("test", "full")):
+    # Job đang finishing đã thoát Blender (on_end của nó có thể chính là bước gọi render tiếp) -> không tính là bận
+    if j := next((j for j in JOBS.values() if j.status == "running" and not j.finishing
+                  and j.kind in ("test", "full")), None):
         raise Busy(f"Blender đang bận ({j.kind} {j.project}); mỗi lúc chỉ một lần render")
 
 
