@@ -209,7 +209,7 @@ def review(p: str, shot: str, req: ReviewReq):
 # ---------- GĐ6: video mới + quy trình tự động ----------
 
 class NewProjectReq(BaseModel):
-    title: str = Field(min_length=1, max_length=scaffold.MAX_TITLE)  # tên tuỳ ý; runner tự đổi sang tên thư mục
+    title: str = Field(default="", max_length=scaffold.MAX_TITLE)  # tên tuỳ ý (trống = tên tạm theo giờ)
 
 
 class PipelineStartReq(BaseModel):

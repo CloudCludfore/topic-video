@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import time
 import unicodedata
 from pathlib import Path
 
@@ -89,13 +90,12 @@ def slug(title: str) -> str:
 
 
 def create_titled(title: str) -> dict:
-    """Tạo project từ tên tuỳ ý: tự đổi sang tên thư mục, trùng thì thêm _2, _3…"""
+    """Tạo project từ tên tuỳ ý: tự đổi sang tên thư mục, trùng thì thêm _2, _3…
+    Để trống thì đặt tên tạm video_YYYYMMDD_HHMM; tiêu đề thật lấy từ ý tưởng được chọn (pipeline.set_title)."""
     title = " ".join((title or "").split())
-    if not title:
-        raise ProjectError("Nhập tên video")
     if len(title) > MAX_TITLE:
         raise ProjectError(f"Tên dài quá {MAX_TITLE} ký tự")
-    base = slug(title)
+    base = slug(title) if title else time.strftime("video_%Y%m%d_%H%M")
     for i in range(1, 100):
         name = base if i == 1 else f"{base}_{i}"
         if (ROBO_ROOT / name).exists() or (ROBO_ROOT / f".{name}.scaffold.tmp").exists():
@@ -106,7 +106,8 @@ def create_titled(title: str) -> dict:
             if (ROBO_ROOT / name).exists():  # vừa bị tạo song song
                 continue
             raise
-        f = state_dir(name) / "meta.json"
-        f.write_text(json.dumps({"title": title}, ensure_ascii=False), encoding="utf-8")
+        if title:
+            f = state_dir(name) / "meta.json"
+            f.write_text(json.dumps({"title": title}, ensure_ascii=False), encoding="utf-8")
         return out | {"title": title}
     raise ProjectError("Đã có quá nhiều project cùng tên")

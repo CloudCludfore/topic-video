@@ -95,8 +95,8 @@
       const items = await api("/projects");
       ul.replaceChildren(...items.map((p) => el("li", {},
         el("a", { href: `#/robo/${p.name}`, "aria-current": p.name === st.project ? "page" : false },
-          el("strong", {}, p.name),
-          el("small", {}, `${p.shots} shot · ${p.duration ?? "?"} s · ${p.frames}/${p.total_frames ?? "?"} khung${p.has_mp4 ? " · có mp4" : ""}`)))));
+          el("strong", {}, p.title || p.name),
+          el("small", {}, `${p.title ? `${p.name} · ` : ""}${p.shots} shot · ${p.duration ?? "?"} s · ${p.frames}/${p.total_frames ?? "?"} khung${p.has_mp4 ? " · có mp4" : ""}`)))));
       if (!items.length) ul.replaceChildren(el("li", { class: "hint" }, "Không có project nào có build2.py"));
     } catch (e) {
       st.down = true;
@@ -123,7 +123,7 @@
       el("button", { type: "button", role: "tab", class: "secondary", "aria-selected": String(st.tab === id),
         on: { click: () => { st.tab = id; renderProject(); } } }, label)));
     main.replaceChildren(
-      el("h3", { class: "robo-title" }, i.name),
+      el("h3", { class: "robo-title" }, i.title || i.name, i.title ? el("small", { class: "hint" }, ` · ${i.name}`) : null),
       el("p", { class: "hint" }, `${i.shots} shot · ${i.duration ?? "?"} s · khung thật (frames/) ${i.frames}/${i.total_frames ?? "?"}`,
         ` · bản xem thử ${i.preview_frames}/${i.total_frames ?? "?"} · âm thanh: ${i.audio ?? "chưa có"}`,
         ` · phụ đề: ${i.captions ? "có" : "chưa có"}`),
@@ -692,11 +692,11 @@
     }));
   }
 
-  function startForm() {
+  function startForm(onStart = startFlow, repaint = paintFlow) {
     const d = st.flow.draft;
     const radio = (val, label) => el("label", { class: "inline" },
       el("input", { type: "radio", name: "flow-mode", value: val, checked: d.mode === val,
-        on: { change: () => { d.mode = val; paintFlow(); } } }), " ", label);
+        on: { change: () => { d.mode = val; repaint(); } } }), " ", label);
     const text = el("textarea", { rows: d.mode === "idea" ? 5 : 2, maxlength: 2000, id: "flow-text",
       placeholder: d.mode === "idea" ? "Nếu ... thì sao? Luật lạ của thế giới, vài tình huống, cú twist cuối." : "để trống để AI tự nghĩ",
       on: { input: (e) => { d.text = e.target.value; } } });
@@ -705,15 +705,15 @@
       value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
     const sec = el("input", { type: "number", min: 30, max: 90, step: 5, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
-    return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); startFlow(); } } },
+    return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); onStart(false); } } },
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Cách lên ý tưởng" },
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Độ dài (giây) ", sec),
-        el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "Giao WRITER gợi ý ý tưởng"),
-        el("button", { type: "button", on: { click: () => startFlow(true) },
+        el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "AutoGen: AI nghĩ 5 ý tưởng"),
+        el("button", { type: "button", on: { click: () => onStart(true) },
           title: "Tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng" }, "Chạy tự động từ đầu đến cuối")));
   }
 
@@ -847,16 +847,40 @@
     } catch (e) { say(e.message, true); }
   }
 
-  async function newProject() {
-    const title = (prompt("Tên video mới (gõ tự do, có dấu cũng được):", "") || "").trim();
-    if (!title) return;
+  // Màn "Video mới": chưa tạo gì cho tới khi bấm AutoGen / Chạy tự động; tiêu đề lấy từ ý tưởng được chọn.
+  function newProject() {
     if (anyDirty() && !confirm("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
-    if (!confirm(`Tạo project mới "${title}" trong robo-videos? (tên thư mục tự đổi sang không dấu; chép khung từ khong_trong_luc, chưa có shot nào)`)) return;
+    st.flow = newFlow();
+    if (st.project) { st.pendingNew = true; location.hash = "#/robo"; return; }  // open() sẽ vẽ màn tạo
+    paintCreate();
+  }
+
+  function paintCreate() {
+    q("#robo-main")?.replaceChildren(
+      el("h3", { class: "robo-title" }, "Video mới"),
+      el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng theo format kênh (\"Nếu… thì sao?\", ",
+        "luật lạ, tình huống hài, twist cuối, ~45–65 s). Project được tạo khi bấm nút, tên thư mục tạm theo giờ; ",
+        "tiêu đề lấy từ ý tưởng được chọn."),
+      el("p", { id: "robo-msg", class: "hint", role: "status" }),
+      startForm(createAndStart, paintCreate));
+  }
+
+  async function createAndStart(auto = false) {
+    const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
+    if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
+    if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
+    const what = d.mode === "idea" ? "AI WRITER viết kịch bản từ ý tưởng của bạn."
+      : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
+    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"
+      + " chỉ dừng khi có bước lỗi." : "";
+    if (!confirm(`Tạo project mới trong robo-videos (chép khung từ khong_trong_luc, chưa có shot nào). ${what}${autoNote} Tiếp tục?`)) return;
+    let r;
+    try { r = await post("/projects", {}); } catch (e) { return say(e.message, true); }
     try {
-      const r = await post("/projects", { title });
-      st.tab = "flow";
-      location.hash = `#/robo/${r.name}`;
-    } catch (e) { alert(e.message); }
+      await post(`/projects/${r.name}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds, auto });
+    } catch (e) { alert(`Đã tạo ${r.name} nhưng chưa giao được cho WRITER: ${e.message}`); }
+    st.tab = "flow";
+    location.hash = `#/robo/${r.name}`;
   }
 
   // ---------- tab Kịch bản ----------
@@ -1467,7 +1491,11 @@
     const changed = project !== st.project;
     st.project = project;
     await loadProjects();
-    if (!project) { q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái.")); return; }
+    if (!project) {
+      if (st.pendingNew) { st.pendingNew = false; paintCreate(); }
+      else q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái."));
+      return;
+    }
     if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null;
       st.files = {}; st.briefEdit = ""; st.flow = newFlow(); clearTimeout(st.flowTimer); }
     await loadDetail();

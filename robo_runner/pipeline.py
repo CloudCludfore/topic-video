@@ -175,8 +175,11 @@ def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
 def _run_ideas(project: str, s: dict) -> None:
     kw = s["input"]["text"]
     block = (f"Keywords from the user (all 5 ideas must clearly build on them): {kw}" if kw else
-             "No keywords given: choose 5 clearly different topics yourself that suit short, funny "
-             "Roblox-style videos (daily life, school, food, animals, jobs, weather, physics, holidays…).")
+             "No keywords given: follow the channel's usual format exactly (WORKFLOW.md §1). Each idea is ONE "
+             "\"Nếu… thì sao?\" sentence: one strange rule changes the everyday world (gravity, rain, money, "
+             "time, food, animals, school, jobs, weather, holidays…), told by one calm, witty narrator over "
+             "~45–65 s, with 3–4 concrete funny situations and a twist ending that flips the rule. Choose 5 "
+             "clearly different rules yourself; titles are short, catchy Vietnamese like the existing projects.")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
            mood=s["input"]["mood"], existing=_existing(project))
@@ -689,6 +692,22 @@ def _title_of(project: str) -> str:
         return project
 
 
+def set_title(project: str, title: str) -> None:
+    """Ghi tiêu đề vào meta.json nếu project chưa có (tạo không tên → lấy tên ý tưởng được chọn)."""
+    title = " ".join((title or "").split())[:120]
+    f = state_dir(project) / "meta.json"
+    try:
+        meta = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    if not title or (isinstance(meta.get("title"), str) and meta["title"].strip()):
+        return
+    meta["title"] = title
+    _write_text(f, json.dumps(meta, ensure_ascii=False))
+
+
 def _run_publish(project: str, s: dict) -> None:
     d = project_dir(project)
     (d / "publish_draft.json").unlink(missing_ok=True)
@@ -1010,6 +1029,7 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if mode == "idea":
             s["idea"] = text
             _write_text(d / "idea.md", text + "\n")
+            set_title(project, text.splitlines()[0][:80])
             _set(s, "ideas", "skipped")
             _set(s, "pick", "skipped")
             _launch(project, s, "script")
@@ -1033,6 +1053,7 @@ def _do_pick(project: str, s: dict, index: int, text: str) -> None:
         text = f"{it['title']}\n{it['premise']}\n{it['pitch']}"
     s["idea"] = text
     s["picked"] = index
+    set_title(project, text.splitlines()[0])  # dòng đầu = tên ý tưởng (user có thể đã sửa)
     _write_text(project_dir(project) / "idea.md", text + "\n")
     _set(s, "pick", "ok")
     _launch(project, s, "script")

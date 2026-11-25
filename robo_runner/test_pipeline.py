@@ -5,6 +5,7 @@ Chạy: python robo_runner/test_pipeline.py — mọi thứ ghi vào thư mục 
 
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -40,7 +41,7 @@ import scaffold  # noqa: E402
 import scripttext  # noqa: E402
 import tts  # noqa: E402
 from jobs import Busy, Job  # noqa: E402
-from projects import ProjectError, project_dir, state_dir  # noqa: E402
+from projects import ProjectError, list_projects, project_dir, state_dir  # noqa: E402
 
 N = 0
 
@@ -85,7 +86,18 @@ r2 = scaffold.create_titled("Mưa là kẹo")
 ok(r1["name"] == "mua_la_keo" and r2["name"] == "mua_la_keo_2" and r1["title"] == "Mưa là kẹo", f"{r1} {r2}")
 ok(json.loads((state_dir("mua_la_keo_2") / "meta.json").read_text(encoding="utf-8"))["title"] == "Mưa là kẹo",
    "meta.json")
-raises(ProjectError, scaffold.create_titled, "   ")
+r3 = scaffold.create_titled("   ")  # không nhập tên -> tên tạm theo giờ, chưa có tiêu đề
+ok(re.fullmatch(r"video_\d{8}_\d{4}", r3["name"]) and r3["title"] == "" and
+   not (state_dir(r3["name"]) / "meta.json").exists(), f"tạo không tên: {r3}")
+r4 = scaffold.create_titled("")
+ok(r4["name"] == r3["name"] + "_2" or r4["name"] != r3["name"], f"tên tạm trùng: {r4}")
+ok(pipeline._title_of(r3["name"]) == r3["name"], "chưa có tiêu đề phải dùng tên thư mục")
+pipeline.set_title(r3["name"], "  Mưa   kẹo ")
+pipeline.set_title(r3["name"], "Không ghi đè")
+ok(pipeline._title_of(r3["name"]) == "Mưa kẹo", "set_title")
+pipeline.set_title("mua_la_keo", "Khác")
+ok(pipeline._title_of("mua_la_keo") == "Mưa là kẹo", "set_title ghi đè tiêu đề user đặt")
+ok(next(x for x in list_projects() if x["name"] == r3["name"])["title"] == "Mưa kẹo", "list_projects thiếu title")
 raises(ProjectError, scaffold.create_titled, "x" * 201)
 ok(scaffold.create_titled("../../etc")["name"] == "etc", "tên có ../ phải thành tên an toàn")
 
@@ -178,6 +190,7 @@ pipeline.pick("thu", 2, "")
 s = P()
 ok(s["step"] == "script" and s["status"] == "running" and "Nếu 2 thì sao?" in s["idea"], "pick -> script")
 ok("Nếu 2 thì sao?" in (d / "idea.md").read_text(encoding="utf-8"), "idea.md chưa ghi")
+ok(pipeline._title_of("thu") == "Ý 2", f"tiêu đề chưa lấy từ ý tưởng chọn: {pipeline._title_of('thu')}")
 ok("Nếu 2 thì sao?" in (d / "agents" / "brief_WRITER.md").read_text(encoding="utf-8"), "brief script thiếu idea")
 
 # sửa kịch bản khi WRITER đang chạy -> Busy
@@ -543,7 +556,7 @@ s = P()
 ok(s["status"] == "done" and s["steps"]["publish"]["status"] == "ok", f"publish -> done: {s['status']} {s['message']}")
 ok("LUFS" in s["message"], "message xong không nhắc cảnh báo")
 pd = publish.info("thu")
-ok(pd["source"] == "studio" and pd["data"]["title"].startswith("Nếu mưa") and pd["data"]["heading"] == "thu",
+ok(pd["source"] == "studio" and pd["data"]["title"].startswith("Nếu mưa") and pd["data"]["heading"] == "Ý 2",
    f"publish.json sai: {pd['data']}")
 ok(pd["data"]["tags"] == ["kẹo", "keo", "rain"] and pd["data"]["alts"] == ["A", "B"], f"tag/alt sai: {pd['data']}")
 ok(not (d / "publish.md").exists(), "không được tự xuất publish.md")

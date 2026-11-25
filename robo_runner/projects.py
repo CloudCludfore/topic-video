@@ -111,7 +111,17 @@ def summary(d: Path) -> dict:
         "frames": count_frames(d / "frames"),
         "has_mp4": mp4.exists(),
         "mtime": max((p.stat().st_mtime for p in (d / "shots").glob("s*.py")), default=d.stat().st_mtime),
+        "title": _meta_title(d.name),
     }
+
+
+def _meta_title(name: str) -> str:
+    """Tiêu đề hiển thị (meta.json trong state dir); trống nếu chưa có."""
+    try:
+        t = json.loads((STATE_ROOT / name / "meta.json").read_text(encoding="utf-8")).get("title")
+        return t.strip() if isinstance(t, str) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def list_projects() -> list[dict]:
