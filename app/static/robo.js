@@ -1252,15 +1252,20 @@
     prompt.value = d.thumb_prompt || defaultPrompt(d);
     const ratio = th?.w ? th.w / th.h : null, ok = ratio && Math.abs(ratio - 9 / 16) < 0.02;
     const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", on: { change: (e) => uploadThumb(e.target) } });
+    const hasRefs = [1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`));
+    const tj = st.job?.kind === "thumb" && st.job.project === P.project ? st.job : null;
+    const tmsg = !hasRefs ? ["Chưa có thumb/ref_*.jpg: chọn 3 khung ở mục 2 rồi bấm Xuất ảnh tham chiếu trước khi tạo bằng AI.", false]
+      : tj ? [`AI: ${tj.message}`, tj.status === "error"] : ["", false];
     return el("section", {},
       el("h4", {}, "3. Thumbnail"),
       el("p", { class: "hint" }, "Bấm \"Tạo bằng AI\": Gemini Neon xem thumb/ref_1..3.jpg + prompt dưới, viết prompt vẽ chi tiết; Gemini Flash Image vẽ ảnh 9:16 và lưu thẳng vào thumb/thumbnail.png. Hoặc làm bằng ChatGPT trên Chrome: đính kèm ảnh ref, dán prompt, tải ảnh về rồi chọn file ở đây."),
       el("label", { class: "field" }, el("span", {}, "Prompt thumbnail (sửa được; lưu cùng bản soạn)"), prompt),
       el("div", { class: "actions" },
-        el("button", { type: "button", disabled: st.job?.status === "running" && st.job.kind === "thumb" && st.job.project === P.project,
+        el("button", { type: "button", disabled: !hasRefs || tj?.status === "running",
           title: "Neon (gemini-4-neon-xhigh) viết prompt vẽ, Flash (gemini-3.1-flash-image) vẽ; cần ảnh ref", on: { click: () => genThumb(prompt.value) } }, "Tạo thumbnail bằng AI"),
         el("button", { type: "button", class: "secondary", on: { click: () => copy(prompt.value, "prompt") } }, "Copy prompt"),
         el("button", { type: "button", class: "secondary", on: { click: () => { prompt.value = defaultPrompt(d); d.thumb_prompt = ""; pubDirty(); } } }, "Prompt mặc định theo tiêu đề")),
+      el("p", { id: "thumb-status", class: `hint${tmsg[1] ? " err" : ""}`, role: "status" }, tmsg[0]),
       el("div", { class: "pub-thumb" },
         th ? el("figure", {}, el("img", { src: fileUrl("robo", th.path, th.mtime), alt: "thumbnail.png" }),
           el("figcaption", {}, `thumb/thumbnail.png · ${th.w}×${th.h} · ${(th.size / 1024 / 1024).toFixed(1)} MB · ${fmtDate(th.mtime)} `,
@@ -1309,20 +1314,27 @@
     } catch (e) { say(e.message, true); }
   }
 
+  function thumbSay(msg, isErr = false) {  // báo ngay dưới nút (dòng say() ở đầu trang dễ bị khuất)
+    say(msg, isErr);
+    const m = q("#thumb-status");
+    if (m) { m.textContent = msg; m.classList.toggle("err", isErr); }
+  }
+
   async function genThumb(text) {
     const P = st.pub;
-    if (!text.trim()) { say("Prompt thumbnail trống", true); return; }
-    if (![1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`))) { say("Chưa có thumb/ref_*.jpg: bấm Xuất ảnh tham chiếu trước", true); return; }
+    if (!text.trim()) { thumbSay("Prompt thumbnail trống", true); return; }
+    if (![1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`))) { thumbSay("Chưa có thumb/ref_*.jpg: bấm Xuất ảnh tham chiếu trước", true); return; }
     const th = F("thumb/thumbnail.png");
     if (!confirm(`Tạo thumbnail bằng AI (Neon viết prompt + Flash vẽ, khoảng 1–3 phút)?` +
       (th ? `
 Ảnh xong sẽ ghi đè robo-videos/${P.project}/thumb/thumbnail.png; bản cũ chép vào output/robo/${P.project}/backup/.` : ""))) return;
     if (P.dirty && !(await savePub())) return;
     try {
+      thumbSay("Đang gửi yêu cầu...");
       startJob(await post(`/projects/${P.project}/publish/thumb_gen`, { prompt: text }));
-      say("Đang tạo thumbnail...");
       rerenderPub();
-    } catch (e) { say(e.message, true); }
+      thumbSay("AI: đang tạo thumbnail (khoảng 1–3 phút), log ở khung job đầu trang");
+    } catch (e) { thumbSay(e.message, true); }
   }
 
   async function refreshPub(p) {  // tải lại thông tin file đăng, giữ bản soạn đang sửa dở
@@ -1413,6 +1425,7 @@
       st.job = j; st.logNext = j.log_next;
       appendLog(j.log);
       renderJob();
+      if (j.kind === "thumb" && j.project === st.pub?.project) thumbSay(`AI: ${j.message}`, j.status === "error");
       if (j.status !== "running") {
         if (j.kind === "thumb") refreshPub(j.project);
         loadDetail(); loadProjects(); loadHealth(); return;
