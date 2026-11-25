@@ -9,7 +9,10 @@
 #                         empty = no fallback). Claude CLI only accepts Claude model names, so fallback tries keep
 #                         --model claude-opus-5.5 and go through the runner's forwarder, which renames the model.
 #   AGENT_FWD_PORT        forwarder port on 127.0.0.1 (default 8319)
-#   AGENT_START_FALLBACK  1 = start directly on the fallback model
+#   AGENT_START_FALLBACK  1 = start directly on the fallback model (runner sets it while Kiro looks down)
+# KIRO_WATCH: Kiro tries also go through the forwarder (/k/<name>-<pid>-<try>) when it is up; it answers 400 as soon
+# as Kiro breaks the conversation or the proxy keeps answering 503 "no auth available", so the CLI stops within
+# seconds (instead of retrying ~10 minutes) and the next try runs on the fallback model.
 cd "$(dirname "$0")/.." || exit 1
 BRIEF=$1; NAME=$2; TRIES=${3:-3}
 for v in $(env | cut -d= -f1 | grep -E '^(CLAUDE|ANTHROPIC)'); do unset $v; done   # inherited vars make claude -p hang
@@ -33,8 +36,13 @@ use_fallback() {   # --settings beats ~/.claude/settings.json, which may pin ANT
   echo "model: $FALLBACK"
 }
 [ -n "$FALLBACK" ] && [ "${AGENT_START_FALLBACK:-0}" = 1 ] && use_fallback
+FWD_UP=0
+curl -s -o /dev/null -m 2 "http://127.0.0.1:${AGENT_FWD_PORT:-8319}/" && FWD_UP=1
 PROMPT="Read $BRIEF and carry out the task fully and autonomously: you must EDIT the files it names, render, inspect and iterate until done. Do not stop after analysis. Do not ask questions. Append a 1-3 line note to agents/progress_$NAME.md after each finished step."
 for i in $(seq 1 "$TRIES"); do
+  if [ "$ON_FALLBACK" = 0 ] && [ "$FWD_UP" = 1 ]; then
+    EXTRA=(--settings "{\"env\":{\"ANTHROPIC_BASE_URL\":\"http://127.0.0.1:${AGENT_FWD_PORT:-8319}/k/$NAME-$$-$i\"}}")
+  fi
   claude -p "$PROMPT" --model claude-opus-5.5 --effort "${AGENT_EFFORT:-high}" "${EXTRA[@]}" --permission-mode acceptEdits \
     --allowedTools "Read,Write,Edit,Glob,Grep,Bash" --add-dir "$PWD" --output-format json \
     < /dev/null > "agents/${NAME}_try$i.json" 2>> "agents/$NAME.err"

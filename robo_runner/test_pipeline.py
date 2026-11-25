@@ -288,7 +288,16 @@ _sh_saved = f_sh.read_bytes()
 f_sh.unlink()
 ok(agents.patch_runner("thu_sh") is False, "thiếu run_agent.sh thì patch_runner trả False, không ném lỗi")
 f_sh.write_bytes(_sh_saved)
-_srv_src = (Path(agents.__file__).parent / "server.py").read_text(encoding="utf-8")  # không import: server bật modelfwd
+_prev = __import__("subprocess").run(["git", "show", "add280a:robo_runner/templates/run_agent.sh"], capture_output=True,
+                       cwd=Path(agents.__file__).parent)
+if _prev.returncode == 0:  # bản runner cũ (có model dự phòng, chưa theo dõi Kiro) phải được nâng lên bản mới
+    f_sh.write_bytes(_prev.stdout.replace(b"\r\n", b"\n"))
+    ok(agents.patch_runner("thu_sh") and agents.RUNNER_MARK in f_sh.read_text(encoding="utf-8"),
+       "patch_runner phải thay bản runner cũ (add280a)")
+    f_sh.write_bytes(_prev.stdout.replace(b"\r\n", b"\n") + b"# edited by hand\n")
+    ok(not agents.patch_runner("thu_sh"), "bản runner cũ đã sửa tay thì không được thay")
+    f_sh.write_bytes(_sh_saved)
+_srv_src =(Path(agents.__file__).parent / "server.py").read_text(encoding="utf-8")  # không import: server bật modelfwd
 ok("agents.patch_runner(p)" in _srv_src, "nút chạy agent tay phải vá script như quy trình (patch_runner)")
 mau_before = (MAU / "agents" / "run_agent.sh").read_bytes()
 ok(not agents.patch_runner(MAU.name) and (MAU / "agents" / "run_agent.sh").read_bytes() == mau_before,
@@ -778,6 +787,16 @@ class FakeProxy(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FWD.append((self.path, body, self.headers.get("x-api-key")))
+        err = {"broken": (400, "TOOL_USE_RESULT_MISMATCH: messages.0.content.1: unexpected tool_use_id"),
+               "noauth": (503, "auth_unavailable: no auth available (providers=kiro)"),
+               "bad": (400, "prompt is too long"), "busy": (503, "upstream busy")}.get(body.get("test_mode"))
+        if err:
+            out = json.dumps({"error": {"message": err[1]}}).encode()
+            self.send_response(err[0])
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         out = b"data: hi\n\n"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -813,6 +832,57 @@ ok(_rw["model"] == "gemini-4-neon-xhigh" and [b["text"] for b in _rw["system"]] 
 ok(json.loads(modelfwd.rewrite(b'{"model":"a","system":"You are a Claude agent, built on x"}', "b"))["system"]
    == "You are a Claude agent, built on x", "system dạng chuỗi phải giữ nguyên")
 ok("--system-prompt \"$FALLBACK_SYSTEM\"" in agents.runner_script(), "fallback phải thay system prompt mặc định")
+
+
+# /k/<khoá>: Kiro đi qua bộ theo dõi lỗi, body giữ nguyên; hỏng hội thoại / hết tài khoản thì trả 400 ngay
+def kpost(key, mode=None):
+    body = {"model": "claude-opus-5.5", "messages": [], **({"test_mode": mode} if mode else {})}
+    n0 = len(FWD)
+    try:
+        with _ur.urlopen(_ur.Request(f"http://127.0.0.1:{fport}/k/{key}/v1/messages?beta=true", method="POST",
+                                     data=json.dumps(body).encode(), headers={"x-api-key": "k-fwd"}), timeout=10) as r:
+            code, text = r.status, r.read().decode()
+    except _ur.HTTPError as e:
+        code, text = e.code, e.read().decode()
+    return code, text, len(FWD) > n0
+
+
+c, t, hit = kpost("A-1-1")
+ok(c == 200 and hit and FWD[-1][1]["model"] == "claude-opus-5.5" and FWD[-1][0] == "/v1/messages?beta=true",
+   f"/k/ phải chuyển nguyên request: {c} {FWD[-1]}")
+c, t, hit = kpost("A-1-1", "bad")
+ok(c == 400 and "prompt is too long" in t and not modelfwd.dead_reason("A-1-1"), f"400 khác phải trả nguyên: {c} {t}")
+c, t, hit = kpost("A-1-1", "busy")
+ok(c == 503 and "upstream busy" in t, f"503 thường phải trả nguyên để CLI tự thử lại: {c} {t}")
+c, t, hit = kpost("A-1-1", "broken")
+ok(c == 400 and "Ngừng dùng Kiro" in t and "invalid_request_error" in t, f"hỏng hội thoại phải trả 400 rõ ràng: {c} {t}")
+c, t, hit = kpost("A-1-1")
+ok(c == 400 and not hit, "khoá đã hỏng thì request sau trả 400 ngay, không gọi proxy")
+c, t, hit = kpost("B-1-1")
+ok(c == 200, "khoá khác không bị ảnh hưởng")
+ok(not modelfwd.kiro_down(), "chưa có 503 hết tài khoản thì Kiro chưa bị coi là sập")
+for i in range(modelfwd.NOAUTH_LIMIT - 1):
+    c, t, hit = kpost("C-1-1", "noauth")
+    ok(c == 503, f"503 hết tài khoản lẻ tẻ vẫn trả nguyên (lần {i + 1}): {c}")
+c, t, hit = kpost("C-1-1")
+c, t, hit = kpost("C-1-1", "noauth")
+ok(c == 503, "200 xen giữa phải đếm lại số 503 liên tiếp")
+for _ in range(modelfwd.NOAUTH_LIMIT - 1):
+    c, t, hit = kpost("C-1-1", "noauth")
+ok(c == 400 and "hết tài khoản Kiro" in t and modelfwd.kiro_down(), f"503 liên tiếp phải chuyển thành 400: {c} {t}")
+for bad in ("/k/-x/v1/messages", "/k/a%2Fb/v1/messages", "/k/" + "a" * 81 + "/v1/messages"):
+    try:
+        _ur.urlopen(_ur.Request(f"http://127.0.0.1:{fport}{bad}", method="POST", data=b"{}"), timeout=10)
+        ok(False, f"khoá lạ phải bị từ chối: {bad}")
+    except _ur.HTTPError as e:
+        ok(e.code == 404, f"khoá lạ phải 404: {bad} {e.code}")
+_rs = agents.runner_script()
+ok(agents.RUNNER_MARK in _rs and "/k/$NAME-$$-$i" in _rs and 'ON_FALLBACK" = 0 ] && [ "$FWD_UP" = 1' in _rs,
+   "run_agent.sh phải cho lần chạy Kiro đi qua /k/ khi bộ chuyển tiếp đang chạy")
+_ag_src = (Path(agents.__file__).parent / "agents.py").read_text(encoding="utf-8")
+ok('modelfwd.kiro_down()' in _ag_src and '"AGENT_START_FALLBACK"' in _ag_src,
+   "Kiro vừa sập thì agent mới phải khởi động thẳng bằng model dự phòng")
+modelfwd._DOWN_AT = 0.0
 fsrv.shutdown()
 psrv.shutdown()
 

@@ -4,6 +4,10 @@ Claude CLI chỉ nhận tên model Claude, nên khi Kiro lỗi run_agent.sh tr�
     http://127.0.0.1:<FWD_PORT>/m/<model>
 Mọi request tới /m/<model>/<đường dẫn> được chuyển nguyên sang CLIProxyAPI (<CLIPROXY_URL>/<đường dẫn>), riêng
 trường "model" trong body JSON đổi thành <model>. Header (cả key do agent gửi) đi thẳng sang proxy, không lưu, không in.
+Các lần chạy Kiro đi qua /k/<khoá>/<đường dẫn> (khoá = tên agent + pid, mỗi lần chạy một khoá): body giữ nguyên,
+bộ chuyển tiếp chỉ đọc mã lỗi. Khi Kiro hỏng hội thoại (400 TOOL_USE_RESULT_MISMATCH / orphaned tool_result) hoặc proxy
+trả 503 "no auth available" liên tiếp, khoá đó bị đánh dấu hỏng và mọi request sau trả ngay 400 (CLI không tự thử lại
+400) để run_agent.sh chuyển sang model dự phòng trong vài giây thay vì chờ CLI thử lại ~10 phút.
 Không có thao tác nào khác: chỉ chuyển tiếp HTTP tới đúng một proxy cố định.
 """
 
@@ -12,16 +16,69 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PROXY_URL = os.getenv("CLIPROXY_URL", "http://127.0.0.1:8317").rstrip("/")
 FWD_PORT = int(os.getenv("AGENT_FWD_PORT", "8319"))
 MODEL_RE = re.compile(r"[a-z0-9][a-z0-9.\-]{0,63}", re.ASCII)
-PATH_RE = re.compile(r"^/m/([^/]+)(/[^?#]*)(\?[^#]*)?$")
+PATH_RE = re.compile(r"^/([mk])/([^/]+)(/[^?#]*)(\?[^#]*)?$")
+KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}", re.ASCII)
 HOP = {"host", "content-length", "connection", "keep-alive", "transfer-encoding", "proxy-connection", "upgrade", "te"}
 MAX_BODY = 64 * 1024 * 1024
 TIMEOUT = 900
+MAX_ERR_BODY = 256 * 1024
+
+# Theo dõi lỗi Kiro theo khoá /k/<khoá>
+BROKEN_RE = re.compile(r"TOOL_USE_RESULT_MISMATCH|orphaned tool_result|unexpected tool_use_id")
+NOAUTH_RE = re.compile(r"auth_unavailable|no auth available")
+NOAUTH_LIMIT = 3        # số 503 "no auth" liên tiếp thì coi Kiro đang sập
+NOAUTH_WINDOW = 120     # giây: các 503 phải nằm trong cửa sổ này
+DOWN_FOR = 600          # giây: sau khi thấy Kiro sập, agent mới khởi động thẳng bằng model dự phòng
+KEEP_KEYS = 3600        # giây: dọn trạng thái khoá cũ
+_LOCK = threading.Lock()
+_KEYS: dict[str, dict] = {}   # khoá -> {"t": lần cuối, "noauth": [thời điểm 503], "dead": lý do | None}
+_DOWN_AT = 0.0
+
+
+def _key(k: str) -> dict:
+    now = time.time()
+    for old in [x for x, v in _KEYS.items() if now - v["t"] > KEEP_KEYS]:
+        del _KEYS[old]
+    st = _KEYS.setdefault(k, {"t": now, "noauth": [], "dead": None})
+    st["t"] = now
+    return st
+
+
+def dead_reason(k: str) -> str | None:
+    with _LOCK:
+        return _KEYS[k]["dead"] if k in _KEYS else None
+
+
+def note_result(k: str, status: int, body: bytes = b"") -> str | None:
+    """Ghi nhận kết quả một request Kiro của khoá k; trả lý do nếu khoá vừa bị đánh dấu hỏng."""
+    global _DOWN_AT
+    text = body[:MAX_ERR_BODY].decode("utf-8", "replace")
+    now = time.time()
+    with _LOCK:
+        st = _key(k)
+        if 200 <= status < 300:
+            st["noauth"] = []
+            return None
+        if status == 400 and BROKEN_RE.search(text):
+            st["dead"] = "Kiro làm hỏng hội thoại (tool_result không khớp)"
+        elif status == 503 and NOAUTH_RE.search(text):
+            st["noauth"] = [t for t in st["noauth"] if now - t <= NOAUTH_WINDOW] + [now]
+            if len(st["noauth"]) >= NOAUTH_LIMIT:
+                st["dead"] = f"proxy hết tài khoản Kiro ({len(st['noauth'])} lần 503 liên tiếp)"
+                _DOWN_AT = now
+        return st["dead"]
+
+
+def kiro_down() -> bool:
+    """True nếu vừa thấy Kiro sập (503 không còn tài khoản) trong DOWN_FOR giây gần đây."""
+    return time.time() - _DOWN_AT < DOWN_FOR
 
 
 # Block system Claude CLI tự chèn: upstream Gemini trả 429 "Resource has been exhausted" khi thấy dòng định danh SDK
@@ -52,8 +109,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # không ghi log (tránh lộ header)
         pass
 
-    def _fail(self, code: int, msg: str) -> None:
-        body = json.dumps({"type": "error", "error": {"type": "api_error", "message": msg}}).encode()
+    def _fail(self, code: int, msg: str, etype: str = "api_error") -> None:
+        body = json.dumps({"type": "error", "error": {"type": etype, "message": msg}}, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -62,17 +119,36 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.close_connection = True
 
+    def _send_raw(self, r, body: bytes) -> None:
+        """Trả nguyên mã lỗi + thân (đã đọc hết) của proxy."""
+        try:
+            self.send_response(r.status, r.reason)
+            for k, v in r.getheaders():
+                if k.lower() not in HOP:
+                    self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            pass
+        self.close_connection = True
+
     def _forward(self) -> None:
         m = PATH_RE.match(self.path)
-        if not m or not MODEL_RE.fullmatch(m.group(1)):
+        kind = m.group(1) if m else ""
+        if not m or not (MODEL_RE if kind == "m" else KEY_RE).fullmatch(m.group(2)):
             return self._fail(404, "Đường dẫn chuyển tiếp không hợp lệ")
-        model, path, query = m.group(1), m.group(2), m.group(3) or ""
+        name, path, query = m.group(2), m.group(3), m.group(4) or ""
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BODY:
             return self._fail(413, "Body quá lớn")
         body = self.rfile.read(n) if n else b""
-        if body:
-            body = rewrite(body, model)
+        watch = kind == "k" and self.command == "POST" and path.startswith("/v1/messages")
+        if watch and (why := dead_reason(name)):
+            return self._fail(400, f"Ngừng dùng Kiro cho lần chạy này: {why}", "invalid_request_error")
+        if body and kind == "m":
+            body = rewrite(body, name)
         up = urllib.parse.urlsplit(PROXY_URL)
         conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(up.hostname, up.port, timeout=TIMEOUT)
@@ -84,6 +160,14 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             conn.close()
             return self._fail(502, f"Không gọi được proxy: {e.__class__.__name__}")
+        if watch and not 200 <= r.status < 300:
+            err = r.read(MAX_ERR_BODY)
+            conn.close()
+            if why := note_result(name, r.status, err):
+                return self._fail(400, f"Ngừng dùng Kiro cho lần chạy này: {why}", "invalid_request_error")
+            return self._send_raw(r, err)
+        if watch:
+            note_result(name, r.status)
         try:
             self.send_response(r.status, r.reason)
             for k, v in r.getheaders():

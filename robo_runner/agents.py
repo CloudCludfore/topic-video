@@ -4,6 +4,7 @@ Log trực tiếp ghép từ transcript của Claude Code (~/.claude/projects/<c
 và agents/progress_<X>.md. Runner không đọc/ghi giá trị CLIPROXY_API_KEY; tiến trình con tự kế thừa biến môi trường.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import jobs
+import modelfwd
 from jobs import Busy, Job
 from projects import ROBO_ROOT, ProjectError, project_dir
 
@@ -27,7 +29,10 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
-RUNNER_MARK = "FALLBACK_SYSTEM"  # có trong run_agent.sh bản mới (effort + model dự phòng có system prompt riêng)
+RUNNER_MARK = "KIRO_WATCH"  # có trong run_agent.sh bản mới (effort + model dự phòng + Kiro đi qua bộ theo dõi lỗi)
+# sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a): được thay bằng bản mới
+OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e",
+               "3b5b34f2704dc8e76c77ec977e4770e6c632d83b321611eedb53e498b55159b8"}
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 
@@ -48,14 +53,18 @@ def patch_runner(project: str) -> bool:
         return False  # start_agent báo lỗi thiếu script
     if RUNNER_MARK in text:
         return True
-    if project in PROTECTED or EFFORT_VAR not in text:
+    if project in PROTECTED:
         return False
-    try:
-        tpl = (ROBO_ROOT / TEMPLATE_PROJECT / "agents" / "run_agent.sh").read_text(encoding="utf-8")
-    except OSError:
-        return False
-    if text.replace("\r\n", "\n") != tpl.replace("\r\n", "\n").replace(EFFORT_FLAG, EFFORT_VAR):
-        return False
+    lf = text.replace("\r\n", "\n")
+    if hashlib.sha256(lf.encode("utf-8")).hexdigest() not in OLD_RUNNERS:  # bản runner cũ thì thay luôn
+        if EFFORT_VAR not in text:
+            return False
+        try:
+            tpl = (ROBO_ROOT / TEMPLATE_PROJECT / "agents" / "run_agent.sh").read_text(encoding="utf-8")
+        except OSError:
+            return False
+        if lf != tpl.replace("\r\n", "\n").replace(EFFORT_FLAG, EFFORT_VAR):
+            return False
     with jobs.LOCK:
         if any(j.kind == "agent" and j.project == project and j.status == "running" for j in jobs.JOBS.values()):
             return False
@@ -248,7 +257,11 @@ def start_agent(project: str, name: str, tries: int, after=None, effort: str | N
         cmd = [GIT_BASH, "agents/run_agent.sh", f"agents/{bf.name}", name, str(tries)]
         if effort:
             job.params["effort"] = effort
-        return jobs._start(job, cmd, d, _agent_line, env={"AGENT_EFFORT": effort} if effort else None)
+        env = {"AGENT_EFFORT": effort} if effort else {}
+        if modelfwd.kiro_down():  # Kiro vừa sập: khởi động thẳng bằng model dự phòng thay vì chờ lỗi lại
+            env["AGENT_START_FALLBACK"] = "1"
+            job.params["start_fallback"] = True
+        return jobs._start(job, cmd, d, _agent_line, env=env or None)
 
 
 # ---------- log trực tiếp ----------
