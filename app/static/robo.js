@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 60 }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 60, note: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -601,7 +601,7 @@
     try { v = await api(`/projects/${project}/pipeline`); } catch (e) { say(e.message, true); return; }
     if (project !== st.project || !st.flow) return;
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
-    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems,
+    const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems, v.script_warnings,
       v.scenes?.map((a) => [a.status, a.error, a.note, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
       v.activity?.t, v.activity?.text,
       // có agent đang chạy: vẽ lại mỗi ~15 s để "… trước" không đứng yên
@@ -692,25 +692,41 @@
     }));
   }
 
+  const VOICES = [["giong-cua-toi", "Giọng của tôi (clone)"], ["Trúc Ly", "Trúc Ly (VieNeu)"]];
+  const FORM_LABEL = { neu_thi_sao: "Nếu… thì sao?", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
+    giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách" };
+  const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",
+    ket_mo: "kết mở", hai_huoc: "kết hài" };
+  const startBody = (d, text, seconds, auto) =>
+    ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(), voice: d.voice || VOICES[0][0] });
+
   function startForm(onStart = startFlow, repaint = paintFlow) {
     const d = st.flow.draft;
     const radio = (val, label) => el("label", { class: "inline" },
       el("input", { type: "radio", name: "flow-mode", value: val, checked: d.mode === val,
         on: { change: () => { d.mode = val; repaint(); } } }), " ", label);
     const text = el("textarea", { rows: d.mode === "idea" ? 5 : 2, maxlength: 2000, id: "flow-text",
-      placeholder: d.mode === "idea" ? "Nếu ... thì sao? Luật lạ của thế giới, vài tình huống, cú twist cuối." : "để trống để AI tự nghĩ",
+      placeholder: d.mode === "idea" ? "Ý tưởng câu chuyện: chuyện gì xảy ra, vài tình huống, cái kết." : "để trống để AI tự nghĩ",
       on: { input: (e) => { d.text = e.target.value; } } });
     text.value = d.text;
     const mood = el("input", { type: "text", maxlength: 200, id: "flow-mood", placeholder: "mặc định: hài hước, nhẹ nhàng, có cú bất ngờ ở cuối",
       value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
     const sec = el("input", { type: "number", min: 30, max: 90, step: 5, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
+    const note = el("textarea", { rows: 2, maxlength: 600, id: "flow-note",
+      placeholder: "góc nhìn, trải nghiệm, bài học hay chi tiết riêng bạn muốn có trong video — để trống cũng được",
+      on: { input: (e) => { d.note = e.target.value; } } });
+    note.value = d.note || "";
+    const voice = el("select", { id: "flow-voice", on: { change: (e) => { d.voice = e.target.value; } } },
+      VOICES.map(([v, label]) => el("option", { value: v, selected: (d.voice || VOICES[0][0]) === v }, label)));
     return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); onStart(false); } } },
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Cách lên ý tưởng" },
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
+      el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
+        el("label", { class: "inline" }, "Giọng đọc ", voice),
         el("label", { class: "inline" }, "Độ dài (giây) ", sec),
         el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "AutoGen: AI nghĩ 5 ý tưởng"),
         el("button", { type: "button", on: { click: () => onStart(true) },
@@ -724,11 +740,11 @@
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
-    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
+    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
       + " Chỉ dừng khi có bước lỗi, kịch bản sai luật hoặc có shot dựng lỗi." : "";
     if (!confirm(`${again}${what}${autoNote} Tiếp tục?`)) return;
     try {
-      await post(`/projects/${st.project}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds, auto });
+      await post(`/projects/${st.project}/pipeline/start`, startBody(d, text, seconds, auto));
       say("Đã giao cho WRITER");
       await loadFlow(); scheduleFlow(3000);
     } catch (e) { say(e.message, true); }
@@ -742,7 +758,10 @@
     return el("section", { class: "flow-gate" },
       el("h4", {}, "Chọn một ý tưởng"),
       el("ol", { class: "idea-list" }, p.ideas.map((x, i) => el("li", { class: f.pickIdx === i ? "sel" : "" },
-        el("strong", {}, x.title), el("p", {}, el("em", {}, x.premise)), el("p", {}, x.pitch),
+        el("strong", {}, x.title), " ",
+        x.form ? el("small", { class: "badge" }, `${FORM_LABEL[x.form] || x.form} · ${ENDING_LABEL[x.ending] || x.ending || ""}`) : null,
+        el("p", {}, el("em", {}, x.premise)), el("p", {}, x.pitch),
+        (x.warn || []).length ? el("ul", { class: "err" }, x.warn.map((w) => el("li", {}, w))) : null,
         el("button", { type: "button", class: `small ${f.pickIdx === i ? "" : "secondary"}`, "aria-pressed": String(f.pickIdx === i),
           on: { click: () => choose(i) } }, f.pickIdx === i ? "Đã chọn" : "Chọn")))),
       f.pickIdx == null ? el("p", { class: "hint" }, "Bấm Chọn ở một thẻ; sửa được nội dung trước khi giao viết.") : [
@@ -762,13 +781,15 @@
   }
 
   function approveScriptView(v) {
-    const probs = v.script_problems || [];
+    const probs = v.script_problems || [], warn = v.script_warnings || [];
     const refresh = () => loadFlow();
     return el("section", { class: "flow-gate" },
       el("h4", {}, "Duyệt kịch bản"),
       el("p", { class: "hint" }, "script.txt là lời hiện trên phụ đề; vieneu/script.txt là lời VieNeu đọc — cùng số câu, ",
         "chỉ khác chỗ cần viết lại cho dễ đọc. Mỗi dòng một câu."),
       probs.length ? el("ul", { class: "err" }, probs.map((x) => el("li", {}, x))) : el("p", { class: "hint" }, "Kiểm tra kịch bản: OK"),
+      warn.length ? el("div", { class: "err" }, "Cảnh báo trùng lặp (vẫn duyệt được, nhưng nên viết lại cho khác):",
+        el("ul", {}, warn.map((x) => el("li", {}, x)))) : null,
       fileEditor("script", { rows: 14, onSaved: refresh }),
       fileEditor("vieneu", { rows: 14, onSaved: refresh }),
       el("div", { class: "actions" },
@@ -779,7 +800,7 @@
 
   async function approveFlow() {
     if (["script", "vieneu"].some((k) => st.files[k]?.dirty)) return say("Lưu script.txt / vieneu/script.txt trước khi duyệt", true);
-    if (!confirm("Duyệt kịch bản và tạo giọng VieNeu? Bước này ghi vieneu/trucly/, voice.m4a, words.json và đặt DUR trong build2.py.")) return;
+    if (!confirm("Duyệt kịch bản và tạo giọng VieNeu? Bước này ghi vieneu/<giọng>/, voice.m4a, words.json và đặt DUR trong build2.py.")) return;
     try {
       await post(`/projects/${st.project}/pipeline/approve`);
       await refreshStudio();
@@ -831,7 +852,7 @@
   }
 
   async function setAuto(on) {
-    if (!confirm(on ? "Bật chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
+    if (!confirm(on ? "Bật chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
       : "Tắt chạy tự động? Quy trình sẽ dừng chờ bạn ở các bước duyệt.")) return;
     try {
       await post(`/projects/${st.project}/pipeline/auto`, { on });
@@ -858,9 +879,10 @@
   function paintCreate() {
     q("#robo-main")?.replaceChildren(
       el("h3", { class: "robo-title" }, "Video mới"),
-      el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng theo format kênh (\"Nếu… thì sao?\", ",
-        "luật lạ, tình huống hài, twist cuối, ~45–65 s). Project được tạo khi bấm nút, tên thư mục tạm theo giờ; ",
-        "tiêu đề lấy từ ý tưởng được chọn."),
+      el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng, mỗi ý một hình thức kể khác nhau ",
+        "(Nếu… thì sao?, hành trình, nhật ký, phóng sự, giải thích, đếm ngược, so sánh, thử thách) và tránh hình thức, ",
+        "kiểu kết đã dùng ở các video gần đây. Ô \"Ý của bạn\" không bắt buộc; điền thì AI xây câu chuyện quanh ý đó. ",
+        "Project được tạo khi bấm nút, tên thư mục tạm theo giờ; tiêu đề lấy từ ý tưởng được chọn."),
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       startForm(createAndStart, paintCreate));
   }
@@ -871,13 +893,13 @@
     if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
     const what = d.mode === "idea" ? "AI WRITER viết kịch bản từ ý tưởng của bạn."
       : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
-    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"
+    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"
       + " chỉ dừng khi có bước lỗi." : "";
     if (!confirm(`Tạo project mới trong robo-videos (chép khung từ khong_trong_luc, chưa có shot nào). ${what}${autoNote} Tiếp tục?`)) return;
     let r;
     try { r = await post("/projects", {}); } catch (e) { return say(e.message, true); }
     try {
-      await post(`/projects/${r.name}/pipeline/start`, { mode: d.mode, text, mood: d.mood.trim(), seconds, auto });
+      await post(`/projects/${r.name}/pipeline/start`, startBody(d, text, seconds, auto));
     } catch (e) { alert(`Đã tạo ${r.name} nhưng chưa giao được cho WRITER: ${e.message}`); }
     st.tab = "flow";
     location.hash = `#/robo/${r.name}`;

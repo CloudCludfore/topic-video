@@ -7,10 +7,9 @@ from pathlib import Path
 
 import jobs
 from jobs import Busy, Job
-from projects import project_dir
+from projects import ProjectError, project_dir
 
-VOICE = "Trúc Ly"
-SUBDIR = "trucly"
+SUB_RE = re.compile(r"^[a-z0-9_]{1,32}$")
 WORKER = Path(__file__).resolve().parent / "tts_worker.py"
 TOTAL_RE = re.compile(r"^tts total (\d+)")
 STEP_RE = re.compile(r"^tts (\d+)/(\d+)")
@@ -36,13 +35,16 @@ def _line(job: Job, line: str) -> None:
         job.message = line[4:]
 
 
-def start(project: str, on_end=None) -> Job:
+def start(project: str, voice: str, sub: str, on_end=None) -> Job:
+    """voice: tên giọng VieNeu; sub: thư mục vieneu/<sub> chứa câu mp3."""
     d = project_dir(project)
+    if not voice or not SUB_RE.match(sub):
+        raise ProjectError("Giọng / thư mục giọng không hợp lệ")
     with jobs.LOCK:
         if j := jobs._running(lambda j: j.kind == "tts"):
             raise Busy(f"Đang tạo giọng cho {j.project}; VieNeu mỗi lúc một việc")
         if j := jobs._running(lambda j: j.project == project and j.kind in ("full", "compose", "audio")):
             raise Busy(f"Project đang {j.kind}")
-        job = Job(uuid.uuid4().hex[:10], project, "tts", {"voice": VOICE}, total=1, message="Kiểm kịch bản")
+        job = Job(uuid.uuid4().hex[:10], project, "tts", {"voice": voice}, total=1, message="Kiểm kịch bản")
         job.on_end = on_end
-        return jobs._start(job, [sys.executable, str(WORKER), VOICE, SUBDIR], d, _line)
+        return jobs._start(job, [sys.executable, str(WORKER), voice, sub], d, _line)

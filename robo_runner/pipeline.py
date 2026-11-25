@@ -36,6 +36,37 @@ MAX_IDEA = 2000
 MAX_MOOD = 200
 DEFAULT_MOOD = "hài hước, nhẹ nhàng, có cú bất ngờ ở cuối"
 N_IDEAS = 5
+MAX_NOTE = 600
+VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng VieNeu -> thư mục vieneu/<sub>
+DEFAULT_VOICE = "giong-cua-toi"  # giọng clone của user (VieNeu, enroll từ yt-translate/vieneu/voices)
+# Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
+FORMS = {
+    "neu_thi_sao": "\"Nếu… thì sao?\": one strange rule changes everyday life; show concrete, funny consequences.",
+    "hanh_trinh": "Journey: one character wants one specific thing and tries step by step; obstacles grow; "
+                  "it ends at (or just misses) the goal.",
+    "nhat_ky": "Diary / first person: an object, toy or animal tells its own day in its own voice (\"Tôi là…\").",
+    "phong_van": "Mock news report: a reporter covers one odd local event and interviews funny witnesses.",
+    "giai_thich": "Explainer: a real everyday phenomenon (why bread rises, why cats purr…) explained in a fun way. "
+                  "Every fact must be TRUE and checkable; the humour is in the examples, not in made-up facts.",
+    "dem_nguoc": "Countdown: five numbered things about one theme, from number five down to number one (best last).",
+    "so_sanh": "Comparison: two sides compared round by round (then vs now, cat vs dog, summer vs winter…), "
+               "with a surprising winner.",
+    "thu_thach": "Challenge: a character tries something for one day or one week; time marks (giờ thứ nhất, "
+                 "ngày thứ ba…) show the progress.",
+}
+ENDINGS = {
+    "dao_luat": "flip: the situation turns back on itself / the rule reverses in the last line",
+    "lo_nguoi_ke": "reveal: the last line reveals who the narrator really is",
+    "am_ap": "warm: a small kind moment, a gentle smile instead of a big joke",
+    "vong_lap": "loop: the last line echoes the first line with a new meaning",
+    "ket_mo": "open: ends on one short question that invites viewers to answer in the comments",
+    "hai_huoc": "punchline: one short, plain joke",
+}
+OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của kênh (project chưa có story.json)
+RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
+SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi là quá giống
+SIM_IDEA = 0.3
+DUP_REWRITES = 1  # chế độ tự động: kịch bản quá giống thì tự cho WRITER viết lại tối đa N lần
 
 STEPS = ["ideas", "pick", "script", "approve_script", "tts", "direct", "scenes", "test", "sheet",
          "approve_shots", "full", "sound", "audio", "captions", "compose", "publish"]
@@ -90,8 +121,9 @@ def _save(project: str, s: dict) -> None:
     os.replace(tmp, f)
 
 
-def _new(mode: str, text: str, mood: str, seconds: int) -> dict:
-    return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds}, "ideas": [], "idea": "",
+def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE) -> dict:
+    return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note},
+            "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
                       for n in STEPS}}
@@ -141,12 +173,74 @@ def _clean(text: str, limit: int, what: str) -> str:
 
 # ---------- brief WRITER ----------
 
-def _existing(project: str) -> str:
-    """Tên + dòng đầu ý tưởng/kịch bản các project khác, để WRITER tránh trùng."""
-    out = []
-    for d in sorted(ROBO_ROOT.iterdir()):
-        if d.name == project or not PROJECT_RE.fullmatch(d.name) or not (d / "build2.py").is_file():
+def _story_time(d: Path) -> float:
+    for f in ("story.json", "script.txt", "idea.md", "build2.py"):
+        try:
+            return (d / f).stat().st_mtime
+        except OSError:
             continue
+    return 0.0
+
+
+def _others(project: str) -> list[Path]:
+    """Các project khác đã dựng (có build2.py), mới làm gần nhất trước."""
+    out = [d for d in ROBO_ROOT.iterdir() if d.name != project and PROJECT_RE.fullmatch(d.name)
+           and (d / "build2.py").is_file()]
+    return sorted(out, key=_story_time, reverse=True)
+
+
+def read_story(d: Path) -> dict:
+    """story.json của project: {form, ending, voice}; thiếu / hỏng -> {}."""
+    try:
+        x = json.loads((d / "story.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(x, dict):
+        return {}
+    return {k: x[k] for k in ("form", "ending", "voice") if isinstance(x.get(k), str)}
+
+
+def _story_of(d: Path) -> tuple[str, str]:
+    st = read_story(d)
+    return (st["form"] if st.get("form") in FORMS else OLD_STORY["form"],
+            st["ending"] if st.get("ending") in ENDINGS else OLD_STORY["ending"])
+
+
+def _write_story(project: str, **values) -> None:
+    d = project_dir(project)
+    story = read_story(d)
+    story.update({k: v for k, v in values.items() if v})
+    _write_text(d / "story.json", json.dumps(story, ensure_ascii=False, indent=1) + "\n")
+
+
+def recent_story(project: str) -> tuple[list[str], list[str]]:
+    """Hình thức / kiểu kết của RECENT video gần nhất, gần nhất trước."""
+    pairs = [_story_of(d) for d in _others(project)[:RECENT]]
+    return [f for f, _ in pairs], [e for _, e in pairs]
+
+
+def _forms_block(project: str) -> str:
+    forms, endings = recent_story(project)
+    lines = ["Story forms (key: description):"]
+    lines += [f"- {k}: {v}" for k, v in FORMS.items()]
+    lines.append("Ending types (key: description):")
+    lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
+    lines.append("Recently used forms, newest first (avoid them): " + (", ".join(dict.fromkeys(forms)) or "none"))
+    lines.append("Recently used endings, newest first (avoid them): " + (", ".join(dict.fromkeys(endings)) or "none"))
+    return "\n".join(lines)
+
+
+def _note_block(note: str) -> str:
+    if not note:
+        return ""
+    return ("Creator's own angle (written by the channel owner; build the story around it and keep its point of "
+            "view, lesson or detail clearly recognisable):\n" + note + "\n")
+
+
+def _existing(project: str) -> str:
+    """Tên + hình thức + dòng đầu ý tưởng/kịch bản các project khác, để WRITER tránh trùng."""
+    out = []
+    for d in _others(project):
         first = ""
         for f in ("idea.md", "script.txt"):
             try:
@@ -156,8 +250,71 @@ def _existing(project: str) -> str:
                 continue
             if first:
                 break
-        out.append(f"- {d.name}: {first[:120] or '(chưa có)'}")
+        form, ending = _story_of(d)
+        out.append(f"- {d.name} [{form}/{ending}]: {first[:120] or '(chưa có)'}")
     return "\n".join(out) or "- (chưa có)"
+
+
+# ---------- kiểm trùng ----------
+
+WORD_RE = re.compile(r"\w+")
+
+
+def _grams(text: str, n: int = 3) -> set[tuple[str, ...]]:
+    w = WORD_RE.findall(text.lower())
+    return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+
+def similarity(a: str, b: str) -> float:
+    """Tỉ lệ cụm 3 chữ của văn bản ngắn hơn có mặt trong văn bản kia (0..1)."""
+    ga, gb = _grams(a), _grams(b)
+    if not ga or not gb:
+        return 0.0
+    return len(ga & gb) / min(len(ga), len(gb))
+
+
+def similar_to(project: str, text: str, files: tuple[str, ...], limit: float) -> list[tuple[str, float]]:
+    """Project khác có nội dung (ghép các `files`) giống `text` từ ngưỡng `limit`, giống nhất trước."""
+    hits = []
+    for d in _others(project):
+        other = ""
+        for f in files:
+            try:
+                other += (d / f).read_text(encoding="utf-8", errors="replace") + "\n"
+            except OSError:
+                pass
+        if (r := similarity(text, other)) >= limit:
+            hits.append((d.name, round(r, 2)))
+    return sorted(hits, key=lambda h: -h[1])
+
+
+def _same_as_last(project: str, form: str, ending: str) -> bool:
+    forms, endings = recent_story(project)
+    return bool(forms) and (form, ending) == (forms[0], endings[0])
+
+
+def idea_warnings(project: str, idea: dict) -> list[str]:
+    text = " ".join(idea.get(k, "") for k in ("title", "premise", "pitch"))
+    warn = [f"Giống {n} ({round(r * 100)}% cụm từ trùng)"
+            for n, r in similar_to(project, text, ("idea.md", "script.txt"), SIM_IDEA)]
+    if _same_as_last(project, idea.get("form", ""), idea.get("ending", "")):
+        warn.append("Cùng hình thức và kiểu kết với video gần nhất")
+    return warn
+
+
+def script_warnings(project: str) -> list[str]:
+    """Cảnh báo trùng lặp (duyệt tay vẫn được; chế độ tự động thì dừng ở cổng)."""
+    d = project_dir(project)
+    try:
+        text = (d / "script.txt").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    warn = [f"Kịch bản giống {n} ({round(r * 100)}% cụm từ trùng)"
+            for n, r in similar_to(project, text, ("script.txt",), SIM_SCRIPT)]
+    form, ending = _story_of(d)
+    if _same_as_last(project, form, ending):
+        warn.append(f"Cùng hình thức và kiểu kết với video gần nhất ({form}/{ending})")
+    return warn
 
 
 def _agent(project: str, name: str, tries: int, after) -> jobs.Job:
@@ -176,32 +333,47 @@ def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
 def _run_ideas(project: str, s: dict) -> None:
     kw = s["input"]["text"]
     block = (f"Keywords from the user (all 5 ideas must clearly build on them): {kw}" if kw else
-             "No keywords given: follow the channel's usual format exactly (WORKFLOW.md §1). Each idea is ONE "
-             "\"Nếu… thì sao?\" sentence: one strange rule changes the everyday world (gravity, rain, money, "
-             "time, food, animals, school, jobs, weather, holidays…), told by one calm, witty narrator over "
-             "~45–65 s, with 3–4 concrete funny situations and a twist ending that flips the rule. Choose 5 "
-             "clearly different rules yourself; titles are short, catchy Vietnamese like the existing projects.")
+             "No keywords given: choose 5 clearly different everyday topics yourself (food, animals, school, "
+             "weather, jobs, toys, holidays, small science at home…).")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
-           mood=s["input"]["mood"], existing=_existing(project))
+           note_block=_note_block(s["input"].get("note", "")), forms_block=_forms_block(project),
+           mood=s["input"]["mood"], existing=_existing(project),
+           forms=",".join(FORMS), endings=",".join(ENDINGS))
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
 
 
+def _story_block(project: str) -> str:
+    st = read_story(project_dir(project))
+    if st.get("form") in FORMS and st.get("ending") in ENDINGS:
+        return (f"Story form: {st['form']} — {FORMS[st['form']]}\n"
+                f"Ending type: {st['ending']} — {ENDINGS[st['ending']]}\n"
+                "(Already saved in story.json; do not change it.)")
+    return (_forms_block(project) + "\nChoose the ONE form and ONE ending that fit this idea best (prefer ones not "
+            "recently used) and write them to story.json, keeping any other keys in it: "
+            "{\"form\": \"<form key>\", \"ending\": \"<ending key>\"}.")
+
+
 def _run_script(project: str, s: dict) -> None:
     sec = s["input"]["seconds"]
+    fb = s.pop("feedback", "")
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
-           words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER)
+           words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER, story_block=_story_block(project),
+           note_block=_note_block(s["input"].get("note", "")),
+           feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _script_end(project, j))
     _set(s, "script", "running", job=job.id)
     s["message"] = "WRITER đang viết kịch bản"
 
 
 def _run_tts(project: str, s: dict) -> None:
-    job = tts.start(project, on_end=lambda j: _tts_end(project, j))
+    voice = s.get("voice") or DEFAULT_VOICE
+    job = tts.start(project, voice, VOICES.get(voice, VOICES[DEFAULT_VOICE]), on_end=lambda j: _tts_end(project, j))
+    _write_story(project, voice=voice)
     _set(s, "tts", "running", job=job.id)
-    s["message"] = "Đang tạo giọng VieNeu"
+    s["message"] = f"Đang tạo giọng VieNeu ({voice})"
 
 
 # ---------- DIRECTOR ----------
@@ -810,6 +982,11 @@ def _advance(project: str, s: dict, step: str) -> None:
     _auto_gate(project, s)
 
 
+def auto_choice(ideas: list[dict]) -> int:
+    """Chế độ tự động chọn ý tưởng đầu tiên không có cảnh báo trùng (không có thì ý tưởng 1)."""
+    return next((i for i, it in enumerate(ideas) if not it.get("warn")), 0)
+
+
 def _auto_gate(project: str, s: dict) -> None:
     """Chế độ tự động: tự qua cổng đang chờ (chọn ý tưởng 1, duyệt kịch bản, duyệt hình). Kịch bản còn lỗi hoặc
     có shot dựng lỗi thì dừng ở cổng, chờ user."""
@@ -818,11 +995,22 @@ def _auto_gate(project: str, s: dict) -> None:
     step = s["step"]
     try:
         if step == "pick":
-            _do_pick(project, s, 0, "")
+            _do_pick(project, s, auto_choice(s["ideas"]), "")
         elif step == "approve_script":
             if probs := script_problems(project):
                 s["message"] = (f"Tự động dừng: kịch bản còn {len(probs)} lỗi; sửa rồi Duyệt kịch bản "
                                 "(hoặc chạy lại WRITER)")
+                _save(project, s)
+                return
+            if warn := script_warnings(project):
+                if s.get("dup_rewrites", 0) < DUP_REWRITES:
+                    s["dup_rewrites"] = s.get("dup_rewrites", 0) + 1
+                    s["feedback"] = ("The draft was too close to earlier videos of the channel: " + "; ".join(warn)
+                                     + ". Rewrite it with different situations, wording and ending.")
+                    _reset_from(s, "script")
+                    _launch(project, s, "script")
+                    return
+                s["message"] = f"Tự động dừng: {warn[0]}; sửa hoặc viết lại rồi Duyệt kịch bản"
                 _save(project, s)
                 return
             _do_approve(project, s)
@@ -873,8 +1061,21 @@ def parse_ideas(raw: str) -> list[dict]:
         item = {k: str(x.get(k) or "").strip()[:600] for k in ("title", "premise", "pitch")}
         if not all(item.values()):
             raise ValueError("Ý tưởng thiếu title/premise/pitch")
+        item["form"], item["ending"] = str(x.get("form") or "").strip(), str(x.get("ending") or "").strip()
+        if item["form"] not in FORMS:
+            raise ValueError(f"form phải là một trong: {', '.join(FORMS)}")
+        if item["ending"] not in ENDINGS:
+            raise ValueError(f"ending phải là một trong: {', '.join(ENDINGS)}")
         out.append(item)
+    if len({x["form"] for x in out}) != len(out):
+        raise ValueError("5 ý tưởng phải dùng 5 hình thức (form) khác nhau")
     return out
+
+
+def _with_warnings(project: str, ideas: list[dict]) -> list[dict]:
+    for it in ideas:
+        it["warn"] = idea_warnings(project, it)
+    return ideas
 
 
 def _ideas_end(project: str, job: Job) -> None:
@@ -882,7 +1083,8 @@ def _ideas_end(project: str, job: Job) -> None:
         if not (s := _current(project, "ideas", job)):
             return
         try:
-            s["ideas"] = parse_ideas((project_dir(project) / "ideas.json").read_text(encoding="utf-8"))
+            s["ideas"] = _with_warnings(project, parse_ideas(
+                (project_dir(project) / "ideas.json").read_text(encoding="utf-8")))
         except (OSError, ValueError) as e:
             _set(s, "ideas", "failed", error=f"ideas.json không hợp lệ: {e}")
             s["message"] = "WRITER không ghi được 5 ý tưởng hợp lệ"
@@ -905,7 +1107,7 @@ def _accept_ideas(project: str, s: dict) -> bool:
         ideas = parse_ideas(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    s["ideas"] = ideas
+    s["ideas"] = _with_warnings(project, ideas)
     _set(s, "ideas", "ok")
     _set(s, "pick", "waiting")
     s["message"] = "Chọn một ý tưởng (sửa được) rồi bấm Viết kịch bản"
@@ -936,8 +1138,10 @@ def _script_end(project: str, job: Job) -> None:
         _set(s, "script", "ok")
         _set(s, "approve_script", "waiting")
         probs = script_problems(project)
-        s["message"] = ("Đọc, sửa nếu cần, rồi bấm Duyệt kịch bản" if not probs else
-                        f"Kịch bản còn {len(probs)} lỗi; sửa rồi duyệt, hoặc chạy lại WRITER")
+        warn = script_warnings(project)
+        s["message"] = (f"Kịch bản còn {len(probs)} lỗi; sửa rồi duyệt, hoặc chạy lại WRITER" if probs else
+                        f"Cảnh báo trùng lặp: {warn[0]}; nên viết lại hoặc sửa trước khi duyệt" if warn else
+                        "Đọc, sửa nếu cần, rồi bấm Duyệt kịch bản")
         _save(project, s)
         _auto_gate(project, s)
 
@@ -1013,6 +1217,7 @@ def view(project: str) -> dict:
             out["activity"] = agents.activity(project, job.params["name"], job)
         if s["step"] == "approve_script":
             out["script_problems"] = script_problems(project)
+            out["script_warnings"] = script_warnings(project)
         if sc := s.get("scenes"):
             out["scenes"] = [{"name": n, **{k: a[k] for k in ("shots", "status", "error", "started", "ended")},
                               "note": a.get("note"),
@@ -1024,10 +1229,14 @@ def view(project: str) -> dict:
     return out
 
 
-def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False) -> dict:
+def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
+          voice: str = DEFAULT_VOICE) -> dict:
     d = project_dir(project)
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
+    if voice not in VOICES:
+        raise ProjectError("Giọng phải là một trong: " + ", ".join(VOICES))
+    note = _clean(note, MAX_NOTE, "Ý của bạn")
     text = _clean(text, MAX_IDEA, "Ý tưởng")
     mood = _clean(mood, MAX_MOOD, "Mood") or DEFAULT_MOOD
     if not 30 <= int(seconds) <= 90:
@@ -1042,8 +1251,9 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
             raise Busy("Quy trình đang chạy; hủy trước khi bắt đầu lại")
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
-        s = _new(mode, text, mood, int(seconds))
+        s = _new(mode, text, mood, int(seconds), note, voice)
         s["auto"] = bool(auto)
+        (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
         if mode == "idea":
             s["idea"] = text
             _write_text(d / "idea.md", text + "\n")
@@ -1071,6 +1281,9 @@ def _do_pick(project: str, s: dict, index: int, text: str) -> None:
         text = f"{it['title']}\n{it['premise']}\n{it['pitch']}"
     s["idea"] = text
     s["picked"] = index
+    it = s["ideas"][index]
+    if it.get("form") in FORMS and it.get("ending") in ENDINGS:
+        _write_story(project, form=it["form"], ending=it["ending"])
     set_title(project, text.splitlines()[0])  # dòng đầu = tên ý tưởng (user có thể đã sửa)
     _write_text(project_dir(project) / "idea.md", text + "\n")
     _set(s, "pick", "ok")

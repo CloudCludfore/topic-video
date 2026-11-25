@@ -6,21 +6,28 @@ Do NOT edit or create any file other than ideas.json and agents/progress_WRITER.
 
 ## Brief
 $keywords_block
+$note_block
 Mood / tone: $mood
 
+## Story forms and endings
+The channel must NOT feel like one template repeated. Each of the 5 ideas uses a DIFFERENT story form, and the
+ideas should use at least 3 different ending types. Avoid the recently used forms and endings when you can.
+$forms_block
+
 ## Rules
-- Every idea is a "Nếu… thì sao?" premise: a strange world or situation with its own rule, ordinary people coping
-  with it in funny, concrete ways, and a twist or punchline at the end.
+- Each idea has a clear point a viewer takes away (a small fact, a feeling, a lesson or a real joke), not just
+  a random gag.
 - 100% original: do not reuse plots, lines, characters or jokes from existing videos, films, songs or memes.
 - Must be easy to show with simple blocky characters, houses, food, vehicles, animals — no real people or brands.
 - The 5 ideas must be clearly different from each other and from the existing projects listed below.
+- Order the ideas best first.
 
-## Existing projects (do not repeat their premise)
+## Existing projects (do not repeat their premise, situations or jokes)
 $existing
 
 ## Output
-Write ideas.json (UTF-8): a JSON array of exactly 5 objects, all text in Vietnamese:
-[{"title": "tên ngắn 2–6 chữ", "premise": "Nếu ... thì sao?", "pitch": "2–3 câu: luật của thế giới, 2–3 tình huống hài, cú twist cuối."}]
+Write ideas.json (UTF-8): a JSON array of exactly 5 objects, text in Vietnamese except the two keys' values:
+[{"title": "tên ngắn 2–6 chữ", "premise": "một câu nêu tình huống / câu hỏi chính", "pitch": "2–3 câu: diễn biến, 2–3 tình huống cụ thể, cái kết.", "form": "<form key>", "ending": "<ending key>"}]
 Check it with:
-python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] for x in d);print('ok')"
+python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and len({x['form'] for x in d})==5;print('ok')"
 Then append one line to agents/progress_WRITER.md and stop.

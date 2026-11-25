@@ -224,6 +224,8 @@ class PipelineStartReq(BaseModel):
     mood: str = Field(default="", max_length=pipeline.MAX_MOOD)
     seconds: int = Field(default=60, ge=30, le=90)
     auto: bool = False
+    note: str = Field(default="", max_length=pipeline.MAX_NOTE)  # ý riêng của user, không bắt buộc
+    voice: str = Field(default=pipeline.DEFAULT_VOICE, max_length=40)
 
 
 class PickReq(BaseModel):
@@ -243,7 +245,7 @@ def pipeline_get(p: str):
 
 @app.post("/projects/{p}/pipeline/start")
 def pipeline_start(p: str, req: PipelineStartReq):
-    return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds, req.auto)
+    return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds, req.auto, req.note, req.voice)
 
 
 class AutoReq(BaseModel):

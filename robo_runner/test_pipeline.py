@@ -132,7 +132,15 @@ def fake_agent(project, name, tries, after=None, effort=None):
 
 
 agents.start_agent = fake_agent
-tts.start = lambda project, on_end=None: fake_job(project, "tts", None, on_end)
+TTS_CALLS = []
+
+
+def fake_tts(project, voice, sub, on_end=None):
+    TTS_CALLS.append((project, voice, sub))
+    return fake_job(project, "tts", None, on_end)
+
+
+tts.start = fake_tts
 
 
 def finish(job, status="done", message="xong", **params):
@@ -170,7 +178,9 @@ ok(P()["steps"]["ideas"]["status"] == "failed", "ideas.json hỏng không báo l
 pipeline.retry("thu")
 ok(P()["status"] == "running" and not (d / "ideas.json").exists(), "retry ideas")
 old_job = LAUNCHED[-2]
-IDEAS = [{"title": f"Ý {i}", "premise": f"Nếu {i} thì sao?", "pitch": "Luật lạ. Hài. Twist."} for i in range(5)]
+IDEAS = [{"title": f"Ý {i}", "premise": f"Nếu {i} thì sao?", "pitch": "Luật lạ. Hài. Twist.",
+          "form": list(pipeline.FORMS)[i], "ending": list(pipeline.ENDINGS)[(i + 1) % len(pipeline.ENDINGS)]}
+         for i in range(5)]
 (d / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
 finish(old_job)  # job cũ kết thúc muộn: bị bỏ qua
 ok(P()["step"] == "ideas" and P()["status"] == "running", "callback job cũ làm đổi trạng thái")
@@ -687,8 +697,9 @@ finish(LAUNCHED[-1])
 s = P("thu3")
 ok(s["step"] == "approve_script" and s["status"] == "waiting" and "Tự động dừng" in s["message"],
    "auto phải dừng khi kịch bản lỗi")
-(d3 / "script.txt").write_text(GOOD, encoding="utf-8")
-(d3 / "vieneu" / "script.txt").write_text(GOOD, encoding="utf-8")
+GOOD3 = "\n".join(f"Dòng {i} nói về chú mèo xanh đi tìm cá dưới đáy biển sâu." for i in range(20)) + "\n"
+(d3 / "script.txt").write_text(GOOD3, encoding="utf-8")
+(d3 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
 pipeline.set_auto("thu3", False)
 ok(P("thu3")["step"] == "approve_script" and P("thu3")["auto"] is False, "tắt auto không được đi tiếp")
 pipeline.set_auto("thu3", True)
@@ -701,6 +712,81 @@ pipeline._save("thu3", s)
 pipeline._auto_gate("thu3", s)
 s = P("thu3")
 ok(s["step"] == "approve_shots" and s["status"] == "waiting" and "s02" in s["message"], "auto không dừng khi có shot lỗi")
+
+# ---------- đa dạng hình thức, ý của bạn, giọng clone, kiểm trùng ----------
+st = pipeline.read_story(d)
+ok(st.get("form") == list(pipeline.FORMS)[2] and st.get("ending") == IDEAS[2]["ending"],
+   f"story.json chưa ghi hình thức ý tưởng chọn: {st}")
+ok(st.get("voice") == "giong-cua-toi", f"story.json chưa ghi giọng: {st}")
+ok(TTS_CALLS[0] == ("thu", "giong-cua-toi", "giongtoi"), f"tts mặc định phải dùng giọng clone: {TTS_CALLS[0]}")
+ok(TTS_CALLS[-1][0] == "thu3" and TTS_CALLS[-1][2] == "giongtoi", f"tts thu3: {TTS_CALLS[-1]}")
+
+bad = [dict(x) for x in IDEAS]
+bad[1]["form"] = bad[0]["form"]
+raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+bad = [dict(x) for x in IDEAS]
+bad[0].pop("form")
+raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+bad = [dict(x) for x in IDEAS]
+bad[3]["ending"] = "twist"
+raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok([x["form"] for x in pipeline.parse_ideas(json.dumps(IDEAS))] == list(pipeline.FORMS)[:5], "parse_ideas mất form")
+
+ok(pipeline.similarity(GOOD, GOOD) == 1.0 and pipeline.similarity(GOOD, GOOD3) == 0.0, "similarity sai")
+ok(pipeline.auto_choice([{"warn": ["x"]}, {"warn": []}, {}]) == 1, "auto_choice không bỏ ý bị cảnh báo")
+ok(pipeline.auto_choice([{"warn": ["x"]}, {"warn": ["y"]}]) == 0, "auto_choice khi tất cả bị cảnh báo")
+w = pipeline.idea_warnings("da1", {"title": "x", "premise": "y", "pitch": GOOD3, "form": "so_sanh", "ending": "am_ap"})
+ok(any("thu3" in x for x in w), f"idea_warnings không bắt ý giống kịch bản cũ: {w}")
+
+scaffold.create("da1")
+dd1 = project_dir("da1")
+raises(ProjectError, pipeline.start, "da1", "suggest", "", "", 60, False, "", "Giọng lạ")
+raises(ProjectError, pipeline.start, "da1", "suggest", "", "", 60, False, "x" * (pipeline.MAX_NOTE + 1))
+(dd1 / "story.json").write_text('{"form": "so_sanh"}', encoding="utf-8")
+pipeline.start("da1", "suggest", "", "", 60, note="Hồi nhỏ tôi sợ bóng tối lắm.", voice="Trúc Ly")
+ok(not (dd1 / "story.json").exists(), "start phải xoá story.json cũ")
+brief = (dd1 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and "Creator's own angle" in brief, "brief ý tưởng thiếu ý của bạn")
+ok("Recently used forms" in brief and "$" not in brief.replace("$ ", ""), "brief ý tưởng thiếu danh sách hình thức")
+forms, _ = pipeline.recent_story("da1")
+ok(len(forms) == pipeline.RECENT and all(f in pipeline.FORMS for f in forms), f"recent_story sai: {forms}")
+(dd1 / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
+finish(LAUNCHED[-1])
+ok(all("warn" in x for x in P("da1")["ideas"]), "ý tưởng chưa có cảnh báo trùng")
+pipeline.pick("da1", 4, "")
+brief = (dd1 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and list(pipeline.FORMS)[4] in brief, "brief kịch bản thiếu ý / hình thức")
+(dd1 / "script.txt").write_text(GOOD3, encoding="utf-8")
+(dd1 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
+finish(LAUNCHED[-1])
+v = pipeline.view("da1")
+ok(any("thu3" in x for x in v["script_warnings"]), f"không cảnh báo kịch bản chép: {v['script_warnings']}")
+ok("thu3" in v["pipeline"]["message"], "thông báo cổng duyệt chưa nêu trùng")
+pipeline.approve("da1")  # duyệt tay vẫn được
+ok(TTS_CALLS[-1] == ("da1", "Trúc Ly", "trucly"), f"tts không dùng giọng đã chọn: {TTS_CALLS[-1]}")
+pipeline.cancel("da1")
+finish(LAUNCHED[-1], "cancelled")
+
+# tự động: kịch bản quá giống -> tự viết lại 1 lần, vẫn giống -> dừng
+scaffold.create("da2")
+dd2 = project_dir("da2")
+pipeline.start("da2", "idea", "Chú mèo tìm cá.", "vui", 60, auto=True)
+brief = (dd2 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("story.json" in brief and "so_sanh" in brief, "brief idea mode phải cho WRITER chọn hình thức")
+for i in range(2):
+    (dd2 / "script.txt").write_text(GOOD3, encoding="utf-8")
+    (dd2 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
+    n_launch = len(LAUNCHED)
+    finish(LAUNCHED[-1])
+    s = P("da2")
+    if i == 0:
+        ok(s["step"] == "script" and s["status"] == "running" and len(LAUNCHED) == n_launch + 1,
+           f"auto phải tự viết lại khi trùng: {s['step']} {s['status']}")
+        brief = (dd2 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+        ok("too close to earlier videos" in brief, "brief viết lại thiếu phản hồi trùng")
+    else:
+        ok(s["step"] == "approve_script" and s["status"] == "waiting" and "Tự động dừng" in s["message"],
+           f"auto phải dừng khi vẫn trùng: {s['message']}")
 
 # ---------- thumbnail AI (thumbgen.py qua proxy giả) ----------
 import base64  # noqa: E402
