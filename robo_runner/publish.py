@@ -235,3 +235,57 @@ def save_thumbnail(project: str, data: bytes) -> dict:
         _backup(project, d, [THUMB])
         _write_atomic(d / THUMB, out)
     return info(project)
+
+
+THUMB_GEN = "thumb_gen.png"  # trong state dir; chỉ chép vào thumb/thumbnail.png khi tạo xong
+
+
+def _thumb_line(job, line: str) -> None:
+    if line.startswith("## "):
+        job.message = line[3:]
+    elif line.startswith("!!! "):
+        job.message = line[4:]
+
+
+def _thumb_end(job) -> None:
+    out = state_dir(job.project) / THUMB_GEN
+    if job.status != "done":
+        if job.status == "error" and job.log and job.log[-1].startswith("!!! "):
+            job.message = "Lỗi: " + job.log[-1][4:]
+        return
+    if not out.is_file():
+        job.status, job.message = "error", "Không thấy ảnh tạo ra"
+        return
+    try:
+        save_thumbnail(job.project, out.read_bytes())
+    except ProjectError as e:
+        job.status, job.message = "error", str(e)
+        return
+    job.message = "Đã lưu thumb/thumbnail.png (bản cũ đã sao lưu)"
+
+
+def start_thumb(project: str, prompt: str):
+    """Job AI tạo thumbnail: model chữ viết prompt vẽ từ ảnh ref + prompt user, model ảnh vẽ (thumbgen.py)."""
+    import sys
+    import uuid
+
+    import jobs
+
+    d = project_dir(project)
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ProjectError("Prompt thumbnail trống")
+    if len(prompt) > FIELDS["thumb_prompt"]:
+        raise ProjectError("Prompt thumbnail quá dài")
+    if not any((d / r).is_file() for r in REFS):
+        raise ProjectError("Chưa có thumb/ref_*.jpg: bấm Xuất ảnh tham chiếu trước")
+    sd = state_dir(project)
+    with jobs.LOCK:
+        if j := jobs._running(lambda j: j.project == project and j.kind == "thumb"):
+            raise jobs.Busy("Đang tạo thumbnail")
+        (sd / "thumb_prompt.txt").write_text(prompt + "\n", encoding="utf-8")
+        (sd / THUMB_GEN).unlink(missing_ok=True)
+        job = jobs.Job(uuid.uuid4().hex[:10], project, "thumb", {"prompt": prompt[:200]})
+        job.on_end = _thumb_end
+        return jobs._start(job, [sys.executable, str(Path(__file__).with_name("thumbgen.py")), str(d),
+                                 str(sd / "thumb_prompt.txt"), str(sd / THUMB_GEN)], d, _thumb_line)

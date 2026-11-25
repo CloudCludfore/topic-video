@@ -1254,9 +1254,11 @@
     const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", on: { change: (e) => uploadThumb(e.target) } });
     return el("section", {},
       el("h4", {}, "3. Thumbnail"),
-      el("p", { class: "hint" }, "Làm bằng ChatGPT trên Chrome: đính kèm thumb/ref_1..3.jpg (hoặc _refs3.jpg), dán prompt dưới, tải ảnh về rồi chọn file ở đây."),
-      el("label", { class: "field" }, el("span", {}, "Prompt cho ChatGPT (sửa được; lưu cùng bản soạn)"), prompt),
+      el("p", { class: "hint" }, "Bấm \"Tạo bằng AI\": Gemini Neon xem thumb/ref_1..3.jpg + prompt dưới, viết prompt vẽ chi tiết; Gemini Flash Image vẽ ảnh 9:16 và lưu thẳng vào thumb/thumbnail.png. Hoặc làm bằng ChatGPT trên Chrome: đính kèm ảnh ref, dán prompt, tải ảnh về rồi chọn file ở đây."),
+      el("label", { class: "field" }, el("span", {}, "Prompt thumbnail (sửa được; lưu cùng bản soạn)"), prompt),
       el("div", { class: "actions" },
+        el("button", { type: "button", disabled: st.job?.status === "running" && st.job.kind === "thumb" && st.job.project === P.project,
+          title: "Neon (gemini-4-neon-xhigh) viết prompt vẽ, Flash (gemini-3.1-flash-image) vẽ; cần ảnh ref", on: { click: () => genThumb(prompt.value) } }, "Tạo thumbnail bằng AI"),
         el("button", { type: "button", class: "secondary", on: { click: () => copy(prompt.value, "prompt") } }, "Copy prompt"),
         el("button", { type: "button", class: "secondary", on: { click: () => { prompt.value = defaultPrompt(d); d.thumb_prompt = ""; pubDirty(); } } }, "Prompt mặc định theo tiêu đề")),
       el("div", { class: "pub-thumb" },
@@ -1305,6 +1307,33 @@
       say("Đã xuất ảnh ref");
       rerenderPub();
     } catch (e) { say(e.message, true); }
+  }
+
+  async function genThumb(text) {
+    const P = st.pub;
+    if (!text.trim()) { say("Prompt thumbnail trống", true); return; }
+    if (![1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`))) { say("Chưa có thumb/ref_*.jpg: bấm Xuất ảnh tham chiếu trước", true); return; }
+    const th = F("thumb/thumbnail.png");
+    if (!confirm(`Tạo thumbnail bằng AI (Neon viết prompt + Flash vẽ, khoảng 1–3 phút)?` +
+      (th ? `
+Ảnh xong sẽ ghi đè robo-videos/${P.project}/thumb/thumbnail.png; bản cũ chép vào output/robo/${P.project}/backup/.` : ""))) return;
+    if (P.dirty && !(await savePub())) return;
+    try {
+      startJob(await post(`/projects/${P.project}/publish/thumb_gen`, { prompt: text }));
+      say("Đang tạo thumbnail...");
+      rerenderPub();
+    } catch (e) { say(e.message, true); }
+  }
+
+  async function refreshPub(p) {  // tải lại thông tin file đăng, giữ bản soạn đang sửa dở
+    try {
+      const info = await api(`/projects/${p}/publish`);
+      if (st.pub?.project !== p) return;
+      const draft = st.pub.dirty ? st.pub.draft : null;
+      setPub(p, info);
+      if (draft) { st.pub.draft = draft; st.pub.dirty = true; }
+      rerenderPub();
+    } catch { /* lỗi đã hiện ở job */ }
   }
 
   async function uploadThumb(input) {
@@ -1384,7 +1413,10 @@
       st.job = j; st.logNext = j.log_next;
       appendLog(j.log);
       renderJob();
-      if (j.status !== "running") { loadDetail(); loadProjects(); loadHealth(); return; }
+      if (j.status !== "running") {
+        if (j.kind === "thumb") refreshPub(j.project);
+        loadDetail(); loadProjects(); loadHealth(); return;
+      }
       // ảnh khung mới nhất / ảnh shot vừa render: tải lại chi tiết mỗi 5 giây
       if (Date.now() - st.detailAt > 5000 && j.project === st.project && !["flow", "script", "audio", "publish"].includes(st.tab)) {
         const log = q("#job-log")?.textContent, open = q("#robo-job details")?.open;

@@ -154,7 +154,7 @@ async def review(p: str, shot: str, request: Request):
 async def project_action(p: str, action: str, request: Request):
     if action not in ("render/test", "render/full", "compose", "sheet", "agents", "approve",
                       "audio/make", "audio/mix", "audio/captions", "audio/lufs", "audio/spectrum",
-                      "publish/export", "publish/refs", "pipeline/start", "pipeline/pick",
+                      "publish/export", "publish/refs", "publish/thumb_gen", "pipeline/start", "pipeline/pick",
                       "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite",
                       "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip",
                       "pipeline/auto"):

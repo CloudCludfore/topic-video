@@ -297,6 +297,15 @@ def publish_refs(p: str, req: RefsReq):
     return _call(publish.make_refs, p, req.frames)
 
 
+class ThumbGenReq(BaseModel):
+    prompt: str = Field(max_length=5000)
+
+
+@app.post("/projects/{p}/publish/thumb_gen")
+def publish_thumb_gen(p: str, req: ThumbGenReq):
+    return _call(publish.start_thumb, p, req.prompt).public()
+
+
 @app.put("/projects/{p}/publish/thumbnail")
 async def publish_thumb(p: str, request: Request):
     if int(request.headers.get("content-length") or 0) > publish.MAX_THUMB:
