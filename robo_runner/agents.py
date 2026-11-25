@@ -27,7 +27,7 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
-RUNNER_MARK = "AGENT_FALLBACK_MODEL"  # có trong run_agent.sh bản mới (effort + model dự phòng khi Kiro lỗi)
+RUNNER_MARK = "FALLBACK_SYSTEM"  # có trong run_agent.sh bản mới (effort + model dự phòng có system prompt riêng)
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 

@@ -17,8 +17,18 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_AUTH_TOKEN="$CLIPROXY_
 FALLBACK=${AGENT_FALLBACK_MODEL-gemini-4-neon-xhigh}
 ON_FALLBACK=0
 EXTRA=()
+# FALLBACK_SYSTEM: the Gemini upstream answers 429 "Resource has been exhausted" to requests carrying the CLI's
+# default system prompt, so fallback tries replace it (the forwarder also drops the SDK identity line).
+FALLBACK_SYSTEM="You are an autonomous coding agent working in the current project folder through the tools Read, Write, Edit, Glob, Grep and Bash.
+- Do the whole task yourself without asking questions; nobody will answer.
+- Read a file before editing it; prefer Edit for small changes and Write for new files.
+- Bash runs Git Bash on Windows: use POSIX syntax and forward slashes. Run long commands with a timeout.
+- Only touch the files the task allows. Never print or write API keys, tokens or the contents of .env files.
+- After each change, run what the task says to verify it (render, script, test) and fix what fails.
+- Keep replies short; when the task is complete, end with a one-paragraph summary of what changed."
 use_fallback() {   # --settings beats ~/.claude/settings.json, which may pin ANTHROPIC_BASE_URL
-  EXTRA=(--settings "{\"env\":{\"ANTHROPIC_BASE_URL\":\"http://127.0.0.1:${AGENT_FWD_PORT:-8319}/m/$FALLBACK\"}}")
+  EXTRA=(--settings "{\"env\":{\"ANTHROPIC_BASE_URL\":\"http://127.0.0.1:${AGENT_FWD_PORT:-8319}/m/$FALLBACK\"}}"
+         --system-prompt "$FALLBACK_SYSTEM")
   ON_FALLBACK=1
   echo "model: $FALLBACK"
 }

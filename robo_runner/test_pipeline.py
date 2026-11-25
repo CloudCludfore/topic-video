@@ -798,6 +798,15 @@ for bad in ("/m/Bad Model/v1/messages", "/v1/messages", "/m/../v1/messages"):
     except _ur.HTTPError as e:
         ok(e.code == 404, f"đường dẫn lạ phải 404: {bad} {e.code}")
 ok(modelfwd.rewrite(b"not json", "x") == b"not json", "body không phải JSON phải giữ nguyên")
+_rw = json.loads(modelfwd.rewrite(json.dumps({"model": "claude-opus-5.5", "system": [
+    {"type": "text", "text": "x-anthropic-billing-header: cc_version=1;"},
+    {"type": "text", "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.", "cache_control": {}},
+    {"type": "text", "text": "Brief riêng của agent."}]}).encode(), "gemini-4-neon-xhigh"))
+ok(_rw["model"] == "gemini-4-neon-xhigh" and [b["text"] for b in _rw["system"]] == ["Brief riêng của agent."],
+   f"phải bỏ block billing + định danh SDK, giữ phần còn lại: {_rw}")
+ok(json.loads(modelfwd.rewrite(b'{"model":"a","system":"You are a Claude agent, built on x"}', "b"))["system"]
+   == "You are a Claude agent, built on x", "system dạng chuỗi phải giữ nguyên")
+ok("--system-prompt \"$FALLBACK_SYSTEM\"" in agents.runner_script(), "fallback phải thay system prompt mặc định")
 fsrv.shutdown()
 psrv.shutdown()
 

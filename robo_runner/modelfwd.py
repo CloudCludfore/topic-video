@@ -24,14 +24,24 @@ MAX_BODY = 64 * 1024 * 1024
 TIMEOUT = 900
 
 
+# Block system Claude CLI tự chèn: upstream Gemini trả 429 "Resource has been exhausted" khi thấy dòng định danh SDK
+# (đã thử: cùng request bỏ dòng này thì 200). Header billing vô nghĩa với model khác nên bỏ luôn.
+DROP_SYSTEM_RE = re.compile(r"^\s*(x-anthropic-billing-header:|You are a Claude agent, built on Anthropic's Claude Agent SDK)")
+
+
 def rewrite(body: bytes, model: str) -> bytes:
-    """Đổi trường model trong body JSON; body không phải JSON object thì giữ nguyên."""
+    """Đổi trường model trong body JSON và bỏ các block system định danh CLI; body không phải JSON object thì giữ
+    nguyên."""
     try:
         data = json.loads(body)
     except ValueError:
         return body
     if isinstance(data, dict) and "model" in data:
         data["model"] = model
+        system = data.get("system")
+        if isinstance(system, list):
+            data["system"] = [b for b in system if not (isinstance(b, dict) and isinstance(b.get("text"), str)
+                                                         and DROP_SYSTEM_RE.match(b["text"]))]
         return json.dumps(data, ensure_ascii=False).encode()
     return body
 
