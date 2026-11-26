@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -132,12 +132,24 @@ def get_file(job_id: str, name: str):
 
 
 class _RevalidateStatic(StaticFiles):
-    """Trình duyệt phải hỏi lại server mỗi lần (ETag -> 304 nếu không đổi), không dùng robo.js/.css cũ trong cache."""
+    """Trình duyệt phải hỏi lại server mỗi lần (ETag -> 304 nếu không đổi), không dùng robo.js/.css cũ trong cache.
+    index.html: gắn ?v=<mtime> vào robo.js/robo.css để cache trung gian (Cloudflare tunnel) cũng lấy bản mới."""
 
     def file_response(self, *a, **kw):
         r = super().file_response(*a, **kw)
         r.headers["Cache-Control"] = "no-cache"
         return r
+
+    async def get_response(self, path, scope):
+        if path not in ("", ".", "index.html"):
+            return await super().get_response(path, scope)
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        for name in ("robo.js", "robo.css"):
+            f = STATIC_DIR / name
+            if f.is_file():
+                v = int(f.stat().st_mtime)
+                html = html.replace(f'src="{name}"', f'src="{name}?v={v}"').replace(f'href="{name}"', f'href="{name}?v={v}"')
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/", _RevalidateStatic(directory=STATIC_DIR, html=True), name="static")
