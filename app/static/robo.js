@@ -715,7 +715,7 @@
   }
 
   const VOICES = [["giong-cua-toi", "Giọng của tôi (clone)"], ["Trúc Ly", "Trúc Ly (VieNeu)"]];
-  const FORM_LABEL = { neu_thi_sao: "Nếu… thì sao?", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
+  const FORM_LABEL = { neu_thi_sao: "Thế giới luật lạ", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
     giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách" };
   const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",
     ket_mo: "kết mở", hai_huoc: "kết hài" };
@@ -907,7 +907,7 @@
     q("#robo-main")?.replaceChildren(
       el("h3", { class: "robo-title" }, "Video mới"),
       el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng, mỗi ý một hình thức kể khác nhau ",
-        "(Nếu… thì sao?, hành trình, nhật ký, phóng sự, giải thích, đếm ngược, so sánh, thử thách) và tránh hình thức, ",
+        "(thế giới luật lạ, hành trình, nhật ký, phóng sự, giải thích, đếm ngược, so sánh, thử thách) và tránh hình thức, ",
         "kiểu kết đã dùng ở các video gần đây. Ô \"Ý của bạn\" không bắt buộc; điền thì AI xây câu chuyện quanh ý đó. ",
         "Project được tạo khi bấm nút, tên thư mục tạm theo giờ; tiêu đề lấy từ ý tưởng được chọn."),
       el("p", { id: "robo-msg", class: "hint", role: "status" }),

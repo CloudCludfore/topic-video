@@ -42,7 +42,7 @@ VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng Vie
 DEFAULT_VOICE = "giong-cua-toi"  # giọng clone của user (VieNeu, enroll từ yt-translate/vieneu/voices)
 # Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
 FORMS = {
-    "neu_thi_sao": "\"Nếu… thì sao?\": one strange rule changes everyday life; show concrete, funny consequences.",
+    "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The script's first words are exactly \"Thế giới ở chiều không gian này,\" followed by the rule; then show how the whole village lives with it through concrete, funny everyday consequences.",
     "hanh_trinh": "Journey: one character wants one specific thing and tries step by step; obstacles grow; "
                   "it ends at (or just misses) the goal.",
     "nhat_ky": "Diary / first person: an object, toy or animal tells its own day in its own voice (\"Tôi là…\").",
@@ -67,6 +67,9 @@ OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của k�
 RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
 MIN_ENDINGS = 3  # 5 ý tưởng phải dùng ít nhất N kiểu kết khác nhau
 STALE_FORMS = 2  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> cả 8 hình thức đều được xoay tới
+# Luôn có trong 5 ý tưởng (kênh thích kiểu "Thế giới ở chiều không gian này" như mua_dua, khong_trong_luc),
+# không bị tính là "vừa dùng nên tránh" khi gợi ý.
+ALWAYS_FORMS = ("neu_thi_sao",)
 SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi là quá giống
 SIM_IDEA = 0.3
 DUP_REWRITES = 1  # chế độ tự động: kịch bản quá giống thì tự cho WRITER viết lại tối đa N lần
@@ -237,8 +240,9 @@ def required_forms(project: str) -> list[str]:
     (cố định trong một project để brief và lúc kiểm ideas.json ra cùng kết quả, khác nhau giữa các video)."""
     age, keys = form_ages(project), list(FORMS)
     shift = zlib.crc32(project.encode())
-    return sorted(keys, key=lambda f: (-(10 ** 9 if age[f] is None else age[f]),
-                                       (keys.index(f) + shift) % len(keys)))[:STALE_FORMS]
+    rest = sorted((f for f in keys if f not in ALWAYS_FORMS),
+                  key=lambda f: (-(10 ** 9 if age[f] is None else age[f]), (keys.index(f) + shift) % len(keys)))
+    return list(ALWAYS_FORMS) + rest[:STALE_FORMS]
 
 
 def _forms_block(project: str) -> str:
@@ -249,6 +253,7 @@ def _forms_block(project: str) -> str:
               for k, v in FORMS.items()]
     lines.append("Ending types (key: description):")
     lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
+    forms = [f for f in forms if f not in ALWAYS_FORMS]
     lines.append("Recently used forms, newest first (avoid them): " + (", ".join(dict.fromkeys(forms)) or "none"))
     lines.append("Recently used endings, newest first (avoid them): " + (", ".join(dict.fromkeys(endings)) or "none"))
     return "\n".join(lines)

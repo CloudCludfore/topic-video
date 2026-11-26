@@ -11,8 +11,10 @@ Mood / tone: $mood
 
 ## Story forms and endings
 The channel must NOT feel like one template repeated. Each of the 5 ideas uses a DIFFERENT story form, and the
-ideas MUST use at least $min_endings different ending types. The ideas MUST include these forms, which the channel
-has not used for the longest time: $required. Avoid the recently used forms and endings when you can.
+ideas MUST use at least $min_endings different ending types. The ideas MUST include these forms: $required.
+neu_thi_sao (a strange world whose script opens with "Thế giới ở chiều không gian này,") is the channel's signature
+and is in every set of 5; the others are the forms the channel has not used for the longest time. Avoid the
+recently used forms and endings when you can.
 $forms_block
 
 ## Rules

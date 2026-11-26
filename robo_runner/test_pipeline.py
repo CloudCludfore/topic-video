@@ -770,10 +770,14 @@ age = pipeline.form_ages("zz_khong_co")
 used = {f for f, a in age.items() if a is not None}
 ok(age and all(a is None or isinstance(a, int) for a in age.values()), f"form_ages sai: {age}")
 req = REQUIRED_FORMS("zz_khong_co")
-ok(len(req) == pipeline.STALE_FORMS and len(set(req)) == len(req), f"required_forms sai: {req}")
+ok(len(req) == len(pipeline.ALWAYS_FORMS) + pipeline.STALE_FORMS and len(set(req)) == len(req), f"required_forms sai: {req}")
+ok(req[:len(pipeline.ALWAYS_FORMS)] == list(pipeline.ALWAYS_FORMS) and "neu_thi_sao" in req,
+   f"5 ý tưởng phải luôn có kiểu thế giới luật lạ: {req}")
+_stale = req[len(pipeline.ALWAYS_FORMS):]
 A = {f: 10 ** 9 if a is None else a for f, a in age.items()}
-ok(min(A[f] for f in req) >= max(A[f] for f in pipeline.FORMS if f not in req),
+ok(min(A[f] for f in _stale) >= max(A[f] for f in pipeline.FORMS if f not in req),
    f"required_forms không lấy cái lâu nhất: {req} {age}")
+ok("Thế giới ở chiều không gian này" in pipeline.FORMS["neu_thi_sao"], "hình thức thế giới lạ phải mở bằng câu quen của kênh")
 ok(REQUIRED_FORMS("zz_khong_co") == req, "required_forms phải cố định trong một project")
 
 ok(pipeline.similarity(GOOD, GOOD) == 1.0 and pipeline.similarity(GOOD, GOOD3) == 0.0, "similarity sai")
