@@ -4,8 +4,8 @@ Claude CLI chỉ nhận tên model Claude, nên khi Kiro lỗi run_agent.sh tr�
     http://127.0.0.1:<FWD_PORT>/m/<model>
 Mọi request tới /m/<model>/<đường dẫn> được chuyển nguyên sang CLIProxyAPI (<CLIPROXY_URL>/<đường dẫn>), riêng
 trường "model" trong body JSON đổi thành <model>. Header (cả key do agent gửi) đi thẳng sang proxy, không lưu, không in.
-Các lần chạy Kiro đi qua /k/<khoá>/<đường dẫn> (khoá = tên agent + pid, mỗi lần chạy một khoá): body giữ nguyên,
-bộ chuyển tiếp chỉ đọc mã lỗi. Khi Kiro hỏng hội thoại (400 TOOL_USE_RESULT_MISMATCH / orphaned tool_result) hoặc proxy
+Các lần chạy Kiro đi qua /k/<khoá>/<đường dẫn> (khoá = tên agent + pid, mỗi lần chạy một khoá): body giữ nguyên
+(trừ khi quá lớn: ảnh cũ được thay bằng dòng chữ, xem trim_images), bộ chuyển tiếp chỉ đọc mã lỗi. Khi Kiro hỏng hội thoại (400 TOOL_USE_RESULT_MISMATCH / orphaned tool_result) hoặc proxy
 trả 503 "no auth available" liên tiếp, khoá đó bị đánh dấu hỏng và mọi request sau trả ngay 400 (CLI không tự thử lại
 400) để run_agent.sh chuyển sang model dự phòng trong vài giây thay vì chờ CLI thử lại ~10 phút.
 Không có thao tác nào khác: chỉ chuyển tiếp HTTP tới đúng một proxy cố định.
@@ -103,6 +103,55 @@ def rewrite(body: bytes, model: str) -> bytes:
     return body
 
 
+# Kiro: request lớn hơn ~900 KB thì phía Kiro cắt đầu hội thoại cho vừa, làm tool_result mất tool_use đi kèm
+# (400 "unexpected tool_use_id"; đã thử: 850 KB qua, 950 KB lỗi, ảnh hay chữ đều vậy). Agent cảnh hay vượt ngưỡng vì
+# đọc nhiều ảnh render (~200 KB/ảnh), nên khi body Kiro vượt KIRO_MAX_BODY thì thay ảnh cũ bằng một dòng chữ.
+KIRO_MAX_BODY = int(os.getenv("KIRO_MAX_BODY", str(700 * 1024)))
+IMG_GONE = "[ảnh đã xem ở lượt trước, đã bỏ khỏi hội thoại cho nhẹ; Read lại file nếu cần xem tiếp]"
+
+
+def _size(x) -> int:
+    return len(json.dumps(x, ensure_ascii=False).encode())
+
+
+def trim_images(body: bytes, limit: int = None) -> bytes:
+    """Body Kiro vượt limit: thay ảnh (trong tool_result và tin user) bằng dòng chữ, cũ nhất trước, giữ ảnh của tin
+    cuối, tới khi vừa limit. Cặp tool_use/tool_result giữ nguyên. Không vượt / không phải JSON thì trả nguyên body."""
+    limit = KIRO_MAX_BODY if limit is None else limit
+    if len(body) <= limit:
+        return body
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return body
+    msgs = data.get("messages") if isinstance(data, dict) else None
+    if not isinstance(msgs, list):
+        return body
+    slots = []  # (danh sách chứa, vị trí) của từng block ảnh, theo thứ tự cũ -> mới
+    for m in msgs[:-1]:
+        content = m.get("content") if isinstance(m, dict) and m.get("role") == "user" else None
+        if not isinstance(content, list):
+            continue
+        for j, b in enumerate(content):
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "image":
+                slots.append((content, j))
+            elif b.get("type") == "tool_result" and isinstance(b.get("content"), list):
+                slots += [(b["content"], i) for i, x in enumerate(b["content"])
+                          if isinstance(x, dict) and x.get("type") == "image"]
+    if not slots:
+        return body
+    size = _size(data)
+    gone = {"type": "text", "text": IMG_GONE}
+    for lst, i in slots:
+        if size <= limit:
+            break
+        size -= _size(lst[i]) - _size(gone)
+        lst[i] = dict(gone)
+    return json.dumps(data, ensure_ascii=False).encode()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -149,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._fail(400, f"Ngừng dùng Kiro cho lần chạy này: {why}", "invalid_request_error")
         if body and kind == "m":
             body = rewrite(body, name)
+        if body and watch:
+            body = trim_images(body)
         up = urllib.parse.urlsplit(PROXY_URL)
         conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(up.hostname, up.port, timeout=TIMEOUT)

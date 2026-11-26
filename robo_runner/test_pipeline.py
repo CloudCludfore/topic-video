@@ -1017,6 +1017,46 @@ _ag_src = (Path(agents.__file__).parent / "agents.py").read_text(encoding="utf-8
 ok('modelfwd.kiro_down()' in _ag_src and '"AGENT_START_FALLBACK"' in _ag_src,
    "Kiro vừa sập thì agent mới phải khởi động thẳng bằng model dự phòng")
 modelfwd._DOWN_AT = 0.0
+
+
+# body Kiro quá lớn: thay ảnh cũ bằng dòng chữ (cũ nhất trước, giữ ảnh tin cuối), cặp tool_use/tool_result giữ nguyên
+def _img(n):
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "A" * n}}
+
+
+def _conv(turns):
+    ms = [{"role": "user", "content": "xem ảnh"}]
+    for k, n in enumerate(turns):
+        ms.append({"role": "assistant", "content": [{"type": "tool_use", "id": f"t{k}", "name": "Read", "input": {}}]})
+        ms.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{k}", "content": [_img(n)]}]})
+    return {"model": "claude-opus-5.5", "messages": ms}
+
+
+_small = json.dumps(_conv([100, 100])).encode()
+ok(modelfwd.trim_images(_small, 10_000) is _small, "body nhỏ phải giữ nguyên từng byte")
+ok(modelfwd.trim_images(b"x" * 20, 10) == b"x" * 20, "body không phải JSON phải giữ nguyên")
+_tr = json.loads(modelfwd.trim_images(json.dumps(_conv([5000, 5000, 5000, 5000])).encode(), 12_000))
+_kinds = [m["content"][0]["content"][0]["type"] for m in _tr["messages"][2::2]]
+ok(_kinds == ["text", "text", "image", "image"], f"phải bỏ ảnh cũ nhất tới khi vừa ngưỡng: {_kinds}")
+ok(len(json.dumps(_tr, ensure_ascii=False).encode()) <= 12_000, "sau khi bỏ ảnh body phải vừa ngưỡng")
+ok([m["content"][0]["tool_use_id"] for m in _tr["messages"][2::2]] == ["t0", "t1", "t2", "t3"],
+   "cặp tool_use/tool_result phải giữ nguyên")
+_tr = json.loads(modelfwd.trim_images(json.dumps(_conv([5000, 5000])).encode(), 100))
+ok(_tr["messages"][-1]["content"][0]["content"][0]["type"] == "image", "ảnh của tin cuối phải giữ lại")
+_old = modelfwd.KIRO_MAX_BODY
+modelfwd.KIRO_MAX_BODY = 8000
+_n0 = len(FWD)
+_big = _conv([3000, 3000, 3000])
+with _ur.urlopen(_ur.Request(f"http://127.0.0.1:{fport}/k/D-1-1/v1/messages", method="POST",
+                             data=json.dumps(_big).encode(), headers={"x-api-key": "k-fwd"}), timeout=10) as r:
+    ok(r.status == 200, "request Kiro đã bỏ ảnh vẫn phải chuyển tiếp")
+_sent = FWD[-1][1] if len(FWD) > _n0 else {}
+ok(_sent and _sent["messages"][2]["content"][0]["content"][0]["type"] == "text"
+   and _sent["messages"][-1]["content"][0]["content"][0]["type"] == "image", "/k/ phải bỏ ảnh cũ khi body quá lớn")
+with _ur.urlopen(_ur.Request(f"http://127.0.0.1:{fport}/m/gemini-4-neon-xhigh/v1/messages", method="POST",
+                             data=json.dumps(_big).encode(), headers={"x-api-key": "k-fwd"}), timeout=10) as r:
+    ok(FWD[-1][1]["messages"][2]["content"][0]["content"][0]["type"] == "image", "/m/ (gemini) không bỏ ảnh")
+modelfwd.KIRO_MAX_BODY = _old
 fsrv.shutdown()
 psrv.shutdown()
 
