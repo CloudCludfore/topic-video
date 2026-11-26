@@ -47,5 +47,7 @@ the progress note rule. Tell agents to look at agents/samples/shot_*.py as examp
 Work efficiently: read the inputs above once, then write shotlist.md right away (in one go) before the briefs.
 Do not explore the rest of the repository.
 
-Check before you stop: count the table rows and the shots listed in the brief titles; they must match 1:1.
+Do not re-read shotlist.md or the briefs after writing them and do not run a final review pass: the runner
+checks the row numbering and that every row is in exactly one brief title. Write each brief title straight from
+the shot groups you chose so they match the table 1:1.
 Append one line to agents/progress_DIRECTOR.md after each of the 3 parts, then stop.
