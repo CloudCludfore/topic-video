@@ -11,7 +11,8 @@ Mood / tone: $mood
 
 ## Story forms and endings
 The channel must NOT feel like one template repeated. Each of the 5 ideas uses a DIFFERENT story form, and the
-ideas should use at least 3 different ending types. Avoid the recently used forms and endings when you can.
+ideas MUST use at least $min_endings different ending types. The ideas MUST include these forms, which the channel
+has not used for the longest time: $required. Avoid the recently used forms and endings when you can.
 $forms_block
 
 ## Rules
@@ -29,5 +30,5 @@ $existing
 Write ideas.json (UTF-8): a JSON array of exactly 5 objects, text in Vietnamese except the two keys' values:
 [{"title": "tên ngắn 2–6 chữ", "premise": "một câu nêu tình huống / câu hỏi chính", "pitch": "2–3 câu: diễn biến, 2–3 tình huống cụ thể, cái kết.", "form": "<form key>", "ending": "<ending key>"}]
 Check it with:
-python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and len({x['form'] for x in d})==5;print('ok')"
+python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and len({x['form'] for x in d})==5 and len({x['ending'] for x in d})>=$min_endings and all(r in {x['form'] for x in d} for r in '$required'.split(',') if r);print('ok')"
 Then append one line to agents/progress_WRITER.md and stop.

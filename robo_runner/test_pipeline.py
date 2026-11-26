@@ -43,6 +43,10 @@ import tts  # noqa: E402
 from jobs import Busy, Job  # noqa: E402
 from projects import ProjectError, list_projects, project_dir, state_dir  # noqa: E402
 
+# Luồng chung dùng IDEAS cố định (5 hình thức đầu): tắt luật "hình thức lâu chưa dùng", phần riêng bên dưới test nó.
+REQUIRED_FORMS = pipeline.required_forms
+pipeline.required_forms = lambda project: []
+
 N = 0
 
 
@@ -739,6 +743,25 @@ bad = [dict(x) for x in IDEAS]
 bad[3]["ending"] = "twist"
 raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
 ok([x["form"] for x in pipeline.parse_ideas(json.dumps(IDEAS))] == list(pipeline.FORMS)[:5], "parse_ideas mất form")
+bad = [dict(x) for x in IDEAS]
+for x in bad:
+    x["ending"] = "am_ap" if x is bad[0] else "hai_huoc"
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("kiểu kết" in e, f"parse_ideas phải đòi >= {pipeline.MIN_ENDINGS} kiểu kết: {e}")
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(IDEAS), ["thu_thach"])
+ok("thu_thach" in e, f"parse_ideas phải đòi hình thức lâu chưa dùng: {e}")
+ok(len(pipeline.parse_ideas(json.dumps(IDEAS), ["nhat_ky"])) == 5, "parse_ideas từ chối ý tưởng đủ hình thức bắt buộc")
+
+# hình thức lâu chưa dùng: tính theo story.json các project khác, chưa dùng lần nào được ưu tiên
+age = pipeline.form_ages("zz_khong_co")
+used = {f for f, a in age.items() if a is not None}
+ok(age and all(a is None or isinstance(a, int) for a in age.values()), f"form_ages sai: {age}")
+req = REQUIRED_FORMS("zz_khong_co")
+ok(len(req) == pipeline.STALE_FORMS and len(set(req)) == len(req), f"required_forms sai: {req}")
+A = {f: 10 ** 9 if a is None else a for f, a in age.items()}
+ok(min(A[f] for f in req) >= max(A[f] for f in pipeline.FORMS if f not in req),
+   f"required_forms không lấy cái lâu nhất: {req} {age}")
+ok(REQUIRED_FORMS("zz_khong_co") == req, "required_forms phải cố định trong một project")
 
 ok(pipeline.similarity(GOOD, GOOD) == 1.0 and pipeline.similarity(GOOD, GOOD3) == 0.0, "similarity sai")
 ok(pipeline.auto_choice([{"warn": ["x"]}, {"warn": []}, {}]) == 1, "auto_choice không bỏ ý bị cảnh báo")

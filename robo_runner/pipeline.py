@@ -14,6 +14,7 @@ import shutil
 import string
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import agents
@@ -64,6 +65,8 @@ ENDINGS = {
 }
 OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của kênh (project chưa có story.json)
 RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
+MIN_ENDINGS = 3  # 5 ý tưởng phải dùng ít nhất N kiểu kết khác nhau
+STALE_FORMS = 2  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> cả 8 hình thức đều được xoay tới
 SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi là quá giống
 SIM_IDEA = 0.3
 DUP_REWRITES = 1  # chế độ tự động: kịch bản quá giống thì tự cho WRITER viết lại tối đa N lần
@@ -219,10 +222,31 @@ def recent_story(project: str) -> tuple[list[str], list[str]]:
     return [f for f, _ in pairs], [e for _, e in pairs]
 
 
+def form_ages(project: str) -> dict[str, int | None]:
+    """Mỗi hình thức: số video kể từ lần cuối dùng (0 = video gần nhất), None = chưa video nào dùng."""
+    age: dict[str, int | None] = dict.fromkeys(FORMS)
+    for i, d in enumerate(_others(project)):
+        f, _ = _story_of(d)
+        if age[f] is None:
+            age[f] = i
+    return age
+
+
+def required_forms(project: str) -> list[str]:
+    """STALE_FORMS hình thức lâu chưa dùng nhất (chưa dùng lần nào trước). Hoà thì xoay vòng theo tên project
+    (cố định trong một project để brief và lúc kiểm ideas.json ra cùng kết quả, khác nhau giữa các video)."""
+    age, keys = form_ages(project), list(FORMS)
+    shift = zlib.crc32(project.encode())
+    return sorted(keys, key=lambda f: (-(10 ** 9 if age[f] is None else age[f]),
+                                       (keys.index(f) + shift) % len(keys)))[:STALE_FORMS]
+
+
 def _forms_block(project: str) -> str:
     forms, endings = recent_story(project)
-    lines = ["Story forms (key: description):"]
-    lines += [f"- {k}: {v}" for k, v in FORMS.items()]
+    age = form_ages(project)
+    lines = ["Story forms (key: description; how many videos ago it was last used):"]
+    lines += [f"- {k}: {v} [{'never used' if age[k] is None else f'{age[k]} videos ago' if age[k] else 'latest video'}]"
+              for k, v in FORMS.items()]
     lines.append("Ending types (key: description):")
     lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
     lines.append("Recently used forms, newest first (avoid them): " + (", ".join(dict.fromkeys(forms)) or "none"))
@@ -339,7 +363,8 @@ def _run_ideas(project: str, s: dict) -> None:
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
            note_block=_note_block(s["input"].get("note", "")), forms_block=_forms_block(project),
            mood=s["input"]["mood"], existing=_existing(project),
-           forms=",".join(FORMS), endings=",".join(ENDINGS))
+           forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
+           min_endings=MIN_ENDINGS)
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
@@ -1050,7 +1075,8 @@ def _current(project: str, step: str, job: Job) -> dict | None:
     return s
 
 
-def parse_ideas(raw: str) -> list[dict]:
+def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = ()) -> list[dict]:
+    """required = các hình thức bắt buộc có mặt (required_forms của project)."""
     data = json.loads(raw)
     if not isinstance(data, list) or len(data) != N_IDEAS:
         raise ValueError(f"ideas.json phải là mảng {N_IDEAS} ý tưởng")
@@ -1069,6 +1095,10 @@ def parse_ideas(raw: str) -> list[dict]:
         out.append(item)
     if len({x["form"] for x in out}) != len(out):
         raise ValueError("5 ý tưởng phải dùng 5 hình thức (form) khác nhau")
+    if len({x["ending"] for x in out}) < MIN_ENDINGS:
+        raise ValueError(f"5 ý tưởng phải dùng ít nhất {MIN_ENDINGS} kiểu kết (ending) khác nhau")
+    if missing := [f for f in required if f not in {x["form"] for x in out}]:
+        raise ValueError(f"thiếu hình thức lâu chưa dùng: {', '.join(missing)}")
     return out
 
 
@@ -1084,7 +1114,7 @@ def _ideas_end(project: str, job: Job) -> None:
             return
         try:
             s["ideas"] = _with_warnings(project, parse_ideas(
-                (project_dir(project) / "ideas.json").read_text(encoding="utf-8")))
+                (project_dir(project) / "ideas.json").read_text(encoding="utf-8"), required_forms(project)))
         except (OSError, ValueError) as e:
             _set(s, "ideas", "failed", error=f"ideas.json không hợp lệ: {e}")
             s["message"] = "WRITER không ghi được 5 ý tưởng hợp lệ"
@@ -1104,7 +1134,7 @@ def _accept_ideas(project: str, s: dict) -> bool:
     try:
         if f.stat().st_mtime < started:
             return False
-        ideas = parse_ideas(f.read_text(encoding="utf-8"))
+        ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project))
     except (OSError, ValueError):
         return False
     s["ideas"] = _with_warnings(project, ideas)
