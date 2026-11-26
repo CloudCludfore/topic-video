@@ -1,6 +1,6 @@
 """Nhạc nền theo chủ đề: tạo nhạc mới bằng Stable Audio Open (GPU), lỗi thì lấy nhạc có sẵn theo mood.
 
-Worker chạy trong venv riêng tts_engine/.venv giống F5-TTS. Nhạc đã tạo được cache theo prompt
+Worker chạy trong venv riêng tts_engine/.venv. Nhạc đã tạo được cache theo prompt
 trong assets/music/_generated để video cùng phong cách không phải tạo lại.
 """
 

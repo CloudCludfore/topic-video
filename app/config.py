@@ -34,13 +34,9 @@ GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY", "") or CLAUDE_CLI_AUTH_TOKEN
 
 TTS_VOICE = os.getenv("TTS_VOICE", "vi-VN-HoaiMyNeural")
-# F5-TTS: clone giọng từ file mẫu, chạy GPU trong venv riêng tts_engine/.venv (chỉ dùng phi thương mại)
-F5_VOICE_ID = "f5-clone"
-TTS_ENGINE_DIR = ROOT / "tts_engine"
-# Đường dẫn không đuôi: nhận ref.wav/.m4a/.mp3...; nội dung câu đọc đặt ở ref.txt (hoặc F5_REF_TEXT)
-F5_REF_AUDIO = ROOT / os.getenv("F5_REF_AUDIO", "assets/voice/ref")
-F5_REF_TEXT = os.getenv("F5_REF_TEXT", "")
-F5_SPEED = float(os.getenv("F5_SPEED", "1.0"))
+TTS_ENGINE_DIR = ROOT / "tts_engine"  # venv riêng cho Stable Audio (music_gen)
+# VieNeu: container yt-translate-vieneu (dùng chung với yt-translate, robo-videos); app nối vào mạng yt-translate_default
+VIENEU_URL = os.getenv("VIENEU_URL", "http://yt-translate-vieneu:8768").rstrip("/")
 # Cách dựng video mặc định: "ffmpeg" (nhanh) hoặc "remotion" (đẹp hơn, chậm hơn)
 RENDERER = os.getenv("RENDERER", "remotion").lower()
 REMOTION_DIR = ROOT / "remotion"
@@ -82,10 +78,10 @@ VIDEO_W, VIDEO_H, FPS = 1280, 720, 25
 # Khoảng lặng thêm vào cuối mỗi cảnh cho nhịp đọc tự nhiên hơn
 SCENE_PADDING_SEC = 0.4
 
+# Giọng Edge TTS; giọng VieNeu (id 'vieneu:<tên>') lấy động từ /health của container
 VOICES = {
     "vi-VN-HoaiMyNeural": "Hoài My (nữ)",
     "vi-VN-NamMinhNeural": "Nam Minh (nam)",
-    F5_VOICE_ID: "Giọng của tôi (F5-TTS, GPU)",
 }
 
 # Font có đủ dấu tiếng Việt, được copy vào thư mục job để libass dùng

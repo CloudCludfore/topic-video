@@ -35,10 +35,15 @@ services:
       - default
       # Mạng của container cloudflared, để tunnel gọi được http://topic-video-app-1:8000
       - cliproxy
+      # Mạng của yt-translate, để gọi VieNeu tại http://yt-translate-vieneu:8768
+      - yttranslate
 
 networks:
   cliproxy:
     name: cliproxy_default
+    external: true
+  yttranslate:
+    name: yt-translate_default
     external: true
 
 volumes:

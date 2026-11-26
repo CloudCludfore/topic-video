@@ -14,8 +14,8 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import DEFAULT_TEMPLATE, F5_VOICE_ID, OUTPUT_DIR, RENDERER, VOICES
-from .tts_f5 import f5_available
+from .config import DEFAULT_TEMPLATE, OUTPUT_DIR, RENDERER, VOICES
+from .tts_vieneu import PREFIX as VIENEU_PREFIX, is_vieneu, vieneu_voices
 from .pipeline import run_pipeline
 from .scene_edit import EditError, drop_beat, load_edit, replace_beat, replace_image, rerender
 from .news import latest_news
@@ -190,8 +190,10 @@ def _check_template(template: str, styles: list[str]) -> None:
 
 @app.get("/api/voices")
 def voices():
-    # Chỉ hiện giọng F5-TTS khi đã cài engine
-    return {k: v for k, v in VOICES.items() if k != F5_VOICE_ID or f5_available()}
+    # Giọng VieNeu đứng trước (chỉ hiện khi container đang chạy), sau đó là Edge TTS
+    vn = sorted(vieneu_voices(), key=lambda v: (v != "giong-cua-toi", v))
+    out = {VIENEU_PREFIX + v: ("Giọng của tôi" if v == "giong-cua-toi" else v) + " (VieNeu)" for v in vn}
+    return {**out, **{k: f"{v} (Edge)" for k, v in VOICES.items()}}
 
 
 @app.get("/api/templates")
@@ -217,7 +219,8 @@ def config():
 
 @app.post("/api/jobs")
 def create_job(req: CreateJob):
-    if req.voice not in VOICES:
+    if req.voice not in VOICES and not (is_vieneu(req.voice)
+                                        and req.voice[len(VIENEU_PREFIX):] in vieneu_voices()):
         raise HTTPException(400, "Giọng đọc không hợp lệ")
     _check_template(req.template, req.templates)
     if req.style not in STYLE_IDS:

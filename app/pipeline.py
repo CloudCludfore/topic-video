@@ -10,7 +10,7 @@ from typing import Callable
 from .audio_assets import ensure_sfx, pick_music, stage_into
 from .broll import Beat, beat_to_dict, fetch_broll, plan_beats
 from .config import (
-    DEFAULT_TEMPLATE, F5_VOICE_ID, FOOTAGE_ENABLED, INTRO_SEC, MUSIC_VOLUME, PEXELS_API_KEY, REMOTION_H, REMOTION_W, RENDERER,
+    DEFAULT_TEMPLATE, FOOTAGE_ENABLED, INTRO_SEC, MUSIC_VOLUME, PEXELS_API_KEY, REMOTION_H, REMOTION_W, RENDERER,
     SCENE_PADDING_SEC, TTS_VOICE, VIDEO_H, VIDEO_W,
 )
 from .footage import FootageFinder
@@ -27,7 +27,7 @@ from .script_gen import (
 )
 from .tts import Cue, Word, synthesize, words_to_cues
 from .thumbnail import render_thumbnail
-from .tts_f5 import synthesize_all
+from .tts_vieneu import is_vieneu, synthesize_vieneu
 
 log = logging.getLogger(__name__)
 
@@ -193,25 +193,17 @@ async def run_pipeline(topic: str, work_dir: Path, num_scenes: int = 6,
         progress(job_progress[0], msg)
     job_progress = [0.15]
 
-    # F5-TTS nạp model mất vài chục giây nên đọc hết các cảnh trong một lần gọi worker
-    f5_words: list[list[Word]] | None = None
-    if voice == F5_VOICE_ID:
-        progress(0.1, "Đang tạo giọng đọc bằng F5-TTS (GPU)...")
-        f5_outs = [work_dir / f"scene_{i:02d}.wav" for i in range(n)]
-        f5_words = await asyncio.to_thread(
-            synthesize_all, [p.text for p in preps], f5_outs, work_dir)
-
     for i, scene in enumerate(script.scenes):
         base = 0.15 + span * i / n
         step = span / n
         job_progress[0] = base
         st = scene_styles[i]
 
-        if f5_words is not None:
-            audio, heard = work_dir / f"scene_{i:02d}.wav", f5_words[i]
+        progress(base, f"Cảnh {i + 1}/{n}: tạo giọng đọc")
+        audio = work_dir / f"scene_{i:02d}.mp3"
+        if is_vieneu(voice):
+            heard = await asyncio.to_thread(synthesize_vieneu, preps[i].text, voice, audio)
         else:
-            progress(base, f"Cảnh {i + 1}/{n}: tạo giọng đọc")
-            audio = work_dir / f"scene_{i:02d}.mp3"
             heard = await synthesize(preps[i].text, voice, audio)
 
         speech = audio_duration(audio)
