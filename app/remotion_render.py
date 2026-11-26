@@ -24,13 +24,31 @@ class RemotionScene:
     caption_joke: str | None = None
     broll: list[Beat] | None = None  # chỉ gồm beat đã tải được clip
     keyword_emojis: list[str] | None = None
+    style: str | None = None  # template "mix": style riêng của cảnh
 
+
+PROPS_FILE = "props.json"
 
 TEMPLATE_COMPOSITIONS = {
     "classic": "ClassicVideo",
     "gradient": "GradientVideo",
     "flow": "FlowVideo",
     "meme": "MemeVideo",
+    "hud": "HudVideo",
+    "bauhaus": "BauhausVideo",
+    "aurora": "AuroraVideo",
+    "flat": "FlatVectorVideo",
+    "lineart": "LineArtVideo",
+    "isometric": "IsometricVideo",
+    "render3d": "Render3dVideo",
+    "celboil": "CelBoilVideo",
+    "collage": "CollageVideo",
+    "liquid": "LiquidVideo",
+    "morph": "MorphVideo",
+    "hanazi": "HanaziVideo",
+    "paperclip": "PaperclipVideo",
+    "pixel": "PixelVideo",
+    "mix": "MixVideo",
 }
 
 
@@ -44,12 +62,6 @@ def render_with_remotion(title: str, scenes: list[RemotionScene], out: Path,
                          music_volume: float = 0.18, sfx: dict[str, str] | None = None,
                          theme: str | None = None) -> None:
     work = out.parent
-    if not (REMOTION_DIR / "node_modules").exists():
-        raise RuntimeError("Chưa cài Remotion: chạy `npm install` trong thư mục remotion/.")
-    npx = shutil.which("npx")
-    if npx is None:
-        raise RuntimeError("Không tìm thấy npx. Cài Node.js để dùng chế độ Remotion.")
-
     props = {
         "title": title,
         "scenes": [{
@@ -66,6 +78,7 @@ def render_with_remotion(title: str, scenes: list[RemotionScene], out: Path,
             "broll": [{"start": b.start, "end": b.end, "video": b.video.name,
                        "videoDuration": b.video_duration or 0} for b in s.broll] if s.broll else None,
             "keywordEmojis": s.keyword_emojis,
+            "style": s.style,
         } for s in scenes],
         "theme": theme,
         # Tên file trong thư mục job; null thì Remotion bỏ qua
@@ -73,9 +86,19 @@ def render_with_remotion(title: str, scenes: list[RemotionScene], out: Path,
         "musicVolume": music_volume,
         "sfx": sfx,
     }
-    props_file = work / "props.json"
+    props_file = work / PROPS_FILE
     props_file.write_text(json.dumps(props, ensure_ascii=False), encoding="utf-8")
+    render_props(props_file, out, template)
 
+
+def render_props(props_file: Path, out: Path, template: str = "classic") -> None:
+    """Render từ props.json có sẵn; dùng cả khi sửa một cảnh rồi dựng lại mà không chạy lại pipeline."""
+    work = out.parent
+    if not (REMOTION_DIR / "node_modules").exists():
+        raise RuntimeError("Chưa cài Remotion: chạy `npm install` trong thư mục remotion/.")
+    npx = shutil.which("npx")
+    if npx is None:
+        raise RuntimeError("Không tìm thấy npx. Cài Node.js để dùng chế độ Remotion.")
     composition = TEMPLATE_COMPOSITIONS.get(template, "ClassicVideo")
     proc = subprocess.run(
         [npx, "remotion", "render", "src/index.ts", composition, str(out.resolve()),

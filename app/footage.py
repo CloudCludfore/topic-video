@@ -6,9 +6,11 @@ không tải cả video. Clip ngang được dựng lại thành khung dọc có
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 import yt_dlp
 
+from .config import RELEVANCE_MAX_TRIES
 from .render import run_ffmpeg
 
 # Bỏ qua video quá ngắn (khó cắt nhiều đoạn) hoặc quá dài (livestream, full playthrough)
@@ -34,30 +36,33 @@ class Source:
 
 @dataclass
 class FootageFinder:
-    subject: str  # tên game/phim, vd "Elden Ring"
+    subject: str = ""  # tên game/phim mặc định của video, vd "Elden Ring"; cảnh có thể truyền subject riêng
     sources: dict[str, Source | None] = field(default_factory=dict)  # cache theo truy vấn
     used_ids: set[str] = field(default_factory=set)
+    # Video bị chấm điểm thấp (hoặc người dùng bấm đổi clip): không dùng lại trong video này
+    rejected_ids: set[str] = field(default_factory=set)
 
-    def source_for(self, query: str) -> Source | None:
+    def source_for(self, query: str, subject: str) -> Source | None:
         if query not in self.sources:
-            self.sources[query] = self._find(query)
+            self.sources[query] = self._find(query, subject)
         src = self.sources[query]
         # Video đã cắt gần hết thì tìm video khác
         if src and src.cursor > src.duration * (1 - SKIP_TAIL) - 3:
-            self.sources[query] = src = self._find(query)
+            self.sources[query] = src = self._find(query, subject)
         return src
 
-    def _find(self, query: str) -> Source | None:
+    def _find(self, query: str, subject: str) -> Source | None:
         try:
             with yt_dlp.YoutubeDL({**YDL_BASE, "extract_flat": "in_playlist"}) as ydl:
                 entries = (ydl.extract_info(f"ytsearch8:{query}", download=False) or {}).get("entries") or []
         except yt_dlp.utils.DownloadError:
             return None
-        ok = [e for e in entries if e and e.get("id") and not e.get("live_status") == "is_live"
+        ok = [e for e in entries if e and e.get("id") and e["id"] not in self.rejected_ids
+              and not e.get("live_status") == "is_live"
               and MIN_SOURCE_SEC <= (e.get("duration") or 0) <= MAX_SOURCE_SEC]
         # Ưu tiên video có tên game/phim trong tiêu đề, rồi tới video chưa dùng
-        subj = self.subject.lower()
-        ok.sort(key=lambda e: (subj not in (e.get("title") or "").lower(), e["id"] in self.used_ids))
+        subj = subject.lower()
+        ok.sort(key=lambda e: (not _title_matches(e.get("title") or "", subj), e["id"] in self.used_ids))
         for e in ok[:4]:
             src = self._resolve(e["id"])
             if src:
@@ -78,15 +83,35 @@ class FootageFinder:
             return None
         return Source(video_id, fmt["url"], fmt.get("http_headers") or {}, float(info["duration"]))
 
-    def fetch(self, query: str, out: Path, duration: float, size: tuple[int, int]) -> float | None:
-        """Cắt một đoạn dài `duration` giây thành clip dọc `out`. Trả về độ dài clip, None nếu thất bại."""
-        for q in (query, f"{self.subject} official trailer"):
-            src = self.source_for(q)
-            if src and _cut(src, src.cursor, duration, out, size):
+    def fetch(self, query: str, out: Path, duration: float, size: tuple[int, int],
+              subject: str | None = None, check: Callable[[Path], bool] | None = None) -> tuple[float, str] | None:
+        """Cắt một đoạn dài `duration` giây thành clip dọc `out`, qua được bước chấm độ khớp `check` nếu có.
+        Trả về (độ dài clip, id video YouTube), None nếu thất bại."""
+        subject = subject or self.subject
+        queries = (query, f"{subject} official trailer") if subject else (query,)
+        rejected = 0
+        for q in queries:
+            while rejected < RELEVANCE_MAX_TRIES:
+                src = self.source_for(q, subject)
+                if not src or not _cut(src, src.cursor, duration, out, size):
+                    break
                 # Nhảy thêm một khoảng để hai beat liên tiếp không quá giống nhau
                 src.cursor += duration + max(2.0, src.duration * 0.03)
-                return duration
+                if check is None or check(out):
+                    return duration, src.id
+                # Video lệch nội dung: bỏ hẳn video này, tìm video khác cho cùng truy vấn
+                out.unlink(missing_ok=True)
+                rejected += 1
+                self.rejected_ids.add(src.id)
+                self.sources[q] = self._find(q, subject)
         return None
+
+def _title_matches(title: str, subject: str) -> bool:
+    """Tiêu đề chứa tên tác phẩm; so theo từ để "Gears of War: E-Day" khớp "Gears of War E-Day Trailer"."""
+    if not subject:
+        return True
+    norm = lambda s: " ".join("".join(c if c.isalnum() else " " for c in s.lower()).split())
+    return norm(subject) in norm(title)
 
 
 def _cut(src: Source, start: float, duration: float, out: Path, size: tuple[int, int]) -> bool:

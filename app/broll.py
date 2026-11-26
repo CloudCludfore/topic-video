@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import httpx
 
-from .config import PEXELS_API_KEY
+from .config import PEXELS_API_KEY, RELEVANCE_MAX_TRIES
 from .tts import Cue
 
 SEARCH_URL = "https://api.pexels.com/videos/search"
@@ -23,30 +24,37 @@ class Beat:
     query: str
     video: Path | None = None
     video_duration: float | None = None  # 0 = không rõ độ dài
+    text: str = ""  # câu thoại ứng với beat, để chấm độ khớp và hiện khi sửa cảnh
+    kind: str = ""  # "footage" (YouTube) hoặc "broll" (Pexels)
+    source_id: str | int | None = None  # id video nguồn, để khi đổi clip không lấy lại đúng video cũ
+    score: float | None = None  # điểm khớp 0-10 của clip, None = chưa chấm được
 
 
-def sentence_starts(cues: list[Cue]) -> list[float]:
-    """Mốc bắt đầu từng câu, dựa vào dấu câu gốc mà words_to_cues đã gắn lại cho từng từ."""
-    starts: list[float] = []
+def sentences(cues: list[Cue]) -> list[tuple[float, str]]:
+    """(mốc bắt đầu, nội dung) từng câu, dựa vào dấu câu gốc mà words_to_cues đã gắn lại cho từng từ."""
+    out: list[tuple[float, list[str]]] = []
     new_sentence = True
     for cue in cues:
         for w in cue.words:
             if new_sentence:
-                starts.append(w.start)
+                out.append((w.start, []))
                 new_sentence = False
+            out[-1][1].append(w.text)
             if w.text.rstrip("\"')»”").endswith(SENTENCE_END):
                 new_sentence = True
-    return starts
+    return [(start, " ".join(words)) for start, words in out]
 
 
 def plan_beats(cues: list[Cue], queries: list[str], scene_end: float) -> list[Beat]:
     """Ghép truy vấn thứ i với câu thứ i; beat đầu luôn bắt đầu từ 0 để không bị khung trống."""
     beats: list[Beat] = []
-    for start, query in zip(sentence_starts(cues), queries):
+    for (start, text), query in zip(sentences(cues), queries):
         query = query.strip()
         if not query or (beats and start - beats[-1].start < MIN_BEAT_SEC):
+            if beats:  # câu bị gộp vào beat trước thì nội dung cũng gộp theo
+                beats[-1].text = f"{beats[-1].text} {text}"
             continue
-        beats.append(Beat(0.0 if not beats else start, 0.0, query))
+        beats.append(Beat(0.0 if not beats else start, 0.0, query, text=text))
     for a, b in zip(beats, beats[1:]):
         a.end = b.start
     if beats:
@@ -56,15 +64,16 @@ def plan_beats(cues: list[Cue], queries: list[str], scene_end: float) -> list[Be
     for b in beats:
         if b.end - b.start > MAX_BEAT_SEC:
             mid = (b.start + b.end) / 2
-            result += [Beat(b.start, mid, b.query), Beat(mid, b.end, b.query)]
+            result += [Beat(b.start, mid, b.query, text=b.text), Beat(mid, b.end, b.query, text=b.text)]
         else:
             result.append(b)
     return result
 
 
 def fetch_broll(query: str, out: Path, min_duration: float, used: set[int],
-                size: tuple[int, int]) -> float | None:
-    """Tải clip phù hợp nhất (chưa dùng trong video này). Trả về độ dài clip, None nếu không có."""
+                size: tuple[int, int], check: Callable[[Path], bool] | None = None) -> tuple[float, int] | None:
+    """Tải clip phù hợp nhất (chưa dùng trong video này), qua được bước chấm độ khớp `check` nếu có.
+    Trả về (độ dài clip, id Pexels), None nếu không có."""
     if not PEXELS_API_KEY:
         return None
     try:
@@ -78,12 +87,28 @@ def fetch_broll(query: str, out: Path, min_duration: float, used: set[int],
     videos = [v for v in videos if v.get("id") not in used]
     # Giữ thứ tự liên quan của Pexels, chỉ đẩy clip quá ngắn (phải lặp lại) xuống cuối
     videos.sort(key=lambda v: (v.get("duration") or 0) < min_duration)
+    cand = out.with_name("tmp_" + out.name)
+    rejected = 0
     for v in videos:
         f = _pick_file(v.get("video_files", []), size)
-        if f and _download(f["link"], out):
-            used.add(v["id"])
-            return float(v.get("duration") or 0)
+        if not f or not _download(f["link"], cand):
+            continue
+        used.add(v["id"])  # clip bị loại cũng không thử lại ở beat khác
+        if check and not check(cand):
+            cand.unlink(missing_ok=True)
+            rejected += 1
+            if rejected >= RELEVANCE_MAX_TRIES:
+                return None
+            continue
+        cand.replace(out)
+        return float(v.get("duration") or 0), v["id"]
     return None
+
+
+def beat_to_dict(b: Beat) -> dict:
+    return {"start": b.start, "end": b.end, "query": b.query, "text": b.text, "kind": b.kind,
+            "video": b.video.name if b.video else None, "video_duration": b.video_duration,
+            "source_id": b.source_id, "score": b.score}
 
 
 def _pick_file(files: list[dict], size: tuple[int, int]) -> dict | None:

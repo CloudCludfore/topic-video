@@ -104,7 +104,7 @@ export const KenBurns = ({ src, index, frames }: { src: string; index: number; f
 
 // ---------- Phụ đề kiểu TikTok ----------
 
-type Page = { start: number; end: number; words: Word[] };
+export type Page = { start: number; end: number; words: Word[] };
 
 /** Chia mỗi dòng phụ đề thành các "trang" 1-3 từ, ngắt thêm sau dấu phẩy. */
 const toPages = (cues: Cue[], maxWords = 3): Page[] => {
@@ -124,12 +124,8 @@ const toPages = (cues: Cue[], maxWords = 3): Page[] => {
   return pages;
 };
 
-export const Subtitles = ({ cues, keywords, top = SUBTITLE_TOP }: {
-  cues: Cue[]; keywords?: string[] | null; top?: number;
-}) => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const t = frame / fps;
+/** Trang phụ đề đang hiện ở giây `t` (dùng chung cho các template tự vẽ phụ đề), null nếu đang lặng. */
+export const currentPage = (cues: Cue[], t: number): Page | null => {
   const pages = toPages(cues);
   let idx = -1;
   for (let i = 0; i < pages.length; i++) if (pages[i].start <= t) idx = i;
@@ -138,7 +134,17 @@ export const Subtitles = ({ cues, keywords, top = SUBTITLE_TOP }: {
   const next = pages[idx + 1];
   // Giữ trang tới khi trang sau bắt đầu (nếu gần), tránh phụ đề nhấp nháy giữa các từ
   const until = next && next.start - page.end < 0.6 ? next.start : page.end + 0.25;
-  if (t >= until) return null;
+  return t < until ? page : null;
+};
+
+export const Subtitles = ({ cues, keywords, top = SUBTITLE_TOP }: {
+  cues: Cue[]; keywords?: string[] | null; top?: number;
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = frame / fps;
+  const page = currentPage(cues, t);
+  if (!page) return null;
 
   const emphasized = keywordWords(cues, keywords);
   const enter = spring({ frame: frame - page.start * fps, fps, config: { damping: 200, stiffness: 300 } });

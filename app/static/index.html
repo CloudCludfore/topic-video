@@ -25,13 +25,90 @@
   .err { color: var(--err); white-space: pre-wrap; }
   video { width:100%; border-radius:8px; margin-top:12px; background:#000; }
   .links a { color: var(--accent); margin-right: 16px; }
+  figure { margin: 16px 0 0; }
+  figcaption { font-weight:600; margin-bottom:6px; }
+  #thumb { width: 270px; max-width:100%; aspect-ratio: 9/16; object-fit: cover; border-radius:8px; display:block; }
+  .actions { display:flex; gap:12px; flex-wrap:wrap; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .hint { color: var(--muted); font-size:.9rem; margin: 6px 0 0; }
+  .scene { border-top:1px solid #3a4163; padding-top:12px; margin-top:16px; }
+  .scene h3 { margin:0; font-size:1rem; color:var(--muted); }
+  nav { display:flex; gap:16px; margin-top:8px; }
+  nav a { color: var(--accent); }
+  nav a[aria-current="page"] { color: var(--text); font-weight:700; text-decoration:none; }
+  .outputs { list-style:none; padding:0; margin:0; display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
+  .outputs a { display:block; color:var(--text); text-decoration:none; background:#11152a; border-radius:8px; overflow:hidden; }
+  .outputs a:hover, .outputs a:focus-visible { outline: 3px solid var(--accent); }
+  .outputs img, .outputs .noimg { width:100%; aspect-ratio:9/16; object-fit:cover; display:block; background:#0b0e1a; }
+  .outputs span { display:block; padding:8px; font-size:.9rem; }
+  .outputs small { display:block; padding:0 8px 8px; color:var(--muted); }
+  .tags { margin-top:16px; }
+  .tag-block { margin-top:12px; }
+  .tag-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .tag-head h3 { margin:0; font-size:1rem; }
+  .tag-head button { margin-top:0; padding:6px 14px; font-size:.9rem; }
+  .tag-block textarea { margin-top:6px; resize:vertical; }
+  .edit { margin-top:16px; }
+  .edit-scene { border-top:1px solid #3a4163; padding-top:12px; margin-top:12px; }
+  .edit-scene h3 { margin:0 0 6px; font-size:1rem; }
+  .edit-scene img { width:120px; aspect-ratio:9/16; object-fit:cover; border-radius:6px; display:block; }
+  .beat { display:grid; grid-template-columns: 120px 1fr; gap:12px; margin-top:10px; }
+  .beat video { width:120px; aspect-ratio:9/16; object-fit:cover; margin:0; }
+  .beat .noclip { width:120px; aspect-ratio:9/16; border-radius:6px; background:#0b0e1a; color:var(--muted);
+    display:flex; align-items:center; justify-content:center; text-align:center; font-size:.8rem; padding:6px; }
+  .beat p { margin:0 0 6px; }
+  .beat .actions button, .edit-scene .actions button { margin-top:8px; padding:6px 14px; font-size:.9rem; }
+  .score-low { color: var(--err); }
+  .notes { font-size:.9rem; }
+  .notes summary { cursor:pointer; font-weight:600; }
+  .notes ol { margin:8px 0 0; padding-left:20px; color:var(--muted); }
+  .notes li { margin:4px 0; }
+  .news-list { list-style:none; padding:0; margin:8px 0 0; max-height:320px; overflow:auto; }
+  .news-list li { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-top:1px solid #2a3150; }
+  .news-list input { width:auto; margin-top:4px; }
+  .news-list label { display:inline; font-weight:400; margin:0; }
+  .news-list small { color:var(--muted); display:block; }
+  .news-list a { color:var(--accent); }
+  .mix-list { display:grid; grid-template-columns: 1fr 1fr; gap:4px 12px; border:1px solid #3a4163; border-radius:8px; padding:8px 12px; margin:0; }
+  .mix-list legend { font-weight:600; padding:0 6px; }
+  .mix-list label { display:flex; gap:8px; align-items:center; font-weight:400; margin:0; }
+  .mix-list input { width:auto; }
   [hidden] { display:none !important; }
 </style>
+<link rel="stylesheet" href="robo.css">
 </head>
 <body>
 <main>
   <h1>Tạo video từ chủ đề</h1>
   <p class="sub">Nhập chủ đề, hệ thống sẽ viết kịch bản, đọc thuyết minh tiếng Việt, tạo ảnh minh họa và gắn phụ đề.</p>
+  <nav aria-label="Điều hướng">
+    <a href="#/" id="nav-create">Tạo video</a>
+    <a href="#/outputs" id="nav-outputs">Video đã tạo</a>
+    <a href="#/robo" id="nav-robo">Roblox Studio</a>
+  </nav>
+
+  <section class="card" id="list-view" hidden aria-labelledby="list-heading">
+    <h2 id="list-heading">Video đã tạo</h2>
+    <p class="hint" id="list-msg" role="status"></p>
+    <ul class="outputs" id="outputs"></ul>
+  </section>
+
+  <section id="robo-view" hidden aria-labelledby="robo-heading"></section>
+
+  <div id="create-view">
+
+  <details class="card notes">
+    <summary>Ý tưởng làm sau</summary>
+    <ol start="4">
+      <li>Chạy hàng loạt: xếp nhiều chủ đề vào hàng đợi (hiện JOB_LOCK chỉ cho 1 job một lúc).</li>
+      <li>Preset kênh: lưu sẵn giọng, template, phong cách, nhạc, hashtag cố định cho từng kênh.</li>
+      <li>Thêm phong cách nội dung: Phim/Anime, Công nghệ, Lịch sử/Bí ẩn.</li>
+      <li>Test hồi quy bằng pytest (chuẩn hóa lời đọc, plan_beats, parse RSS, thumbnail layout).</li>
+      <li>Tự đăng lên YouTube Shorts/TikTok, có bước duyệt trước khi đăng.</li>
+      <li>Bản đa ngôn ngữ: dịch kịch bản + giọng đọc tiếng Anh từ cùng một video.</li>
+      <li>So sánh A/B bản nháp và bản đã review của kịch bản.</li>
+    </ol>
+  </details>
 
   <form class="card" id="form">
     <label for="topic">Chủ đề</label>
@@ -47,6 +124,8 @@
         <select id="voice"></select>
       </div>
     </div>
+    <label for="style">Phong cách nội dung</label>
+    <select id="style"></select>
     <label for="renderer">Cách dựng video</label>
     <select id="renderer">
       <option value="ffmpeg">FFmpeg (nhanh)</option>
@@ -55,29 +134,98 @@
     <div id="template-wrap" hidden>
       <label for="template">Template video</label>
       <select id="template"></select>
+      <fieldset id="mix-wrap" class="mix-list" hidden>
+        <legend>Style dùng trong video mix</legend>
+        <p class="hint" style="grid-column:1/-1;margin:0">Không tích style nào thì máy tự mix. Mỗi cảnh một style, hai cảnh liền nhau không trùng.</p>
+      </fieldset>
     </div>
-    <button id="submit" type="submit">Tạo video</button>
+    <details id="news-wrap">
+      <summary>Chọn tin game làm dữ kiện (tùy chọn)</summary>
+      <p class="hint">Tin từ IGN, GameSpot, PC Gamer, Eurogamer, GameK. Tích tối đa 10 tin; kịch bản sẽ bám theo các tin này theo thứ tự.</p>
+      <div class="actions">
+        <button id="news-load" type="button" class="secondary">Tải tin mới</button>
+      </div>
+      <p class="hint" id="news-msg" role="status" aria-live="polite"></p>
+      <ul class="news-list" id="news-list" aria-label="Danh sách tin game"></ul>
+    </details>
+    <div class="actions">
+      <button id="submit" type="submit">Tạo nhanh</button>
+      <button id="sb-btn" type="button" class="secondary">Story board</button>
+    </div>
+    <p class="hint">Tạo nhanh: viết kịch bản và dựng video luôn. Story board: viết kịch bản trước để bạn xem và sửa từng cảnh.</p>
   </form>
 
+  <form class="card" id="storyboard" hidden aria-labelledby="sb-heading">
+    <h2 id="sb-heading">Story board</h2>
+    <p class="hint">Sửa tiêu đề, tiêu đề cảnh hoặc lời thuyết minh nếu cần, rồi bấm Tạo video.</p>
+    <label for="sb-title">Tiêu đề video</label>
+    <input id="sb-title" required maxlength="200">
+    <div id="sb-scenes"></div>
+    <div class="actions">
+      <button id="sb-submit" type="submit">Tạo video</button>
+      <button id="sb-cancel" type="button" class="secondary">Huỷ story board</button>
+    </div>
+  </form>
+  </div>
+
   <section class="card" id="status" hidden aria-live="polite">
+    <a href="#/outputs" id="back-list" hidden>← Danh sách video</a>
+    <div id="progress-wrap">
     <strong id="msg">Đang chờ...</strong>
     <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuemin="0" aria-valuemax="100" id="barwrap">
       <div id="bar"></div>
+    </div>
     </div>
     <p class="err" id="err" hidden></p>
     <div id="result" hidden>
       <h2 id="title"></h2>
       <video id="video" controls></video>
+      <figure id="thumb-wrap" hidden>
+        <figcaption>Thumbnail</figcaption>
+        <img id="thumb" alt="Ảnh thumbnail của video">
+      </figure>
+      <div id="regen-wrap" hidden>
+        <label for="thumb-mode">Kiểu ảnh nền thumbnail</label>
+        <select id="thumb-mode">
+          <option value="ai">AI tạo ảnh mới (bám theo cảnh quay nếu là game/phim)</option>
+          <option value="frame">Dùng nguyên khung hình thật từ video</option>
+        </select>
+        <div class="actions">
+          <button id="regen-thumb" type="button" class="secondary">Tạo lại thumbnail</button>
+        </div>
+        <p class="hint" id="regen-msg" role="status"></p>
+      </div>
+      <section class="edit" id="edit-wrap" hidden aria-labelledby="edit-heading">
+        <div class="tag-head">
+          <h2 id="edit-heading">Sửa từng cảnh</h2>
+          <button id="edit-toggle" type="button" class="secondary" aria-expanded="false" aria-controls="edit-body">Mở</button>
+        </div>
+        <div id="edit-body" hidden>
+          <p class="hint">Đổi clip/ảnh của cảnh chưa ưng, rồi bấm "Dựng lại video". Giọng đọc và các cảnh khác giữ nguyên.</p>
+          <div id="edit-scenes"></div>
+          <div class="actions">
+            <button id="edit-rerender" type="button">Dựng lại video</button>
+          </div>
+          <p class="hint" id="edit-msg" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+      <section class="tags" id="tags-wrap" hidden aria-labelledby="tags-heading">
+        <h2 id="tags-heading">Caption + hashtag</h2>
+        <div id="tags"></div>
+        <p class="hint" id="tags-msg" role="status"></p>
+      </section>
       <p class="links">
         <a id="dl-video" download>Tải video</a>
         <a id="dl-srt" download>Tải phụ đề (.srt)</a>
         <a id="dl-script" download>Tải kịch bản (.json)</a>
         <a id="dl-tags" download>Tải caption + hashtag</a>
+        <a id="dl-thumb" download hidden>Tải thumbnail (.jpg)</a>
       </p>
     </div>
   </section>
 </main>
 
+<script src="robo.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 
@@ -89,8 +237,23 @@ fetch("/api/voices").then(r => r.json()).then(voices => {
   }
 });
 // Template chỉ áp dụng khi dựng bằng Remotion
-const syncTemplate = () => { $("template-wrap").hidden = $("renderer").value !== "remotion"; };
+const syncTemplate = () => {
+  $("template-wrap").hidden = $("renderer").value !== "remotion";
+  $("mix-wrap").hidden = $("template").value !== "mix";
+};
 $("renderer").addEventListener("change", syncTemplate);
+$("template").addEventListener("change", syncTemplate);
+// Style đã tích cho template mix (rỗng = tự mix)
+const pickedStyles = () => $("template").value === "mix"
+  ? [...document.querySelectorAll("#mix-wrap input:checked")].map(c => c.value) : [];
+
+fetch("/api/styles").then(r => r.json()).then(styles => {
+  for (const [value, label] of Object.entries(styles)) {
+    const opt = document.createElement("option");
+    opt.value = value; opt.textContent = label;
+    $("style").append(opt);
+  }
+});
 
 Promise.all([
   fetch("/api/templates").then(r => r.json()),
@@ -100,25 +263,138 @@ Promise.all([
     const opt = document.createElement("option");
     opt.value = value; opt.textContent = label;
     $("template").append(opt);
+    if (value === "mix") continue;
+    const cb = el("input", { type: "checkbox", id: `mix-${value}`, value });
+    $("mix-wrap").append(el("label", { htmlFor: cb.id }, cb, document.createTextNode(label.split(" (")[0] + (label.includes("clip game/phim") ? " 🎬" : ""))));
   }
   $("renderer").value = cfg.renderer;
   $("template").value = cfg.template;
   syncTemplate();
 });
 
+let storyboard = null;  // { script, template, templates } của kịch bản đang được sửa
+
+const formBody = () => ({ topic: $("topic").value, num_scenes: +$("scenes").value, voice: $("voice").value,
+  renderer: $("renderer").value, template: $("template").value, templates: pickedStyles(), style: $("style").value, news: pickedNews() });
+
+// ---- Chọn tin game từ RSS ----
+let newsItems = [];
+const MAX_NEWS = 10;  // khớp max_length của news trong API
+const pickedNews = () => [...document.querySelectorAll("#news-list input:checked")].map(c => newsItems[+c.value]);
+
+function syncNewsLimit() {
+  const n = pickedNews().length;
+  document.querySelectorAll("#news-list input").forEach(c => { c.disabled = !c.checked && n >= MAX_NEWS; });
+  $("news-msg").textContent = n ? `Đã chọn ${n}/${MAX_NEWS} tin.` : "";
+}
+
+async function loadNews(refresh = false) {
+  const list = $("news-list");
+  $("news-load").disabled = true; $("news-msg").textContent = "Đang tải tin...";
+  try {
+    const res = await fetch(`/api/news${refresh ? "?refresh=true" : ""}`);
+    if (!res.ok) throw new Error(res.statusText);
+    newsItems = await res.json();
+    list.replaceChildren(...newsItems.map((n, k) => {
+      const cb = el("input", { type: "checkbox", id: `news-${k}`, value: String(k) });
+      cb.onchange = syncNewsLimit;
+      const date = n.published ? new Date(n.published).toLocaleString("vi-VN") : "";
+      const link = el("a", { href: n.link, target: "_blank", rel: "noopener noreferrer", textContent: "Mở bài" });
+      return el("li", {}, cb, el("div", {},
+        el("label", { htmlFor: cb.id, textContent: n.title }),
+        el("small", {}, `${n.source}${date ? " · " + date : ""} · `, link)));
+    }));
+    $("news-msg").textContent = newsItems.length ? "" : "Không tải được tin nào, thử lại sau.";
+  } catch (e) { $("news-msg").textContent = `Không tải được tin: ${e.message}`; }
+  finally { $("news-load").disabled = false; }
+}
+
+$("news-load").onclick = () => loadNews(true);
+// Mở khung lần đầu thì tự tải tin
+$("news-wrap").addEventListener("toggle", () => { if ($("news-wrap").open && !newsItems.length) loadNews(); });
+
+function setBusy(busy) {
+  for (const id of ["submit", "sb-btn", "sb-submit"]) $(id).disabled = busy;
+}
+
+function beginStatus(msg) {
+  setBusy(true);
+  $("status").hidden = false; $("result").hidden = true; $("err").hidden = true;
+  setProgress(0, msg);
+}
+
+async function post(url, body) {
+  const res = await fetch(url, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).detail;
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail) || res.statusText);
+  }
+  return (await res.json()).id;
+}
+
+// Template quyết định các field Claude điền vào kịch bản nên khoá lại khi đang sửa storyboard
+function closeStoryboard() {
+  storyboard = null;
+  $("storyboard").hidden = true;
+  $("template").disabled = false; $("style").disabled = false;
+  document.querySelectorAll("#mix-wrap input").forEach(c => { c.disabled = false; });
+}
+
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  $("submit").disabled = true;
-  $("status").hidden = false; $("result").hidden = true; $("err").hidden = true;
-  setProgress(0, "Đang gửi yêu cầu...");
+  closeStoryboard();
+  beginStatus("Đang gửi yêu cầu...");
+  try { trackCreate(await post("/api/jobs", formBody())); }
+  catch (err) { showError(err.message); }
+});
+
+$("sb-btn").addEventListener("click", async () => {
+  if (!$("form").reportValidity()) return;
+  closeStoryboard();
+  beginStatus("Đang viết kịch bản...");
+  const { topic, num_scenes, template, templates, style, news } = formBody();
   try {
-    const res = await fetch("/api/jobs", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ topic: $("topic").value, num_scenes: +$("scenes").value, voice: $("voice").value, renderer: $("renderer").value, template: $("template").value }),
-    });
-    if (!res.ok) throw new Error((await res.json()).detail?.toString() || res.statusText);
-    poll((await res.json()).id);
+    const id = await post("/api/storyboard", { topic, num_scenes, template, templates, style, news });
+    poll(id, (job) => showStoryboard(job.script, template, templates));
   } catch (err) { showError(err.message); }
+});
+
+function showStoryboard(script, template, templates) {
+  storyboard = { script, template, templates };
+  $("status").hidden = true;
+  $("sb-title").value = script.title;
+  const box = $("sb-scenes");
+  box.replaceChildren();
+  script.scenes.forEach((scene, i) => {
+    const wrap = document.createElement("div");
+    wrap.className = "scene";
+    wrap.innerHTML = `<h3>Cảnh ${i + 1}</h3>
+      <label for="sb-h-${i}">Tiêu đề cảnh</label><input id="sb-h-${i}" maxlength="120">
+      <label for="sb-n-${i}">Lời thuyết minh</label><textarea id="sb-n-${i}" rows="4" required></textarea>`;
+    box.append(wrap);
+    $(`sb-h-${i}`).value = scene.heading;
+    $(`sb-n-${i}`).value = scene.narration;
+  });
+  $("template").disabled = true; $("style").disabled = true;
+  document.querySelectorAll("#mix-wrap input").forEach(c => { c.disabled = true; });
+  $("storyboard").hidden = false;
+  setBusy(false);
+  $("sb-title").focus();
+}
+
+$("sb-cancel").addEventListener("click", closeStoryboard);
+
+$("storyboard").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const script = structuredClone(storyboard.script);
+  script.title = $("sb-title").value;
+  script.scenes.forEach((scene, i) => {
+    scene.heading = $(`sb-h-${i}`).value;
+    scene.narration = $(`sb-n-${i}`).value;
+  });
+  beginStatus("Đang gửi yêu cầu...");
+  try { trackCreate(await post("/api/jobs", { ...formBody(), template: storyboard.template, templates: storyboard.templates, script })); }
+  catch (err) { showError(err.message); }
 });
 
 function setProgress(p, msg) {
@@ -129,22 +405,274 @@ function setProgress(p, msg) {
 
 function showError(msg) {
   $("err").textContent = msg; $("err").hidden = false;
-  $("msg").textContent = "Có lỗi xảy ra"; $("submit").disabled = false;
+  $("msg").textContent = "Có lỗi xảy ra"; setBusy(false);
 }
 
-async function poll(id) {
+const onCreateView = () => !location.hash.startsWith("#/outputs");
+
+function trackCreate(id) { creatingJob = id; poll(id); }
+
+async function poll(id, onDone) {
+  // Đang xem danh sách/chi tiết thì dừng cập nhật; quay lại màn chính route() sẽ poll tiếp
+  if (!onCreateView()) return;
   const job = await (await fetch(`/api/jobs/${id}`)).json();
+  if (!onCreateView()) return;
   setProgress(job.progress, job.message);
   if (job.status === "error") return showError(job.error);
-  if (job.status !== "done") return setTimeout(() => poll(id), 1500);
+  if (job.status !== "done") return setTimeout(() => poll(id, onDone), 1500);
+  if (onDone) return onDone(job);
+  showResult(id, job);
+}
+
+function showResult(id, job) {
   $("title").textContent = job.title || job.topic;
   $("video").src = `/api/jobs/${id}/video.mp4`;
   $("dl-video").href = `/api/jobs/${id}/video.mp4`;
   $("dl-srt").href = `/api/jobs/${id}/subtitles.srt`;
   $("dl-script").href = `/api/jobs/${id}/script.json`;
   $("dl-tags").href = `/api/jobs/${id}/hashtags.txt`;
-  $("result").hidden = false; $("submit").disabled = false;
+  // Thumbnail có thể không tạo được (lỗi ảnh nền); khi đó ẩn đi
+  const thumbUrl = `/api/jobs/${id}/thumbnail.jpg?t=${Date.now()}`;
+  $("thumb").onload = () => { $("thumb-wrap").hidden = false; $("dl-thumb").hidden = false; };
+  $("thumb").onerror = () => { $("thumb-wrap").hidden = true; $("dl-thumb").hidden = true; };
+  $("thumb").src = thumbUrl;
+  $("dl-thumb").href = `/api/jobs/${id}/thumbnail.jpg`;
+  currentJob = id; $("regen-wrap").hidden = false; $("regen-msg").textContent = "";
+  loadTags(id);
+  loadEdit(id);
+  $("result").hidden = false; setBusy(false);
 }
+
+// hashtags.txt: dòng tiêu đề, rồi các khối "[Nền tảng]\ncaption\nhashtag" cách nhau bởi dòng trống
+function parseTags(text) {
+  return text.replace(/\r/g, "").split(/\n\s*\n/)
+    .map(b => b.trim().match(/^\[(.+?)\]\n([\s\S]*)$/))
+    .filter(Boolean).map(m => ({ name: m[1], body: m[2].trim() }));
+}
+
+async function copyText(text, area) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    // Clipboard API chỉ chạy trên HTTPS/localhost; mở qua IP LAN thì copy kiểu cũ
+    area.select();
+    return document.execCommand("copy");
+  }
+}
+
+async function loadTags(id) {
+  const box = $("tags");
+  box.replaceChildren(); $("tags-msg").textContent = ""; $("tags-wrap").hidden = true;
+  const res = await fetch(`/api/jobs/${id}/hashtags.txt`).catch(() => null);
+  if (!res || !res.ok || currentJob !== id) return;
+  const blocks = parseTags(await res.text());
+  if (!blocks.length || currentJob !== id) return;
+  blocks.forEach((b, i) => {
+    const wrap = document.createElement("div"), head = document.createElement("div");
+    const h = document.createElement("h3"), btn = document.createElement("button");
+    const area = document.createElement("textarea");
+    wrap.className = "tag-block"; head.className = "tag-head";
+    h.textContent = b.name; h.id = `tag-h-${i}`;
+    btn.type = "button"; btn.className = "secondary"; btn.textContent = "Copy";
+    btn.setAttribute("aria-label", `Copy caption và hashtag ${b.name}`);
+    area.readOnly = true; area.rows = Math.min(6, b.body.split("\n").length + 1);
+    area.value = b.body; area.setAttribute("aria-labelledby", h.id);
+    btn.onclick = async () => {
+      const ok = await copyText(area.value, area);
+      $("tags-msg").textContent = ok ? `Đã copy ${b.name}` : "Không copy được, hãy chọn chữ và copy thủ công";
+    };
+    head.append(h, btn); wrap.append(head, area); box.append(wrap);
+  });
+  $("tags-wrap").hidden = false;
+}
+
+// ---- Sửa từng cảnh sau khi render ----
+let editBusy = false;
+const mediaUrl = (id, name) => `/api/jobs/${encodeURIComponent(id)}/media/${encodeURIComponent(name)}?t=${Date.now()}`;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function setEditBusy(busy, msg) {
+  editBusy = busy;
+  document.querySelectorAll("#edit-body button").forEach(b => { b.disabled = busy; });
+  if (msg !== undefined) $("edit-msg").textContent = msg;
+}
+
+async function editAction(id, url, body, okMsg) {
+  if (editBusy) return;
+  setEditBusy(true, "Đang xử lý...");
+  try {
+    const res = await fetch(url, { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body || {}) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    await loadEdit(id, true);
+    setEditBusy(false, okMsg + ' Bấm "Dựng lại video" để áp dụng.');
+  } catch (e) { setEditBusy(false, `Lỗi: ${e.message}`); }
+}
+
+function beatRow(id, i, j, b) {
+  const base = `/api/jobs/${encodeURIComponent(id)}/scenes/${i}/beats/${j}`;
+  const preview = b.video
+    ? el("video", { src: mediaUrl(id, b.video), muted: true, loop: true, playsInline: true, preload: "metadata",
+        controls: true, ariaLabel: `Clip beat ${j + 1} cảnh ${i + 1}` })
+    : el("div", { className: "noclip", textContent: "Không có clip, hiện ảnh minh họa" });
+  const score = el("small", { className: b.score != null && b.score < 5 ? "score-low" : "",
+    textContent: b.score != null ? `Điểm khớp: ${b.score}/10` : "Chưa chấm điểm" });
+  const qId = `q-${i}-${j}`;
+  const query = el("input", { id: qId, value: b.query || "", maxLength: 200 });
+  const replace = el("button", { type: "button", className: "secondary", textContent: "Đổi clip" });
+  replace.onclick = () => editAction(id, `${base}/replace`, { query: query.value }, `Đã đổi clip cảnh ${i + 1}.`);
+  const actions = el("div", { className: "actions" }, replace);
+  if (b.video) {
+    const drop = el("button", { type: "button", className: "secondary", textContent: "Bỏ clip, dùng ảnh" });
+    drop.onclick = () => editAction(id, `${base}/drop`, {}, `Đã bỏ clip cảnh ${i + 1}.`);
+    actions.append(drop);
+  }
+  const kind = b.kind === "footage" ? "Cảnh cắt từ YouTube" : "B-roll Pexels";
+  return el("div", { className: "beat" }, preview, el("div", {},
+    el("p", { textContent: `“${b.text || ""}”` }),
+    el("small", { textContent: `${kind} · ${b.start.toFixed(1)}s–${b.end.toFixed(1)}s` }), score,
+    el("label", { htmlFor: qId, textContent: "Truy vấn tìm clip" }), query, actions));
+}
+
+// Khớp NO_IMAGE_TEMPLATES trong pipeline.py
+const NO_IMAGE_TEMPLATES = ["gradient", "flow", "hud", "bauhaus", "aurora", "flat", "lineart", "isometric", "render3d",
+  "celboil", "liquid", "morph", "pixel"];
+
+function sceneBlock(id, i, s, template) {
+  const wrap = el("div", { className: "edit-scene" }, el("h3", { textContent: `Cảnh ${i + 1}: ${s.heading}` }));
+  if (s.image) wrap.append(el("img", { src: mediaUrl(id, s.image), alt: `Ảnh minh họa cảnh ${i + 1}` }));
+  // Các template này không hiện ảnh minh họa; template mix xét theo style riêng của cảnh
+  if (!NO_IMAGE_TEMPLATES.includes(s.style || template)) {
+    const pId = `p-${i}`;
+    const prompt = el("textarea", { id: pId, rows: 2, maxLength: 1000, value: s.image_prompt || "" });
+    const btn = el("button", { type: "button", className: "secondary", textContent: s.image ? "Đổi ảnh" : "Tạo ảnh" });
+    btn.onclick = () => editAction(id, `/api/jobs/${encodeURIComponent(id)}/scenes/${i}/image`,
+      { prompt: prompt.value }, `Đã tạo ảnh mới cảnh ${i + 1}.`);
+    wrap.append(el("label", { htmlFor: pId, textContent: "Mô tả ảnh (tiếng Anh)" }), prompt,
+      el("div", { className: "actions" }, btn));
+  }
+  s.beats.forEach((b, j) => wrap.append(beatRow(id, i, j, b)));
+  return wrap;
+}
+
+async function loadEdit(id, keepOpen = false) {
+  if (!keepOpen) {
+    $("edit-wrap").hidden = true; $("edit-body").hidden = true;
+    $("edit-toggle").textContent = "Mở"; $("edit-toggle").setAttribute("aria-expanded", "false");
+    $("edit-msg").textContent = "";
+  }
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/edit`).catch(() => null);
+  if (!res || !res.ok || currentJob !== id) return;
+  const info = await res.json();
+  const box = $("edit-scenes");
+  box.replaceChildren(...info.scenes.map((s, i) => sceneBlock(id, i, s, info.template)));
+  if (info.dirty && info.dirty.length && !keepOpen)
+    $("edit-msg").textContent = `Có thay đổi chưa dựng lại ở cảnh ${info.dirty.map(i => i + 1).join(", ")}.`;
+  $("edit-wrap").hidden = false;
+}
+
+$("edit-toggle").onclick = () => {
+  const open = $("edit-body").hidden;
+  $("edit-body").hidden = !open;
+  $("edit-toggle").textContent = open ? "Đóng" : "Mở";
+  $("edit-toggle").setAttribute("aria-expanded", String(open));
+};
+
+$("edit-rerender").onclick = async () => {
+  const id = currentJob;
+  if (!id || editBusy) return;
+  setEditBusy(true, "Đang gửi yêu cầu dựng lại...");
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/rerender`, { method: "POST" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000));
+      const job = await (await fetch(`/api/jobs/${encodeURIComponent(id)}`)).json();
+      if (currentJob !== id) return setEditBusy(false, "");
+      if (job.status === "error") throw new Error(job.error || job.message);
+      if (job.status === "done") break;
+      $("edit-msg").textContent = `${job.message} (${Math.round(job.progress * 100)}%)`;
+    }
+    $("video").src = `/api/jobs/${encodeURIComponent(id)}/video.mp4?t=${Date.now()}`;
+    await loadEdit(id, true);
+    setEditBusy(false, "Đã dựng lại video.");
+  } catch (e) { setEditBusy(false, `Lỗi: ${e.message}`); }
+};
+
+let currentJob = null;
+let creatingJob = null;  // job đang tạo ở màn chính, để quay lại màn chính vẫn thấy tiến độ/kết quả
+
+// Điều hướng đơn giản bằng hash: #/ màn tạo video, #/outputs danh sách, #/outputs/<id> chi tiết
+async function route() {
+  const [, page, id] = location.hash.replace(/^#/, "").split("/");
+  const isList = page === "outputs" && !id, isDetail = page === "outputs" && !!id, isRobo = page === "robo";
+  document.body.classList.toggle("wide", isRobo);
+  $("robo-view").hidden = !isRobo;
+  $("create-view").hidden = page === "outputs" || isRobo;
+  $("list-view").hidden = !isList;
+  $("back-list").hidden = !isDetail;
+  $("progress-wrap").hidden = isDetail;
+  for (const n of ["nav-create", "nav-outputs", "nav-robo"]) $(n).removeAttribute("aria-current");
+  $(isRobo ? "nav-robo" : page === "outputs" ? "nav-outputs" : "nav-create").setAttribute("aria-current", "page");
+  if (isRobo) { $("status").hidden = true; return window.roboStudio.open(decodeURIComponent(id || "")); }
+  window.roboStudio.close();
+  if (isList) { $("status").hidden = true; return loadOutputs(); }
+  if (isDetail) return openDetail(decodeURIComponent(id));
+  // Màn chính: chỉ hiện khung trạng thái của job đang tạo ở đây (nếu có)
+  $("status").hidden = !creatingJob;
+  if (creatingJob) { $("result").hidden = true; $("err").hidden = true; poll(creatingJob); }
+}
+
+async function loadOutputs() {
+  const list = $("outputs");
+  list.replaceChildren();
+  $("list-msg").textContent = "Đang tải...";
+  try {
+    const items = await (await fetch("/api/outputs")).json();
+    $("list-msg").textContent = items.length ? "" : "Chưa có video nào.";
+    for (const it of items) {
+      const li = document.createElement("li"), a = document.createElement("a");
+      a.href = `#/outputs/${encodeURIComponent(it.id)}`;
+      const cover = it.has_thumbnail ? document.createElement("img") : document.createElement("div");
+      if (it.has_thumbnail) { cover.src = `/api/jobs/${it.id}/thumbnail.jpg?t=${it.created}`; cover.alt = ""; cover.loading = "lazy"; }
+      else cover.className = "noimg";
+      const title = document.createElement("span"), date = document.createElement("small");
+      title.textContent = it.title;
+      date.textContent = new Date(it.created * 1000).toLocaleString("vi-VN");
+      a.append(cover, title, date); li.append(a); list.append(li);
+    }
+  } catch (e) { $("list-msg").textContent = `Không tải được danh sách: ${e.message}`; }
+}
+
+async function openDetail(id) {
+  $("status").hidden = false; $("result").hidden = true; $("err").hidden = true;
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+  if (!res.ok) { $("err").textContent = "Không tìm thấy video"; $("err").hidden = false; return; }
+  showResult(id, await res.json());
+}
+
+window.addEventListener("hashchange", route);
+route();
+$("regen-thumb").onclick = async () => {
+  if (!currentJob) return;
+  const btn = $("regen-thumb");
+  btn.disabled = true; $("regen-msg").textContent = "Đang tạo lại thumbnail...";
+  try {
+    const res = await fetch(`/api/jobs/${currentJob}/thumbnail`, { method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({ mode: $("thumb-mode").value }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    $("thumb").src = `/api/jobs/${currentJob}/thumbnail.jpg?t=${Date.now()}`;
+    $("regen-msg").textContent = "Đã tạo lại thumbnail";
+  } catch (e) {
+    $("regen-msg").textContent = `Lỗi: ${e.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+};
 </script>
 </body>
 </html>

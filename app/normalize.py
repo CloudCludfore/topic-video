@@ -7,6 +7,7 @@ tương ứng để gán lại mốc thời gian sau khi TTS đọc xong.
 import difflib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from .config import PRONUNCIATIONS_FILE
@@ -235,6 +236,15 @@ def _attach(words: list[str], lead: str, trail: str) -> list[str]:
     return words
 
 
+def _match(entries, cores, i: int) -> tuple[int, list[str]] | None:
+    for keys, words, exact in entries:
+        seg = [c[1] for c in cores[i:i + len(keys)]]
+        if len(seg) == len(keys) and (
+                seg == keys if exact else [s.lower() for s in seg] == [k.lower() for k in keys]):
+            return len(keys), words
+    return None
+
+
 def prepare(narration: str, lexicon: dict[str, str] | None = None) -> Prepared:
     display = narration.split()
     cores = [_EDGE.match(t).groups() for t in display]
@@ -242,13 +252,7 @@ def prepare(narration: str, lexicon: dict[str, str] | None = None) -> Prepared:
     prep = Prepared(display, [])
     i = 0
     while i < len(display):
-        match = None
-        for keys, words, exact in entries:
-            seg = [c[1] for c in cores[i:i + len(keys)]]
-            if len(seg) == len(keys) and (
-                    seg == keys if exact else [s.lower() for s in seg] == [k.lower() for k in keys]):
-                match = (len(keys), words)
-                break
+        match = _match(entries, cores, i)
         if match:
             n, words = match
         else:
@@ -261,6 +265,76 @@ def prepare(narration: str, lexicon: dict[str, str] | None = None) -> Prepared:
         prep.groups.append((i, i + n, s0, len(prep.spoken)))
         i += n
     return prep
+
+
+# Cấu trúc âm tiết tiếng Việt (đã bỏ dấu thanh): phụ âm đầu + nguyên âm + phụ âm cuối
+_VI_SYLLABLE = re.compile(
+    r"(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdđghklmnprstvx])?[aăâeêioôơuưy]{1,3}(ch|nh|ng|[cmnpt])?")
+_TONE_MARKS = {"̀", "́", "̃", "̉", "̣"}
+
+
+def _strip_tones(s: str) -> str:
+    return unicodedata.normalize("NFC", "".join(
+        c for c in unicodedata.normalize("NFD", s) if c not in _TONE_MARKS))
+
+
+def _is_foreign(core: str) -> bool:
+    """Từ không đọc được như âm tiết tiếng Việt (Elden, iPhone, War); bỏ qua số và từ viết tắt (tự đánh vần)."""
+    if not core or any(c.isdigit() for c in core) or re.fullmatch(r"[A-Z]{1,4}", core):
+        return False
+    parts = [p for p in re.split(r"[-'’]", core) if p]
+    if not parts or not all(p.isalpha() for p in parts):
+        return False
+    return any(not _VI_SYLLABLE.fullmatch(_strip_tones(p.lower())) for p in parts)
+
+
+# Từ nối nằm giữa tên riêng ("Shadow of the Erdtree", "Lord of the Rings")
+_CONNECTORS = {"of", "the", "and", "a", "an", "to", "in", "on", "for", "at", "from"}
+
+
+def unknown_terms(narration: str, lexicon: dict[str, str] | None = None) -> list[str]:
+    """Từ/cụm tiếng Anh chưa có cách đọc (không nằm trong từ điển nào), để nhờ Claude phiên âm bổ sung.
+
+    Các từ viết hoa liền nhau được gom thành một cụm ("Elden Ring", "Gears of War") để phiên âm cả tên.
+    """
+    cores = [_EDGE.match(t).groups() for t in narration.split()]
+    entries = _lexicon_entries(lexicon)
+    terms: list[str] = []
+    run: list[str] = []
+    foreign = False
+
+    def end():
+        nonlocal foreign
+        while run and run[-1].lower() in _CONNECTORS:  # "Shadow of" -> "Shadow"
+            run.pop()
+        if run and foreign and " ".join(run) not in terms:
+            terms.append(" ".join(run))
+        run.clear()
+        foreign = False
+
+    i = 0
+    while i < len(cores):
+        match = _match(entries, cores, i)
+        if match:
+            end()
+            i += match[0]
+            continue
+        lead, core, trail = cores[i]
+        is_foreign = _is_foreign(core)
+        # Từ thường viết hoa ("Ring", "E-Day") chỉ nối vào cụm đang mở, không tự mở cụm
+        joins = run and (core[:1].isupper() or core.lower() in _CONNECTORS) and not any(c.isdigit() for c in core)
+        if lead:
+            end()
+        if is_foreign or joins:
+            run.append(core)
+            foreign = foreign or is_foreign
+        else:
+            end()
+        if trail:
+            end()
+        i += 1
+    end()
+    return terms
 
 
 def _norm(token: str) -> str:

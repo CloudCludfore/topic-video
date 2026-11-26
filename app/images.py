@@ -22,12 +22,18 @@ Size = tuple[int, int]
 
 
 def fetch_image(prompt: str, out_path: Path, seed: int, retries: int = 2,
-                style_suffix: str | None = None, size: Size = (VIDEO_W, VIDEO_H)) -> bool:
+                style_suffix: str | None = None, size: Size = (VIDEO_W, VIDEO_H),
+                ref_images: list[Path] | None = None) -> bool:
+    """ref_images: ảnh tham chiếu gửi kèm cho Gemini (Pollinations không hỗ trợ nên bỏ qua)."""
     suffix = style_suffix if style_suffix is not None else STYLE_SUFFIX
     if size[1] > size[0]:
         suffix += PORTRAIT_SUFFIX
-    if IMAGE_BACKEND == "gemini" and _fetch_gemini(prompt, out_path, retries, suffix, size):
-        return True
+    if IMAGE_BACKEND == "gemini":
+        if ref_images and _fetch_gemini(prompt, out_path, retries, suffix, size, ref_images):
+            return True
+        # Có ảnh tham chiếu mà vẫn lỗi (proxy không nhận ảnh, bị chặn...) thì thử lại chỉ với chữ
+        if _fetch_gemini(prompt, out_path, retries, suffix, size):
+            return True
     return _fetch_pollinations(prompt, out_path, seed, retries, suffix, size)
 
 
@@ -35,13 +41,19 @@ def _aspect_ratio(size: Size) -> str:
     return "9:16" if size[1] > size[0] else "16:9"
 
 
-def _fetch_gemini(prompt: str, out_path: Path, retries: int, suffix: str, size: Size) -> bool:
+def _fetch_gemini(prompt: str, out_path: Path, retries: int, suffix: str, size: Size,
+                  ref_images: list[Path] | None = None) -> bool:
     if not GEMINI_IMAGE_API_KEY:
         return False
     url = f"{GEMINI_IMAGE_BASE_URL.rstrip('/')}/v1beta/models/{GEMINI_IMAGE_MODEL}:generateContent"
     headers = {"Authorization": f"Bearer {GEMINI_IMAGE_API_KEY}"}
+    parts: list[dict] = [
+        {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p.read_bytes()).decode()}}
+        for p in ref_images or [] if p.exists()
+    ]
+    parts.append({"text": prompt + suffix})
     body = {
-        "contents": [{"role": "user", "parts": [{"text": prompt + suffix}]}],
+        "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
             "responseModalities": ["IMAGE"],
             "imageConfig": {"aspectRatio": _aspect_ratio(size)},

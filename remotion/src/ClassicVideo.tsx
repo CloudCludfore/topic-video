@@ -15,7 +15,7 @@ export const ClassicVideo = (props: VideoProps) => (
   />
 );
 
-const Scene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
+export const Scene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
   <AbsoluteFill style={{ backgroundColor: "#000" }}>
     {/* Ảnh AI nằm dưới cùng, lộ ra ở những beat không tìm được b-roll */}
     {scene.image ? <KenBurns src={scene.image} index={index} frames={frames} /> : null}

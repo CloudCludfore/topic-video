@@ -15,7 +15,7 @@ export const MemeVideo = (props: VideoProps) => (
   />
 );
 
-const MemeScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
+export const MemeScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
   <AbsoluteFill style={{ backgroundColor: "#000" }}>
     {/* Ảnh meme AI nằm dưới, b-roll phủ lên theo từng câu; beat không có clip thì lộ ảnh */}
     {scene.image ? <KenBurns src={scene.image} index={index} frames={frames} /> : null}

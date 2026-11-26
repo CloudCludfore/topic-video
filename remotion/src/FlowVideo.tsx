@@ -14,7 +14,7 @@ export const FlowVideo = (props: VideoProps) => (
   />
 );
 
-const FlowScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => {
+export const FlowScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => {
   const frame = useCurrentFrame();
   return (
     <AbsoluteFill>

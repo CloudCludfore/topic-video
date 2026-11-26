@@ -64,7 +64,7 @@ export const AnimatedBackground = ({
 export const alpha = (a: number) => Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, "0");
 
 /** Âm lượng giọng đọc tại frame hiện tại, chuẩn hóa 0..1 (0 khi chưa nạp xong hoặc hết audio). */
-const useVoiceEnergy = (audio: string): number => {
+export const useVoiceEnergy = (audio: string): number => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const data = useAudioData(staticFile(audio));
@@ -214,10 +214,10 @@ export const findStatStart = (cues: Cue[], stat: string): number | null => {
 
 // ---------- Con số chạy từ 0 lên giá trị thật ----------
 
-type ParsedStat = { prefix: string; value: number; decimals: number; sep: string; suffix: string; thousands: string | null };
+export type ParsedStat = { prefix: string; value: number; decimals: number; sep: string; suffix: string; thousands: string | null };
 
 /** "90%" -> 90, "1,5 tỷ" -> 1.5 (dấu phẩy thập phân), "10.000" -> 10000 (dấu chấm phân cách nghìn). */
-const parseStat = (stat: string): ParsedStat | null => {
+export const parseStat = (stat: string): ParsedStat | null => {
   const m = stat.match(/^(.*?)(\d+(?:[.,]\d+)*)(.*)$/);
   if (!m) return null;
   const [, prefix, num, suffix] = m;
@@ -231,7 +231,7 @@ const parseStat = (stat: string): ParsedStat | null => {
   return { prefix, value: Number(num), decimals: 0, sep: "", suffix, thousands: null };
 };
 
-const formatStat = (p: ParsedStat, v: number) => {
+export const formatStat = (p: ParsedStat, v: number) => {
   let s = v.toFixed(p.decimals);
   if (p.decimals) s = s.replace(".", p.sep);
   if (p.thousands) s = Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, p.thousands);

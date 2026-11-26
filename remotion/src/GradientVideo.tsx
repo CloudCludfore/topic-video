@@ -12,7 +12,7 @@ export const GradientVideo = (props: VideoProps) => (
   />
 );
 
-const GradientScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
+export const GradientScene = ({ scene, index, frames }: { scene: SceneData; index: number; frames: number }) => (
   <AbsoluteFill>
     {/* Không truyền palette: dùng bảng màu theo chủ đề video, mỗi cảnh xoay thứ tự đốm sáng */}
     <VoiceBackground audio={scene.audio} seed={index} />

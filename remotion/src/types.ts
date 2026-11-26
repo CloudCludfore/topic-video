@@ -18,6 +18,7 @@ export type SceneData = {
   captionJoke?: string | null; // template "meme": câu chêm hài giữa cảnh
   broll?: BrollBeat[] | null; // template "classic": clip stock đổi theo từng câu
   keywordEmojis?: string[] | null; // emoji cho từng keyword, cùng thứ tự
+  style?: string | null; // template "mix": id style của riêng cảnh này
 };
 
 // Nhóm chủ đề: tech = mưa mã nhị phân + glitch, nature = lá rơi, còn lại = hạt sáng bokeh

@@ -11,6 +11,8 @@ CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5")
 # "api": gọi Anthropic API bằng ANTHROPIC_API_KEY
 # "auto": có API key thì dùng api, không thì cli
 SCRIPT_BACKEND = os.getenv("SCRIPT_BACKEND", "auto").lower()
+# Viết kịch bản 3 bước (dàn ý -> nháp -> tự review); "0" để chỉ gọi Claude 1 lần (nhanh hơn ~3 lần)
+SCRIPT_MULTISTEP = os.getenv("SCRIPT_MULTISTEP", "1") != "0"
 # Model cho backend cli (vd: opus, sonnet); để trống thì dùng model mặc định của Claude Code
 CLAUDE_CLI_MODEL = os.getenv("CLAUDE_CLI_MODEL", "")
 
@@ -21,7 +23,8 @@ CLAUDE_CLI_AUTH_TOKEN = os.getenv("CLAUDE_CLI_AUTH_TOKEN", "") or os.getenv("CLI
 CLAUDE_CLI_OPUS_MODEL = os.getenv("CLAUDE_CLI_OPUS_MODEL", "claude-opus-5.5")
 CLAUDE_CLI_SONNET_MODEL = os.getenv("CLAUDE_CLI_SONNET_MODEL", "claude-sonnet-5")
 CLAUDE_CLI_HAIKU_MODEL = os.getenv("CLAUDE_CLI_HAIKU_MODEL", "claude-haiku-4.5")
-# Template video: classic | gradient | flow | meme (chỉ áp dụng khi RENDERER=remotion)
+# Template video: classic | gradient | flow | meme | hud | bauhaus | aurora | flat | lineart | isometric | render3d
+# | celboil | collage | liquid | morph | hanazi | paperclip | pixel | mix (chỉ áp dụng khi RENDERER=remotion)
 DEFAULT_TEMPLATE = os.getenv("DEFAULT_TEMPLATE", "classic").lower()
 # Cách tạo ảnh minh họa: "gemini" (qua CLIProxyAPI) hoặc "pollinations" (miễn phí, không cần key)
 IMAGE_BACKEND = os.getenv("IMAGE_BACKEND", "gemini").lower()
@@ -63,6 +66,13 @@ SFX_DIR = ROOT / "assets" / "sfx"
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
 # Cắt cảnh thật (trailer/gameplay) từ YouTube bằng yt-dlp cho chủ đề game/phim; "0" để tắt
 FOOTAGE_ENABLED = os.getenv("FOOTAGE_ENABLED", "1") != "0"
+# Chấm độ khớp clip với câu thoại bằng Gemini vision trước khi dùng; "0" để tắt
+RELEVANCE_ENABLED = os.getenv("RELEVANCE_ENABLED", "1") != "0"
+RELEVANCE_MODEL = os.getenv("RELEVANCE_MODEL", "gemini-3-flash")
+# Điểm 0-10; clip dưới mức này bị loại và tìm clip khác
+RELEVANCE_MIN_SCORE = float(os.getenv("RELEVANCE_MIN_SCORE", "5"))
+# Số clip bị loại tối đa cho mỗi câu trước khi bỏ cuộc (beat đó sẽ hiện ảnh AI)
+RELEVANCE_MAX_TRIES = int(os.getenv("RELEVANCE_MAX_TRIES", "3"))
 # Từ điển phát âm riêng: {"Elden Ring": "en đần rinh"}; ưu tiên hơn phiên âm Claude sinh ra
 PRONUNCIATIONS_FILE = ROOT / os.getenv("PRONUNCIATIONS_FILE", "assets/pronunciations.json")
 OUTPUT_DIR = (ROOT / os.getenv("OUTPUT_DIR", "output")).resolve()

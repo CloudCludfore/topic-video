@@ -42,12 +42,26 @@ const punchTriggers = (scene: SceneData, index: number): number[] => {
   return result;
 };
 
+/** Màu thanh chương; mặc định hợp nền tối, template nền sáng truyền bảng màu riêng. */
+export type ChapterColors = {
+  track: string; done: string; current: string; glow: boolean;
+  labelBg: string; labelText: string; labelNum: string; radius: number;
+};
+
+const DARK_CHAPTER: ChapterColors = {
+  track: "rgba(255,255,255,0.22)", done: ACCENT, current: HILITE, glow: true,
+  labelBg: "rgba(10,12,24,0.7)", labelText: "#fff", labelNum: HILITE, radius: 5,
+};
+
 type ShellProps = VideoProps & {
   background: string;
+  chapterColors?: ChapterColors;
+  // false: bỏ rung + chớp trắng ở câu hook/con số (template cần chuyển động êm, không overshoot)
+  punch?: boolean;
   renderScene: (scene: SceneData, index: number, frames: number) => React.ReactNode;
 };
 
-export const VideoShell = ({ title, scenes, music, musicVolume, sfx, theme, background, renderScene }: ShellProps) => {
+export const VideoShell = ({ title, scenes, music, musicVolume, sfx, theme, background, punch = true, chapterColors = DARK_CHAPTER, renderScene }: ShellProps) => {
   const frames = scenes.map(sceneFrames);
   const starts: number[] = [];
   frames.reduce((acc, f) => { starts.push(acc); return acc + f; }, INTRO);
@@ -64,7 +78,9 @@ export const VideoShell = ({ title, scenes, music, musicVolume, sfx, theme, back
     items.push(transitionAt(i));
     items.push(
       <TransitionSeries.Sequence key={`s${i}`} durationInFrames={frames[i] + TRANSITION}>
-        <Punch triggers={punchTriggers(scene, i)}>{renderScene(scene, i, frames[i])}</Punch>
+        {punch
+          ? <Punch triggers={punchTriggers(scene, i)}>{renderScene(scene, i, frames[i])}</Punch>
+          : renderScene(scene, i, frames[i])}
       </TransitionSeries.Sequence>,
     );
   });
@@ -88,7 +104,7 @@ export const VideoShell = ({ title, scenes, music, musicVolume, sfx, theme, back
         <AbsoluteFill style={{ backgroundColor: background }}>
           <TransitionSeries>{items}</TransitionSeries>
           <Sequence from={INTRO} durationInFrames={outroStart - INTRO}>
-            <ChapterBar scenes={scenes} frames={frames} />
+            <ChapterBar scenes={scenes} frames={frames} colors={chapterColors} />
           </Sequence>
           {music ? <BackgroundMusic src={music} volume={musicVolume ?? 0.18} speech={speech} /> : null}
           {sfx?.whoosh ? [...starts, outroStart].map((s, i) => (
@@ -136,7 +152,7 @@ const BackgroundMusic = ({ src, volume, speech }: {
 // ---------- Thanh tiến độ chia chương ----------
 
 /** Mỗi cảnh một đoạn, rộng theo thời lượng; kèm nhãn "2/5 · tên cảnh" hiện vài giây đầu mỗi cảnh. */
-const ChapterBar = ({ scenes, frames }: { scenes: SceneData[]; frames: number[] }) => {
+const ChapterBar = ({ scenes, frames, colors: c }: { scenes: SceneData[]; frames: number[]; colors: ChapterColors }) => {
   const frame = useCurrentFrame();
   const total = frames.reduce((a, b) => a + b, 0);
   let acc = 0;
@@ -155,11 +171,11 @@ const ChapterBar = ({ scenes, frames }: { scenes: SceneData[]; frames: number[] 
       <div style={{ position: "absolute", top: 14, left: 24, right: 24, height: 10, display: "flex", gap: 8 }}>
         {segs.map((s, i) => (
           <div key={i} style={{
-            flex: s.f / total, height: "100%", borderRadius: 5, overflow: "hidden", background: "rgba(255,255,255,0.22)",
+            flex: s.f / total, height: "100%", borderRadius: c.radius, overflow: "hidden", background: c.track,
           }}>
             <div style={{
-              width: `${s.fill * 100}%`, height: "100%", background: i === current ? HILITE : ACCENT,
-              boxShadow: i === current ? `0 0 12px ${HILITE}` : "none",
+              width: `${s.fill * 100}%`, height: "100%", background: i === current ? c.current : c.done,
+              boxShadow: i === current && c.glow ? `0 0 12px ${c.current}` : "none",
             }} />
           </div>
         ))}
@@ -167,11 +183,11 @@ const ChapterBar = ({ scenes, frames }: { scenes: SceneData[]; frames: number[] 
       <div style={{
         position: "absolute", top: 40, left: 24, opacity: label,
         transform: `translateY(${(1 - label) * -12}px)`,
-        padding: "6px 16px", borderRadius: 12, background: "rgba(10,12,24,0.7)",
-        fontFamily: FONT, fontSize: 28, fontWeight: 700, color: "#fff", whiteSpace: "nowrap",
+        padding: "6px 16px", borderRadius: c.radius * 2.4, background: c.labelBg,
+        fontFamily: FONT, fontSize: 28, fontWeight: 700, color: c.labelText, whiteSpace: "nowrap",
         maxWidth: 900, overflow: "hidden", textOverflow: "ellipsis",
       }}>
-        <span style={{ color: HILITE }}>{current + 1}/{scenes.length}</span> · {scenes[current].heading}
+        <span style={{ color: c.labelNum }}>{current + 1}/{scenes.length}</span> · {scenes[current].heading}
       </div>
     </>
   );
