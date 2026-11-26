@@ -22,6 +22,11 @@ from projects import FPS, ProjectError, duration, project_dir, state_dir
 PYTHON = os.getenv("ROBO_PYTHON") or getattr(sys, "_base_executable", "") or sys.executable
 LUFS_TARGET = -15.0
 LUFS_TOL = 1.5  # lệch quá mức này thì UI đánh dấu
+# Nhạc nền: make_audio.py của mỗi project chỉ chuẩn hoá theo đỉnh, nên bản phối thưa/nhiều đoạn lặng ra nhỏ hơn.
+# Trước khi mix, đưa bgm.wav về BGM_REF LUFS (mức bgm của khong_trong_luc) rồi giảm MUSIC_DB để nằm dưới giọng.
+BGM_REF = -17.7
+MUSIC_DB = -8.0  # trước đây -10 dB; nâng 2 dB vì nhạc nghe hơi nhỏ
+BGM_MAX_GAIN = 8.0  # giới hạn bù để file gần như lặng không bị đẩy lên quá
 STEPS = ("make", "mix", "captions")
 
 FILES = {  # key -> đường dẫn trong project
@@ -125,9 +130,16 @@ def _mix_line(job: Job, line: str) -> None:
         _tick(job)
 
 
-def _mix_cmd(dur: float, out: Path) -> list[str]:
+def music_gain(bgm_lufs: float | None) -> float:
+    """dB áp cho bgm trong mix: chuẩn hoá về BGM_REF rồi cộng MUSIC_DB (không đo được thì chỉ MUSIC_DB)."""
+    if bgm_lufs is None:
+        return MUSIC_DB
+    return round(MUSIC_DB + max(-BGM_MAX_GAIN, min(BGM_MAX_GAIN, BGM_REF - bgm_lufs)), 1)
+
+
+def _mix_cmd(dur: float, out: Path, music_db: float = MUSIC_DB) -> list[str]:
     fc = (f"[0]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur={dur},asplit=2[v][key];"
-          "[1]volume=-10dB[m];"
+          f"[1]volume={music_db}dB[m];"
           "[m][key]sidechaincompress=threshold=0.03:ratio=4:attack=20:release=350:makeup=1[md];"
           "[2]volume=-7dB[fx];"
           "[v][md][fx]amix=inputs=3:normalize=0,alimiter=limit=0.89[o]")
@@ -155,8 +167,13 @@ def start(project: str, step: str, after=None) -> Job:
         if not dur:
             raise ProjectError("Không đọc được DUR trong build2.py")
         tmp = state_dir(project) / "mix.tmp.m4a"  # ghi ra tạm, xong mới thay audio/mix.m4a
-        params |= {"duration": dur}
-        cmd, on_line = _mix_cmd(dur, tmp), _mix_line
+        try:
+            bgm_lufs = _loudness(d / FILES["bgm"])["i"]
+        except ProjectError:
+            bgm_lufs = None
+        gain = music_gain(bgm_lufs)
+        params |= {"duration": dur, "bgm_lufs": bgm_lufs, "music_db": gain}
+        cmd, on_line = _mix_cmd(dur, tmp, gain), _mix_line
 
         def on_end(job: Job, tmp=tmp, d=d):
             if job.status != "done" or not tmp.is_file():
@@ -184,9 +201,26 @@ def start(project: str, step: str, after=None) -> Job:
                 finally:
                     after(j)
         job.on_end = on_end
+        if step == "mix":
+            job.log.append(f"[runner] bgm {params['bgm_lufs']} LUFS -> nhạc {params['music_db']} dB trong mix")
         if saved:
             job.log.append(f"[runner] đã sao lưu {', '.join(saved)} vào output/robo/{project}/backup/")
         return _start(job, cmd, d, on_line)
+
+
+def _loudness(f: Path) -> dict:
+    r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(f), "-af", "ebur128=peak=true:framelog=quiet",
+                        "-f", "null", "-"], capture_output=True, timeout=300, creationflags=NOWIN)
+    out = r.stderr.decode("utf-8", errors="replace")
+    res: dict = {}
+    for line in out.splitlines()[-40:]:
+        for k, rx in LUFS_RE.items():
+            if m := rx.match(line):
+                res[k] = float(m.group(1))
+    if "i" not in res or res["i"] != res["i"] or res["i"] < -70:
+        last = out.strip().splitlines()[-1][:200] if out.strip() else f"mã thoát {r.returncode}"
+        raise ProjectError("ffmpeg ebur128 không trả kết quả: " + last)
+    return res
 
 
 def measure(project: str, target: str = "mix") -> dict:
@@ -197,17 +231,7 @@ def measure(project: str, target: str = "mix") -> dict:
     st = _stat(f)
     if not st:
         raise ProjectError(f"Chưa có {FILES[target]}")
-    r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(f), "-af", "ebur128=peak=true:framelog=quiet",
-                        "-f", "null", "-"], capture_output=True, timeout=300, creationflags=NOWIN)
-    out = r.stderr.decode("utf-8", errors="replace")
-    res: dict = {}
-    for line in out.splitlines()[-40:]:
-        for k, rx in LUFS_RE.items():
-            if m := rx.match(line):
-                res[k] = float(m.group(1))
-    if "i" not in res:
-        last = out.strip().splitlines()[-1][:200] if out.strip() else f"mã thoát {r.returncode}"
-        raise ProjectError("ffmpeg ebur128 không trả kết quả: " + last)
+    res = _loudness(f)
     res |= {"at": time.time(), "mtime_ns": st["mtime_ns"], "path": FILES[target]}
     s = _load(project)
     s.setdefault("lufs", {})[target] = res

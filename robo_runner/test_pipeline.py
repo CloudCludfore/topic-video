@@ -1016,4 +1016,12 @@ modelfwd._DOWN_AT = 0.0
 fsrv.shutdown()
 psrv.shutdown()
 
+# nhạc nền: chuẩn hoá theo LUFS của bgm.wav trước khi mix
+ok(audio.music_gain(audio.BGM_REF) == audio.MUSIC_DB, "bgm đúng mức chuẩn thì chỉ áp MUSIC_DB")
+ok(audio.music_gain(-20.0) == round(audio.MUSIC_DB + 2.3, 1), "bgm nhỏ hơn chuẩn 2.3 dB phải được bù 2.3 dB")
+ok(audio.music_gain(-60.0) == audio.MUSIC_DB + audio.BGM_MAX_GAIN, "bù tối đa BGM_MAX_GAIN")
+ok(audio.music_gain(None) == audio.MUSIC_DB, "không đo được bgm thì giữ MUSIC_DB")
+_fc = audio._mix_cmd(10.0, Path("x.m4a"), -5.7)
+ok("[1]volume=-5.7dB[m]" in _fc[_fc.index("-filter_complex") + 1], "mix phải dùng mức nhạc đã tính")
+
 print(f"OK {N} kiểm tra ({TMP})")
