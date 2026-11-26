@@ -1028,4 +1028,63 @@ ok(audio.music_gain(None) == audio.MUSIC_DB, "không đo được bgm thì giữ
 _fc = audio._mix_cmd(10.0, Path("x.m4a"), -5.7)
 ok("[1]volume=-5.7dB[m]" in _fc[_fc.index("-filter_complex") + 1], "mix phải dùng mức nhạc đã tính")
 
+# render full chia khung: chunk_render.py chèn frame_start/step, chỉ phần 0 ghi scene2.blend
+import subprocess as _sp  # noqa: E402
+import time as _time  # noqa: E402
+_cb = TMP / "chunk" / "build2.py"
+_cb.parent.mkdir()
+_cb.write_text(
+    "import os, types\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+    "_s = types.SimpleNamespace(frame_start=1, frame_step=1)\n"
+    "_r = lambda animation: print('RENDER', _s.frame_start, _s.frame_step)\n"
+    "bpy = types.SimpleNamespace(context=types.SimpleNamespace(scene=_s), ops=types.SimpleNamespace("
+    "wm=types.SimpleNamespace(save_as_mainfile=lambda filepath: print('SAVE', os.path.basename(filepath))),"
+    " render=types.SimpleNamespace(render=_r)))\n"
+    "bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'scene2.blend'))\n"
+    "if True:\n    bpy.ops.render.render(animation=True)\n", encoding="utf-8")
+ok(jobs.chunkable(_cb.parent), "build2.py đúng mẫu phải chia khung được")
+for _k, _want in ((0, "SAVE scene2.blend\nRENDER 1 3"), (2, "RENDER 3 3")):
+    _o = _sp.run([sys.executable, str(jobs.CHUNK_SCRIPT)], capture_output=True, text=True,
+                 env={**os.environ, "ROBO_BUILD2": str(_cb), "ROBO_CHUNK": f"{_k}/3"})
+    ok(_o.returncode == 0 and _o.stdout.strip() == _want, f"chunk {_k}/3: {_o.stdout!r} {_o.stderr[-300:]!r}")
+_cb.write_text("bpy.ops.render.render(animation=True)\n", encoding="utf-8")
+ok(not jobs.chunkable(_cb.parent), "build2.py khác mẫu (không ghi scene2.blend) -> render 1 tiến trình")
+
+# nhiều tiến trình trong một job: đếm khung từ mọi tiến trình, on_end gọi đúng một lần
+_ends = []
+
+
+def _saved(frames, rc=0, sleep=0.0):
+    code = "".join(f"print(\"Saved: 'o/{f:04d}.png'\", flush=True)\n" for f in frames)
+    return [sys.executable, "-c", f"import time\n{code}time.sleep({sleep})\nraise SystemExit({rc})"], None
+
+
+def _wait(j):
+    for _ in range(300):
+        if j.ended and not j.finishing:
+            return
+        _time.sleep(0.05)
+    raise AssertionError("job nhiều tiến trình không kết thúc")
+
+
+_j = Job("chunkok001", "mau", "full", {}, total=6)
+_j.on_end = _ends.append
+jobs._start_many(_j, [_saved([1, 4]), _saved([2, 5]), _saved([3, 6])], TMP, jobs._chunk_line)
+_wait(_j)
+ok(_j.status == "done" and _j.done == 6 and _j.progress == 1.0, f"3 phần xong: {_j.status} {_j.done}")
+ok(_ends == [_j], "on_end chỉ gọi một lần, khi mọi phần đã xong")
+ok(any(l.startswith("[2] Saved") for l in _j.log), "log phần phụ có tiền tố [k]")
+_j = Job("chunkerr01", "mau", "full", {}, total=6)
+_t0 = _time.time()
+jobs._start_many(_j, [_saved([1]), _saved([2], rc=3), _saved([3], sleep=60)], TMP, jobs._chunk_line)
+_wait(_j)
+ok(_j.status == "error" and _j.returncode == 3 and _time.time() - _t0 < 30,
+   f"một phần lỗi -> dừng phần còn lại, job lỗi: {_j.status} {_j.returncode}")
+_j = Job("chunkcan01", "mau", "full", {}, total=6)
+jobs._start_many(_j, [_saved([1], sleep=60), _saved([2], sleep=60)], TMP, jobs._chunk_line)
+_time.sleep(0.5)
+jobs.cancel(_j.id)
+_wait(_j)
+ok(_j.status == "cancelled" and all(p.poll() is not None for p in _j.procs), "hủy phải dừng mọi phần")
+
 print(f"OK {N} kiểm tra ({TMP})")

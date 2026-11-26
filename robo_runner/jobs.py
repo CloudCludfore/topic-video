@@ -18,6 +18,8 @@ from projects import (FPS, ProjectError, duration, frames_dir, load_test_status,
 BLENDER = os.getenv("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe")
 FFMPEG = os.getenv("FFMPEG_EXE") or shutil.which("ffmpeg") or "ffmpeg"
 MAX_LOG = 4000  # số dòng log giữ trong bộ nhớ cho mỗi job
+RENDER_PROCS = max(1, int(os.getenv("ROBO_RENDER_PROCS", "3")))  # số Blender render song song (render full)
+CHUNK_SCRIPT = Path(__file__).with_name("chunk_render.py")
 
 RENDERED_RE = re.compile(r"^rendered (s\d{2})\b")
 BUILT_RE = re.compile(r"^built (s\d{2})\b")
@@ -51,6 +53,8 @@ class Job:
     log: list = field(default_factory=list)
     log_offset: int = 0  # số dòng đầu đã bỏ khỏi bộ nhớ
     proc: subprocess.Popen | None = None
+    procs: list = field(default_factory=list)  # render full chia khung: mọi tiến trình (proc = cái đầu)
+    _lock: object = field(default_factory=threading.Lock)
     _tb_shot: str | None = None
     _ticks: collections.deque = field(default_factory=lambda: collections.deque(maxlen=31))
     on_end: object = None  # hàm gọi khi tiến trình kết thúc (job agent, mix)
@@ -84,21 +88,46 @@ def _env() -> dict:
 
 
 def _start(job: Job, cmd: list[str], cwd: Path, on_line, env: dict | None = None) -> Job:
+    return _start_many(job, [(cmd, env)], cwd, on_line)
+
+
+def _start_many(job: Job, cmds: list, cwd: Path, on_line) -> Job:
+    """Một job, một hoặc nhiều tiến trình [(cmd, env)]. Có >1 tiến trình thì gọi on_line(job, line, k)."""
     logdir = state_dir(job.project) / "logs"
     logdir.mkdir(exist_ok=True)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    job.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, env={**_env(), **(env or {})}, creationflags=flags)
+    try:
+        for cmd, env in cmds:
+            job.procs.append(subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                              stdin=subprocess.DEVNULL, env={**_env(), **(env or {})},
+                                              creationflags=flags))
+    except Exception:
+        for p in job.procs:
+            _kill(p)
+        raise
+    job.proc = job.procs[0]
     JOBS[job.id] = job
-    threading.Thread(target=_pump, args=(job, logdir / f"{job.id}.log", on_line), daemon=True).start()
+    f = open(logdir / f"{job.id}.log", "w", encoding="utf-8")
+    f.write(f"# {job.kind} {json.dumps(job.params, ensure_ascii=False)}\n")
+    left = [len(job.procs)]
+    for k, p in enumerate(job.procs):
+        threading.Thread(target=_pump, args=(job, p, k, f, left, on_line), daemon=True).start()
     return job
 
 
-def _pump(job: Job, logfile: Path, on_line) -> None:
-    with open(logfile, "w", encoding="utf-8") as f:
-        f.write(f"# {job.kind} {json.dumps(job.params, ensure_ascii=False)}\n")
-        for raw in job.proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+def _kill(p: subprocess.Popen) -> None:
+    # Blender có thể sinh tiến trình con: kill cả cây
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _pump(job: Job, proc: subprocess.Popen, k: int, f, left: list, on_line) -> None:
+    many = len(job.procs) > 1
+    for raw in proc.stdout:
+        line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+        if k:
+            line = f"[{k}] {line}"
+        with job._lock:
             f.write(line + "\n")
             f.flush()
             job.log.append(line)
@@ -107,10 +136,23 @@ def _pump(job: Job, logfile: Path, on_line) -> None:
                 del job.log[:drop]
                 job.log_offset += drop
             try:
-                on_line(job, line)
+                on_line(job, line, k) if many else on_line(job, line)
             except Exception as e:  # lỗi parser không được làm chết job
                 job.log.append(f"[runner] lỗi đọc log: {e}")
-    job.returncode = job.proc.wait()
+    rc = proc.wait()
+    with job._lock:
+        if rc and not job.returncode:
+            job.returncode = rc
+        left[0] -= 1
+        last = left[0] == 0
+    if rc and many and job.status == "running":  # một phần lỗi: dừng các phần còn lại, cả job tính là lỗi
+        for p in job.procs:
+            if p is not proc and p.poll() is None:
+                _kill(p)
+    if not last:
+        return
+    f.close()
+    job.returncode = job.returncode or 0
     job.ended = time.time()
     job.finishing = True
     if job.status == "running":
@@ -165,8 +207,8 @@ def _blender_line(job: Job, line: str) -> None:
         job.progress = job.done / max(job.total, 1)
         job.message = f"Đã render {m.group(1)}"
         _tick(job)
-    elif m := SAVED_RE.search(line):
-        job.done = int(m.group(1))
+    elif SAVED_RE.search(line):
+        job.done += 1  # đếm khung đã ghi (render chia khung: các tiến trình ghi xen kẽ)
         job.progress = job.done / max(job.total, 1)
         job.message = f"Khung {job.done}/{job.total}"
         _tick(job)
@@ -183,6 +225,25 @@ def _tick(job: Job) -> None:
             rate = (d1 - d0) / (t1 - t0)
             job.fps = rate
             job.eta = (job.total - job.done) / rate
+
+
+def _chunk_line(job: Job, line: str, k: int) -> None:
+    # tiến trình phụ dựng y hệt tiến trình 0: chỉ lấy dòng khung đã ghi, còn dựng/lỗi shot lấy từ tiến trình 0
+    if k == 0 or SAVED_RE.search(line):
+        _blender_line(job, line)
+
+
+CHUNK_SAVE = "bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'scene2.blend'))"
+CHUNK_RENDER = "bpy.ops.render.render(animation=True)"
+
+
+def chunkable(d: Path) -> bool:
+    """build2.py có đúng một lệnh ghi scene2.blend và một lệnh render animation như mẫu -> chia khung được."""
+    try:
+        src = (d / "build2.py").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return src.count(CHUNK_SAVE) == 1 and src.count(CHUNK_RENDER) == 1
 
 
 def _blender_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None = None) -> list[str]:
@@ -226,9 +287,15 @@ def start_full(project: str, res: int, source: str, on_end=None) -> Job:
         if j := _running(lambda j: j.project == project and j.kind == "compose"):
             raise Busy("Đang ghép video của project này")
         out.mkdir(parents=True, exist_ok=True)
-        job = Job(uuid.uuid4().hex[:10], project, "full", {"res": res, "source": source}, total=total)
+        n = min(RENDER_PROCS, total) if chunkable(d) else 1
+        job = Job(uuid.uuid4().hex[:10], project, "full", {"res": res, "source": source, "procs": n}, total=total)
         job.on_end = on_end
-        return _start(job, _blender_cmd(d, out, "anim", res), d, _blender_line)
+        if n == 1:
+            return _start(job, _blender_cmd(d, out, "anim", res), d, _blender_line)
+        cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(CHUNK_SCRIPT),
+               "--", str(out), "anim", str(res)]
+        return _start_many(job, [(cmd, {"ROBO_BUILD2": str(d / "build2.py"), "ROBO_CHUNK": f"{k}/{n}"})
+                                 for k in range(n)], d, _chunk_line)
 
 
 def _compose_line(job: Job, line: str) -> None:
@@ -286,9 +353,8 @@ def cancel(job_id: str) -> Job:
     if job.status == "running" and job.proc:
         job.status = "cancelled"
         job.message = "Đã hủy"
-        # Blender có thể sinh tiến trình con: kill cả cây
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.proc.pid)], capture_output=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for p in job.procs or [job.proc]:
+            _kill(p)
     return job
 
 
