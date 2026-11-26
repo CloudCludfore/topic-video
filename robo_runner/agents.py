@@ -21,7 +21,7 @@ from projects import ROBO_ROOT, ProjectError, project_dir
 
 GIT_BASH = os.getenv("GIT_BASH_EXE", r"C:\Program Files\Git\bin\bash.exe")
 CLAUDE_PROJECTS = Path(os.getenv("CLAUDE_PROJECTS_DIR", Path.home() / ".claude" / "projects"))
-MAX_AGENTS = 2
+MAX_AGENTS = 4
 WARN_AFTER = 600  # giây: cảnh báo agent chạy lâu
 EFFORTS = ("low", "medium", "high")
 EFFORT_FLAG = "--effort high"

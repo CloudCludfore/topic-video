@@ -294,7 +294,7 @@
 
   function agentsTab() {
     return [
-      el("p", { class: "hint" }, "Chạy agents/run_agent.sh (Claude headless qua proxy 8317). Tối đa 2 agent cùng lúc; ",
+      el("p", { class: "hint" }, "Chạy agents/run_agent.sh (Claude headless qua proxy 8317). Tối đa 4 agent cùng lúc; ",
         "agent sửa trùng file với agent đang chạy sẽ bị từ chối. Thử lại = chạy lại script, agent đọc progress_X.md để làm tiếp."),
       briefToolbar(),
       el("div", { id: "agent-editor" }, briefEditorView()),
@@ -834,7 +834,7 @@
   function scenesView(list) {
     const now = Date.now() / 1000;
     return el("section", { class: "flow-scenes" },
-      el("h4", {}, "Agent dựng cảnh (tối đa 2 cùng lúc)"),
+      el("h4", {}, "Agent dựng cảnh (tối đa 4 cùng lúc)"),
       el("ul", { class: "scene-agents" }, list.map((a) => {
         const [cls, label] = STEP_STATUS[a.status] || ["", a.status];
         return el("li", {},
