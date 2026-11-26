@@ -193,3 +193,19 @@ pre.agent-log { max-height: 420px; }
 .flow-steps .err { color: var(--err); font-size: .85rem; margin-top: 2px; }
 .flow-restart { margin: 12px 0; }
 .flow-start { margin-top: 8px; }
+
+/* điện thoại: không tràn ngang, danh sách project gọn lại, đệm nhỏ hơn */
+label.inline { max-width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  body.wide main { margin-top: 16px; padding: 0 10px; }
+  .robo-main { padding: 12px; }
+  .robo-projects { max-height: 32vh; overflow-y: auto; }
+  .robo-tabs { flex-wrap: wrap; gap: 6px; }
+  .robo-tabs button { padding: 6px 10px; font-size: .9rem; }
+  label.inline select { width: 100%; }
+  .pub-frame { width: 100%; max-width: 300px; }
+  .pub-picker { grid-template-columns: minmax(0, 1fr); }
+  .agent-info { min-width: 0; flex-basis: 100%; }
+  .idea-list { grid-template-columns: minmax(0, 1fr); }
+  dialog.robo-ask { max-width: calc(100vw - 24px); }
+}
