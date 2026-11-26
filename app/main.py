@@ -131,4 +131,13 @@ def get_file(job_id: str, name: str):
     return FileResponse(path, media_type=allowed[name], filename=name)
 
 
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+class _RevalidateStatic(StaticFiles):
+    """Trình duyệt phải hỏi lại server mỗi lần (ETag -> 304 nếu không đổi), không dùng robo.js/.css cũ trong cache."""
+
+    def file_response(self, *a, **kw):
+        r = super().file_response(*a, **kw)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/", _RevalidateStatic(directory=STATIC_DIR, html=True), name="static")
