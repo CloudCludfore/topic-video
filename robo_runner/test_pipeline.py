@@ -694,6 +694,19 @@ ok(s["steps"]["ideas"]["status"] == "skipped" and s["step"] == "script", "idea m
 ok("Nếu mưa là kẹo" in (project_dir("thu2") / "idea.md").read_text(encoding="utf-8"), "idea.md thu2")
 ok(pipeline._file("thu2").is_file(), "pipeline.json chưa lưu")
 
+# bật tự động khi đang chờ chọn ý tưởng mà user đã chọn sẵn một thẻ -> dùng đúng ý đó (và text đã sửa)
+scaffold.create("thupick")
+pipeline.start("thupick", "suggest", "", "", 60)
+(project_dir("thupick") / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
+finish(LAUNCHED[-1])
+ok(P("thupick")["step"] == "pick" and P("thupick")["status"] == "waiting", "thu4 phải chờ chọn ý tưởng")
+pipeline.set_auto("thupick", True, 3, "Ý tưởng của tôi" + chr(10) + "đã sửa")
+s = P("thupick")
+ok(s["auto"] is True and s["picked"] == 3 and s["step"] == "script", f"bật auto phải dùng ý user chọn: {s.get('picked')}")
+ok((project_dir("thupick") / "idea.md").read_text(encoding="utf-8").startswith("Ý tưởng của tôi"), "idea.md phải là text user sửa")
+pipeline.set_auto("thupick", True, 0, "")  # đã qua cổng chọn -> pick bị bỏ qua, không chọn lại
+ok(P("thupick")["picked"] == 3, "bật lại auto không được đổi ý đã chọn")
+
 # chạy tự động: tự chọn ý tưởng 1, tự duyệt kịch bản, dừng khi kịch bản lỗi / có shot dựng lỗi
 scaffold.create("thu3")
 d3 = project_dir("thu3")

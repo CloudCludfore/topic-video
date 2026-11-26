@@ -1335,8 +1335,9 @@ def _do_approve(project: str, s: dict) -> None:
     _launch(project, s, "tts")
 
 
-def set_auto(project: str, on: bool) -> dict:
-    """Bật/tắt chạy tự động; bật khi đang chờ ở cổng thì đi tiếp luôn."""
+def set_auto(project: str, on: bool, pick: int | None = None, text: str = "") -> dict:
+    """Bật/tắt chạy tự động; bật khi đang chờ ở cổng thì đi tiếp luôn. pick = ý tưởng user đã chọn trên màn hình
+    (đang chờ ở cổng chọn ý tưởng) -> dùng ý đó + text đã sửa thay cho auto_choice."""
     with _LOCK:
         s = _load(project)
         if not s:
@@ -1344,7 +1345,9 @@ def set_auto(project: str, on: bool) -> dict:
         s = _reconcile(project, s)
         s["auto"] = bool(on)
         _save(project, s)
-        if on:
+        if on and pick is not None and s["step"] == "pick" and s["status"] == "waiting":
+            _do_pick(project, s, pick, text)
+        elif on:
             _auto_gate(project, s)
     return view(project)
 

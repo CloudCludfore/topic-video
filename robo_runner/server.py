@@ -250,11 +250,13 @@ def pipeline_start(p: str, req: PipelineStartReq):
 
 class AutoReq(BaseModel):
     on: bool
+    pick: int | None = Field(default=None, ge=0, le=pipeline.N_IDEAS - 1)
+    text: str = Field(default="", max_length=pipeline.MAX_IDEA)
 
 
 @app.post("/projects/{p}/pipeline/auto")
 def pipeline_auto(p: str, req: AutoReq):
-    return _call(pipeline.set_auto, p, req.on)
+    return _call(pipeline.set_auto, p, req.on, req.pick, req.text)
 
 
 @app.post("/projects/{p}/pipeline/pick")

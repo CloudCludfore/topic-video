@@ -660,7 +660,7 @@
       el("div", { class: "actions" },
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
         p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
-        p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto) } },
+        p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
           p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
         p.status === "running" && idx(p.step) > idx("approve_shots") ? (p.pause
           ? el("button", { type: "button", class: "small secondary", on: { click: () => flowAction("resume") } }, "Bỏ tạm dừng")
@@ -873,11 +873,16 @@
           "Duyệt hình cho toàn bộ shot hiện tại? Sửa shot/shotlist/lib.py/build2.py sau đó sẽ mất duyệt.") } }, "Duyệt hình")));
   }
 
-  async function setAuto(on) {
-    if (!await ask(on ? "Bật chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?"
+  async function setAuto(on, p) {
+    // đang chờ chọn ý tưởng và user đã bấm Chọn một thẻ -> gửi kèm ý đó (cả nội dung đã sửa), runner không tự chọn lại
+    const f = st.flow, mine = on && p?.step === "pick" && p.status === "waiting" && f.pickIdx != null;
+    const pickMsg = mine ? `dùng ý tưởng bạn đã chọn (${f.pickIdx + 1}. ${p.ideas[f.pickIdx]?.title || ""})`
+      : "tự chọn ý tưởng (ý đầu không bị cảnh báo trùng)";
+    if (mine && !f.pickText.trim()) return say("Ý tưởng đang trống", true);
+    if (!await ask(on ? `Bật chạy tự động: ${pickMsg}, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?`
       : "Tắt chạy tự động? Quy trình sẽ dừng chờ bạn ở các bước duyệt.")) return;
     try {
-      await post(`/projects/${st.project}/pipeline/auto`, { on });
+      await post(`/projects/${st.project}/pipeline/auto`, mine ? { on, pick: f.pickIdx, text: f.pickText.trim() } : { on });
       await loadFlow(); scheduleFlow(3000);
     } catch (e) { say(e.message, true); }
   }
