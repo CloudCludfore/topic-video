@@ -38,6 +38,34 @@ services:
       # Mạng của yt-translate, để gọi VieNeu tại http://yt-translate-vieneu:8768
       - yttranslate
 
+  # Stable Audio Open trên GPU. App trong Docker gọi http://music:8770;
+  # cổng 127.0.0.1:8770 mở cho máy này để chạy app local (MUSIC_URL=http://127.0.0.1:8770)
+  music:
+    build: ./music_engine
+    image: topic-video-music
+    container_name: topic-video-music
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MUSIC_PORT:-8770}:8770"
+    environment:
+      # Chỉ cần khi chưa có model trong cache (repo gated)
+      HF_TOKEN: ${HF_TOKEN:-}
+      IDLE_UNLOAD: "300"
+    volumes:
+      - ./music_engine/hf-cache:/hf
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 networks:
   cliproxy:
     name: cliproxy_default

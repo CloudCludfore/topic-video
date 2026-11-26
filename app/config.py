@@ -34,7 +34,6 @@ GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY", "") or CLAUDE_CLI_AUTH_TOKEN
 
 TTS_VOICE = os.getenv("TTS_VOICE", "vi-VN-HoaiMyNeural")
-TTS_ENGINE_DIR = ROOT / "tts_engine"  # venv riêng cho Stable Audio (music_gen)
 # VieNeu: container yt-translate-vieneu (dùng chung với yt-translate, robo-videos); app nối vào mạng yt-translate_default
 VIENEU_URL = os.getenv("VIENEU_URL", "http://yt-translate-vieneu:8768").rstrip("/")
 # Cách dựng video mặc định: "ffmpeg" (nhanh) hoặc "remotion" (đẹp hơn, chậm hơn)
@@ -49,13 +48,11 @@ MUSIC_DIR = ROOT / os.getenv("MUSIC_DIR", "assets/music")
 MUSIC_VOLUME = float(os.getenv("MUSIC_VOLUME", "0.18"))
 # Mood nhạc có sẵn: assets/music/<mood>/*.mp3, dùng khi không tạo được nhạc bằng AI
 MUSIC_MOODS = ("epic", "calm", "tense", "upbeat", "lofi", "dark")
-# Tạo nhạc mới bằng Stable Audio Open (GPU, venv tts_engine); "0" để chỉ dùng nhạc có sẵn
+# Tạo nhạc mới bằng Stable Audio Open (container music, GPU); "0" để chỉ dùng nhạc có sẵn
 MUSIC_GEN_ENABLED = os.getenv("MUSIC_GEN_ENABLED", "1") != "0"
 MUSIC_GEN_SECONDS = float(os.getenv("MUSIC_GEN_SECONDS", "45"))
-# Token Hugging Face (model Stable Audio Open là gated repo, cần chấp nhận giấy phép trước)
-HF_TOKEN = os.getenv("HF_TOKEN", "")
-# Cache model tạo nhạc (~5GB); mặc định trong tts_engine vì ổ chứa HF_HOME có thể không đủ chỗ
-MUSIC_HF_HOME = Path(os.getenv("MUSIC_HF_HOME", "") or ROOT / "tts_engine" / "hf-cache")
+# Dịch vụ tạo nhạc (music_engine/, service "music" trong docker-compose); HF_TOKEN đặt cho container đó
+MUSIC_URL = os.getenv("MUSIC_URL", "http://music:8770").rstrip("/")
 # SFX (whoosh/pop) tự sinh bằng ffmpeg nếu chưa có; có thể thay bằng file của bạn cùng tên
 SFX_DIR = ROOT / "assets" / "sfx"
 # Video b-roll từ Pexels cho template classic và meme; để trống thì dùng ảnh AI như cũ

@@ -342,7 +342,7 @@ def _norm(token: str) -> str:
 
 
 def align(tokens: list[str], heard: list[Word], total: float) -> list[tuple[float, float]]:
-    """Gán thời gian cho từng token dựa trên các từ TTS/whisper trả về (giống tts_engine/engine.py)."""
+    """Gán thời gian cho từng token dựa trên các từ TTS/whisper trả về."""
     times: list[tuple[float, float] | None] = [None] * len(tokens)
     a, b = [_norm(t) for t in tokens], [_norm(w.text) for w in heard]
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
