@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 60, note: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -733,7 +733,7 @@
     text.value = d.text;
     const mood = el("input", { type: "text", maxlength: 200, id: "flow-mood", placeholder: "mặc định: hài hước, nhẹ nhàng, có cú bất ngờ ở cuối",
       value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
-    const sec = el("input", { type: "number", min: 30, max: 90, step: 5, id: "flow-sec", value: d.seconds,
+    const sec = el("input", { type: "number", min: 30, max: 60, step: 5, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
     const note = el("textarea", { rows: 2, maxlength: 600, id: "flow-note",
       placeholder: "góc nhìn, trải nghiệm, bài học hay chi tiết riêng bạn muốn có trong video — để trống cũng được",
@@ -758,7 +758,7 @@
   async function startFlow(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
+    if (!(seconds >= 30 && seconds <= 60)) return say("Độ dài phải trong 30–60 giây", true);
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
@@ -917,7 +917,7 @@
   async function createAndStart(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 30 && seconds <= 90)) return say("Độ dài phải trong 30–90 giây", true);
+    if (!(seconds >= 30 && seconds <= 60)) return say("Độ dài phải trong 30–60 giây", true);
     const what = d.mode === "idea" ? "AI WRITER viết kịch bản từ ý tưởng của bạn."
       : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
     const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"

@@ -10,11 +10,17 @@ $note_block
 Mood / tone: $mood
 
 ## Story forms and endings
-The channel must NOT feel like one template repeated. Each of the 5 ideas uses a DIFFERENT story form, and the
-ideas MUST use at least $min_endings different ending types. The ideas MUST include these forms: $required.
-neu_thi_sao (a strange world whose script opens with "Thế giới ở chiều không gian này,") is the channel's signature
-and is in every set of 5; the others are the forms the channel has not used for the longest time. Avoid the
-recently used forms and endings when you can.
+The channel's best-performing Shorts are "strange world" videos (form $strange: the script opens with
+"Thế giới ở chiều không gian này," and states one strange rule of nature or society that everyone treats as normal).
+- At least $strange_min of the 5 ideas use form $strange, and idea 1 MUST be the strongest $strange idea.
+  The $strange ideas must have clearly different rules and settings (one at home, one at school, one in the
+  neighbourhood/market…), not variations of one rule.
+- The other ideas are experiments: each uses a DIFFERENT other form. They MUST include these forms: $required.
+- At least $min_endings different ending types overall, and at least $loop_min ideas end with one of: $loop_endings
+  (endings that lead back into the first line, so the Short loops seamlessly). Avoid other recently used endings.
+- The rule / situation must be understandable from ONE sentence and ONE picture in the first two seconds.
+- Two layers of humor: a visual gag a child laughs at, and a situation adults and parents recognise from real life
+  (homework, chores, bills, being late, the boss, the neighbours). Write for the whole family, never "for kids".
 $forms_block
 
 ## Rules
@@ -32,5 +38,5 @@ $existing
 Write ideas.json (UTF-8): a JSON array of exactly 5 objects, text in Vietnamese except the two keys' values:
 [{"title": "tên ngắn 2–6 chữ", "premise": "một câu nêu tình huống / câu hỏi chính", "pitch": "2–3 câu: diễn biến, 2–3 tình huống cụ thể, cái kết.", "form": "<form key>", "ending": "<ending key>"}]
 Check it with:
-python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and len({x['form'] for x in d})==5 and len({x['ending'] for x in d})>=$min_endings and all(r in {x['form'] for x in d} for r in '$required'.split(',') if r);print('ok')"
+python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and sum(x['form']=='$strange' for x in d)>=$strange_min and d[0]['form']=='$strange' and len({x['form'] for x in d if x['form']!='$strange'})==sum(x['form']!='$strange' for x in d) and sum(x['ending'] in '$loop_endings'.split(',') for x in d)>=$loop_min and len({x['ending'] for x in d})>=$min_endings and all(r in {x['form'] for x in d} for r in '$required'.split(',') if r);print('ok')"
 Then append one line to agents/progress_WRITER.md and stop.

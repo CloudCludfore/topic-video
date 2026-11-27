@@ -27,6 +27,7 @@ HEALTH_CODE = ("import json,urllib.request as u;"
                "print(json.dumps(json.load(u.urlopen('http://127.0.0.1:8768/health',timeout=10))['voices']))")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DUR_LINE_RE = re.compile(r"^DUR\s*=\s*[\d.]+.*$", re.M)
+TAIL_SEC = 0.5  # giữ sau chữ cuối để câu không bị cắt cụt
 
 
 def say(msg: str) -> None:
@@ -39,6 +40,15 @@ def docker_py(code: str, stdin: bytes = b"") -> bytes:
     if r.returncode:
         raise RuntimeError(r.stderr.decode("utf-8", "replace").strip()[-500:] or f"docker exec lỗi {r.returncode}")
     return r.stdout
+
+
+def video_dur(total: float, starts: list) -> float:
+    """Độ dài video: hết câu cuối + TAIL_SEC (fit.py thêm ~1.2 s lặng ở cuối giọng; Shorts tự phát lại nên đuôi
+    lặng/đen làm vòng lặp bị khựng). Làm tròn lên 0.1 s, không dài hơn giọng làm tròn lên."""
+    full = float(math.ceil(total))
+    if not starts:
+        return full
+    return min(full, math.ceil((float(starts[-1][1]) + TAIL_SEC) * 10) / 10)
 
 
 def main() -> int:
@@ -75,8 +85,9 @@ def main() -> int:
     if r.returncode:
         say(f"!!! fit.py lỗi (mã {r.returncode})")
         return 1
-    total = json.loads(Path("vieneu/starts.json").read_text(encoding="utf-8"))["total"]
-    dur = float(math.ceil(total))
+    st = json.loads(Path("vieneu/starts.json").read_text(encoding="utf-8"))
+    total = st["total"]
+    dur = video_dur(total, st.get("starts") or [])
     b = Path("build2.py")
     text, n = DUR_LINE_RE.subn(f"DUR = {dur:.1f}  # video length in seconds (voice {total} s)",
                                b.read_text(encoding="utf-8"), count=1)

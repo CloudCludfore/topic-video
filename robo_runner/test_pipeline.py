@@ -182,8 +182,11 @@ ok(P()["steps"]["ideas"]["status"] == "failed", "ideas.json hỏng không báo l
 pipeline.retry("thu")
 ok(P()["status"] == "running" and not (d / "ideas.json").exists(), "retry ideas")
 old_job = LAUNCHED[-2]
+# công thức Shorts: >= STRANGE_MIN ý neu_thi_sao (ý 1 là neu_thi_sao), các hình thức khác không trùng,
+# >= LOOP_MIN ý kết vòng lặp (vong_lap/ket_mo ở ý 3, 4)
+IDEA_FORMS = ["neu_thi_sao", "neu_thi_sao", "hanh_trinh", "neu_thi_sao", "nhat_ky"]
 IDEAS = [{"title": f"Ý {i}", "premise": f"Nếu {i} thì sao?", "pitch": "Luật lạ. Hài. Twist.",
-          "form": list(pipeline.FORMS)[i], "ending": list(pipeline.ENDINGS)[(i + 1) % len(pipeline.ENDINGS)]}
+          "form": IDEA_FORMS[i], "ending": list(pipeline.ENDINGS)[(i + 1) % len(pipeline.ENDINGS)]}
          for i in range(5)]
 (d / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
 finish(old_job)  # job cũ kết thúc muộn: bị bỏ qua
@@ -740,25 +743,38 @@ ok(s["step"] == "approve_shots" and s["status"] == "waiting" and "s02" in s["mes
 
 # ---------- đa dạng hình thức, ý của bạn, giọng clone, kiểm trùng ----------
 st = pipeline.read_story(d)
-ok(st.get("form") == list(pipeline.FORMS)[2] and st.get("ending") == IDEAS[2]["ending"],
+ok(st.get("form") == IDEAS[2]["form"] and st.get("ending") == IDEAS[2]["ending"],
    f"story.json chưa ghi hình thức ý tưởng chọn: {st}")
 ok(st.get("voice") == "giong-cua-toi", f"story.json chưa ghi giọng: {st}")
 ok(TTS_CALLS[0] == ("thu", "giong-cua-toi", "giongtoi"), f"tts mặc định phải dùng giọng clone: {TTS_CALLS[0]}")
 ok(TTS_CALLS[-1][0] == "thu3" and TTS_CALLS[-1][2] == "giongtoi", f"tts thu3: {TTS_CALLS[-1]}")
 
 bad = [dict(x) for x in IDEAS]
-bad[1]["form"] = bad[0]["form"]
-raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+bad[4]["form"] = bad[2]["form"]
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("khác nhau" in e, f"hình thức thử nghiệm trùng nhau phải bị từ chối: {e}")
+bad = [dict(x) for x in IDEAS]
+bad[3]["form"] = "so_sanh"
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("neu_thi_sao" in e, f"phải đòi >= {pipeline.STRANGE_MIN} ý neu_thi_sao: {e}")
+bad = [dict(x) for x in IDEAS]
+bad[0], bad[2] = bad[2], bad[0]
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("đầu tiên" in e, f"ý 1 phải là neu_thi_sao: {e}")
+bad = [dict(x) for x in IDEAS]
+bad[3]["ending"] = "dao_luat"
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("vong_lap" in e, f"phải đòi >= {pipeline.LOOP_MIN} ý kết vòng lặp: {e}")
 bad = [dict(x) for x in IDEAS]
 bad[0].pop("form")
 raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
 bad = [dict(x) for x in IDEAS]
 bad[3]["ending"] = "twist"
 raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
-ok([x["form"] for x in pipeline.parse_ideas(json.dumps(IDEAS))] == list(pipeline.FORMS)[:5], "parse_ideas mất form")
+ok([x["form"] for x in pipeline.parse_ideas(json.dumps(IDEAS))] == IDEA_FORMS, "parse_ideas mất form")
 bad = [dict(x) for x in IDEAS]
 for x in bad:
-    x["ending"] = "am_ap" if x is bad[0] else "hai_huoc"
+    x["ending"] = "ket_mo" if x is bad[0] else "vong_lap"
 e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
 ok("kiểu kết" in e, f"parse_ideas phải đòi >= {pipeline.MIN_ENDINGS} kiểu kết: {e}")
 e = raises(ValueError, pipeline.parse_ideas, json.dumps(IDEAS), ["thu_thach"])
@@ -803,7 +819,7 @@ finish(LAUNCHED[-1])
 ok(all("warn" in x for x in P("da1")["ideas"]), "ý tưởng chưa có cảnh báo trùng")
 pipeline.pick("da1", 4, "")
 brief = (dd1 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
-ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and list(pipeline.FORMS)[4] in brief, "brief kịch bản thiếu ý / hình thức")
+ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and IDEAS[4]["form"] in brief, "brief kịch bản thiếu ý / hình thức")
 (dd1 / "script.txt").write_text(GOOD3, encoding="utf-8")
 (dd1 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
 finish(LAUNCHED[-1])
@@ -1127,4 +1143,13 @@ jobs.cancel(_j.id)
 _wait(_j)
 ok(_j.status == "cancelled" and all(p.poll() is not None for p in _j.procs), "hủy phải dừng mọi phần")
 
+# ---------- công thức Shorts: độ dài, đuôi video ----------
+import tts_worker  # noqa: E402
+ok(tts_worker.video_dur(74.24, [[0.15, 3.0], [69.636, 73.057]]) == 73.6, "DUR phải cắt đuôi lặng sau câu cuối")
+ok(tts_worker.video_dur(34.2, []) == 35.0, "không có starts thì DUR = giọng làm tròn lên")
+ok(tts_worker.video_dur(10.0, [[0.1, 9.9]]) == 10.0, "DUR không dài hơn giọng")
+raises(ProjectError, pipeline.start, "zz_dai", "suggest", "", "", 75)
+tpl = (pipeline.TEMPLATES / "writer_script.md").read_text(encoding="utf-8")
+ok("$lines" in tpl and "LOOP" in tpl and "HOOK" in tpl, "brief kịch bản thiếu luật hook/vòng lặp")
+ok("thiếu nhi" in (pipeline.TEMPLATES / "publisher.md").read_text(encoding="utf-8"), "brief PUBLISHER thiếu luật không gắn tag trẻ em")
 print(f"OK {N} kiểm tra ({TMP})")

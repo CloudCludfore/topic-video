@@ -66,10 +66,16 @@ ENDINGS = {
 OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của kênh (project chưa có story.json)
 RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
 MIN_ENDINGS = 3  # 5 ý tưởng phải dùng ít nhất N kiểu kết khác nhau
-STALE_FORMS = 2  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> cả 8 hình thức đều được xoay tới
+STALE_FORMS = 1  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> các hình thức khác vẫn được xoay tới
 # Luôn có trong 5 ý tưởng (kênh thích kiểu "Thế giới ở chiều không gian này" như mua_dua, khong_trong_luc),
 # không bị tính là "vừa dùng nên tránh" khi gợi ý.
 ALWAYS_FORMS = ("neu_thi_sao",)
+# Công thức Shorts (analytics 11/2026: các video "thế giới kỳ lạ" xem nhiều nhất): ít nhất N trong 5 ý tưởng là
+# neu_thi_sao và ý tưởng 1 là neu_thi_sao; các hình thức còn lại chỉ để thử nghiệm.
+STRANGE_MIN = 3
+# Kiểu kết nối được về câu đầu (Shorts tự phát lại): ít nhất N ý tưởng dùng, không bị tính là "vừa dùng nên tránh".
+LOOP_ENDINGS = ("vong_lap", "ket_mo")
+LOOP_MIN = 2
 SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi là quá giống
 SIM_IDEA = 0.3
 DUP_REWRITES = 1  # chế độ tự động: kịch bản quá giống thì tự cho WRITER viết lại tối đa N lần
@@ -254,6 +260,7 @@ def _forms_block(project: str) -> str:
     lines.append("Ending types (key: description):")
     lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
     forms = [f for f in forms if f not in ALWAYS_FORMS]
+    endings = [e for e in endings if e not in LOOP_ENDINGS]
     lines.append("Recently used forms, newest first (avoid them): " + (", ".join(dict.fromkeys(forms)) or "none"))
     lines.append("Recently used endings, newest first (avoid them): " + (", ".join(dict.fromkeys(endings)) or "none"))
     return "\n".join(lines)
@@ -362,14 +369,16 @@ def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
 def _run_ideas(project: str, s: dict) -> None:
     kw = s["input"]["text"]
     block = (f"Keywords from the user (all 5 ideas must clearly build on them): {kw}" if kw else
-             "No keywords given: choose 5 clearly different everyday topics yourself (food, animals, school, "
-             "weather, jobs, toys, holidays, small science at home…).")
+             "No keywords given: choose 5 clearly different everyday topics yourself, set in family, school or "
+             "neighbourhood life (homework, exams, school canteen, chores, dinner, pocket money, pets, weather, "
+             "the market, holidays, small science at home…).")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
            note_block=_note_block(s["input"].get("note", "")), forms_block=_forms_block(project),
            mood=s["input"]["mood"], existing=_existing(project),
            forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
-           min_endings=MIN_ENDINGS)
+           min_endings=MIN_ENDINGS, strange=ALWAYS_FORMS[0], strange_min=STRANGE_MIN,
+           loop_endings=",".join(LOOP_ENDINGS), loop_min=LOOP_MIN)
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
@@ -390,7 +399,8 @@ def _run_script(project: str, s: dict) -> None:
     sec = s["input"]["seconds"]
     fb = s.pop("feedback", "")
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
-           words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER, story_block=_story_block(project),
+           words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER,
+           lines=f"{round(sec * scripttext.WORDS_PER_SEC / 14)}–{round(sec * scripttext.WORDS_PER_SEC / 8)}", story_block=_story_block(project),
            note_block=_note_block(s["input"].get("note", "")),
            feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _script_end(project, j))
@@ -1098,8 +1108,16 @@ def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = ()) -> list[di
         if item["ending"] not in ENDINGS:
             raise ValueError(f"ending phải là một trong: {', '.join(ENDINGS)}")
         out.append(item)
-    if len({x["form"] for x in out}) != len(out):
-        raise ValueError("5 ý tưởng phải dùng 5 hình thức (form) khác nhau")
+    strange = ALWAYS_FORMS[0]
+    if sum(x["form"] == strange for x in out) < STRANGE_MIN:
+        raise ValueError(f"ít nhất {STRANGE_MIN} trong 5 ý tưởng phải dùng hình thức {strange}")
+    if out[0]["form"] != strange:
+        raise ValueError(f"ý tưởng đầu tiên phải dùng hình thức {strange}")
+    others = [x["form"] for x in out if x["form"] != strange]
+    if len(set(others)) != len(others):
+        raise ValueError(f"các ý tưởng không phải {strange} phải dùng hình thức (form) khác nhau")
+    if sum(x["ending"] in LOOP_ENDINGS for x in out) < LOOP_MIN:
+        raise ValueError(f"ít nhất {LOOP_MIN} ý tưởng phải kết kiểu {' hoặc '.join(LOOP_ENDINGS)}")
     if len({x["ending"] for x in out}) < MIN_ENDINGS:
         raise ValueError(f"5 ý tưởng phải dùng ít nhất {MIN_ENDINGS} kiểu kết (ending) khác nhau")
     if missing := [f for f in required if f not in {x["form"] for x in out}]:
@@ -1274,8 +1292,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
     note = _clean(note, MAX_NOTE, "Ý của bạn")
     text = _clean(text, MAX_IDEA, "Ý tưởng")
     mood = _clean(mood, MAX_MOOD, "Mood") or DEFAULT_MOOD
-    if not 30 <= int(seconds) <= 90:
-        raise ProjectError("Độ dài phải trong 30–90 s")
+    if not 30 <= int(seconds) <= 60:
+        raise ProjectError("Độ dài phải trong 30–60 s")
     if mode == "idea" and not text:
         raise ProjectError("Nhập ý tưởng")
     with _LOCK:

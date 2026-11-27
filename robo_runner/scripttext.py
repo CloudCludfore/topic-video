@@ -5,7 +5,7 @@ import re
 SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")  # giống vieneu/synth.py
 END_RE = re.compile(r"[.!?]$")
 WORDS_PER_SEC = 4.5  # khong_trong_luc: 284 chữ / 62.9 s (đã gồm nghỉ giữa câu)
-MIN_SEC, MAX_SEC = 40, 75
+MIN_SEC, MAX_SEC = 25, 70  # Shorts: mặc định 40 s, tối đa 60 s (+ dư cho ước tính)
 MAX_SENT_CHARS = 400  # VieNeu nhận tối đa 1000 ký tự, câu dài đọc cũng dở
 
 

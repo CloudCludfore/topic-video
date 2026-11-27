@@ -28,6 +28,11 @@ agents/progress_DIRECTOR.md.
   phrase boundaries, the first shot starts at 0, the last one ends at $seconds, no gaps or overlaps in time.
   Every row names concrete objects that exist in lib.py / the kits (or are simple boxes), concrete positions relative
   to ox, the action over time and real camera numbers.
+- Shorts formula: shot 1 shows the strange rule or situation of sentence 1 already happening from its first frame
+  (no establishing shot, no empty street, no slow fade-in, no title card); the viewer must see what is weird at
+  once. Keep shot 1 at most about 2 s and make it the most striking image of the video.
+- Loop: the last shot ends on a picture that matches shot 1 (same place, framing and key object) so YouTube's
+  automatic replay feels seamless. No fade to black, no empty end frame, no lingering hold after the last word.
 
 ## 2. agents/brief_common.md
 Shared rules for all scene agents, adapted from agents/samples/brief_common.md: working dir $workdir, which files to
