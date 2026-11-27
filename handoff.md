@@ -5,6 +5,27 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Video thử với brief mới: `video_20261128_0101`
+
+Làm qua UI robo (Chrome): AutoGen 5 ý → chọn ý → viết kịch bản → "Chạy tự động tới cuối". Chạy 01:01–01:48, không phải can thiệp tay.
+
+### Kết quả
+- Ý chọn: "Bài kiểm tra chấm bằng cân", `neu_thi_sao` · `dao_luat` · bối cảnh `truong`.
+- 5 ý AutoGen có bối cảnh khác nhau: truong, nha, cho, xom, cong_vien. UI hiện badge bối cảnh.
+- Kịch bản 14 câu. Câu mở dùng công thức series. Câu kết là cú lật riêng ("…thầy quên mang giáo án"), không dùng vòng lặp ép buộc.
+- Tiêu đề: "Bài kiểm tra chấm bằng cân, càng nặng càng điểm cao ⚖️". Tiêu đề này không lặp khuôn "Thị trấn nơi…" hay "Thế giới…" của các video trước.
+- Tag không có từ hướng trẻ em.
+- mp4 720×1280, 30 fps, h264 + aac, **48,8 s**, phụ đề burn-in. Đã xem 2 khung hình.
+
+### Phát hiện
+- `scripttext` ước tính 40,7 s, nhưng giọng VieNeu thật dài 49,5 s, tức chậm hơn ước tính khoảng 20%. Độ dài vẫn nằm trong khoảng cho phép (≤ 1,3×), nhưng nếu muốn sát 40 s thì cần chỉnh hệ số tốc độ đọc trong `scripttext.py` (khoảng ×1,2).
+
+### Chưa làm
+- Chưa đăng YouTube. Chỉ đăng khi người dùng đồng ý.
+- Chưa mở PR.
+
+---
+
 ## 2026-11-28 — Độ dài video tự do + chống "nội dung lặp lại" (commit `e2a42f2`)
 
 Nhánh `feature/robo-shorts-formula`, ngay sau `92456ba`. Đã push lên origin ngày 2026-11-28 (chưa mở PR). Runner đã khởi động lại với code mới:
