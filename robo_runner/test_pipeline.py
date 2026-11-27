@@ -162,7 +162,7 @@ ok(pipeline.view("thu")["pipeline"] is None, "view khi chưa có quy trình")
 raises(ProjectError, pipeline.approve, "thu")
 raises(ProjectError, pipeline.start, "thu", "idea", "", "", 60)
 raises(ProjectError, pipeline.start, "thu", "xx", "a", "", 60)
-raises(ProjectError, pipeline.start, "thu", "suggest", "", "", 20)
+raises(ProjectError, pipeline.start, "thu", "suggest", "", "", 10)
 raises(ProjectError, pipeline.start, "thu", "suggest", "a" * 3000, "", 60)
 
 # gợi ý không từ khoá
@@ -185,8 +185,10 @@ old_job = LAUNCHED[-2]
 # công thức Shorts: >= STRANGE_MIN ý neu_thi_sao (ý 1 là neu_thi_sao), các hình thức khác không trùng,
 # >= LOOP_MIN ý kết vòng lặp (vong_lap/ket_mo ở ý 3, 4)
 IDEA_FORMS = ["neu_thi_sao", "neu_thi_sao", "hanh_trinh", "neu_thi_sao", "nhat_ky"]
+IDEA_SETTINGS = ["nha", "truong", "xom", "cho", "cong_vien"]  # 3 ý neu_thi_sao ở 3 bối cảnh khác nhau
 IDEAS = [{"title": f"Ý {i}", "premise": f"Nếu {i} thì sao?", "pitch": "Luật lạ. Hài. Twist.",
-          "form": IDEA_FORMS[i], "ending": list(pipeline.ENDINGS)[(i + 1) % len(pipeline.ENDINGS)]}
+          "form": IDEA_FORMS[i], "ending": list(pipeline.ENDINGS)[(i + 1) % len(pipeline.ENDINGS)],
+          "setting": IDEA_SETTINGS[i]}
          for i in range(5)]
 (d / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
 finish(old_job)  # job cũ kết thúc muộn: bị bỏ qua
@@ -746,6 +748,7 @@ st = pipeline.read_story(d)
 ok(st.get("form") == IDEAS[2]["form"] and st.get("ending") == IDEAS[2]["ending"],
    f"story.json chưa ghi hình thức ý tưởng chọn: {st}")
 ok(st.get("voice") == "giong-cua-toi", f"story.json chưa ghi giọng: {st}")
+ok(st.get("setting") == IDEAS[2]["setting"], f"story.json chưa ghi bối cảnh: {st}")
 ok(TTS_CALLS[0] == ("thu", "giong-cua-toi", "giongtoi"), f"tts mặc định phải dùng giọng clone: {TTS_CALLS[0]}")
 ok(TTS_CALLS[-1][0] == "thu3" and TTS_CALLS[-1][2] == "giongtoi", f"tts thu3: {TTS_CALLS[-1]}")
 
@@ -814,9 +817,14 @@ ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and "Creator's own angle"
 ok("Recently used forms" in brief and "$" not in brief.replace("$ ", ""), "brief ý tưởng thiếu danh sách hình thức")
 forms, _ = pipeline.recent_story("da1")
 ok(len(forms) == pipeline.RECENT and all(f in pipeline.FORMS for f in forms), f"recent_story sai: {forms}")
-(dd1 / "ideas.json").write_text(json.dumps(IDEAS, ensure_ascii=False), encoding="utf-8")
+_last = pipeline.last_setting("da1")  # video trước chọn ý 1 (nhà) -> ý 1 lần này phải đổi bối cảnh
+ok(_last == IDEAS[0]["setting"] and f"must NOT use setting {_last}" in brief, f"brief phải cấm bối cảnh video trước: {_last}")
+_ideas = [dict(x) for x in IDEAS]
+_ideas[0]["setting"] = "thien_nhien"
+(dd1 / "ideas.json").write_text(json.dumps(_ideas, ensure_ascii=False), encoding="utf-8")
 finish(LAUNCHED[-1])
-ok(all("warn" in x for x in P("da1")["ideas"]), "ý tưởng chưa có cảnh báo trùng")
+ok(P("da1")["steps"]["ideas"]["status"] == "ok" and all("warn" in x for x in P("da1")["ideas"]),
+   f"ý tưởng chưa có cảnh báo trùng: {P('da1')['steps']['ideas']}")
 pipeline.pick("da1", 4, "")
 brief = (dd1 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
 ok("Hồi nhỏ tôi sợ bóng tối lắm." in brief and IDEAS[4]["form"] in brief, "brief kịch bản thiếu ý / hình thức")
@@ -1148,8 +1156,46 @@ import tts_worker  # noqa: E402
 ok(tts_worker.video_dur(74.24, [[0.15, 3.0], [69.636, 73.057]]) == 73.6, "DUR phải cắt đuôi lặng sau câu cuối")
 ok(tts_worker.video_dur(34.2, []) == 35.0, "không có starts thì DUR = giọng làm tròn lên")
 ok(tts_worker.video_dur(10.0, [[0.1, 9.9]]) == 10.0, "DUR không dài hơn giọng")
-raises(ProjectError, pipeline.start, "zz_dai", "suggest", "", "", 75)
+raises(ProjectError, pipeline.start, "zz_dai", "suggest", "", "", 301)
+raises(ProjectError, pipeline.start, "zz_dai", "suggest", "", "", 10)
+ok(scripttext.SEC_MIN <= 40 and scripttext.SEC_MAX >= 180, "độ dài phải cho nhập tự do, không chặn ở 60 s")
+_long = " ".join(["chữ"] * 400) + ".\n"  # ~89 s
+ok(not any("Độ dài" in e for e in scripttext.check(_long, _long, 90)), "kịch bản 90 s phải qua khi mục tiêu 90 s")
+ok(any("Độ dài" in e for e in scripttext.check(_long, _long, 40)), "kịch bản 89 s phải bị bắt khi mục tiêu 40 s")
+ok(not any("Độ dài" in e for e in scripttext.check(_long, _long)), "tts_worker (không mục tiêu) không được chặn 89 s")
 tpl = (pipeline.TEMPLATES / "writer_script.md").read_text(encoding="utf-8")
 ok("$lines" in tpl and "LOOP" in tpl and "HOOK" in tpl, "brief kịch bản thiếu luật hook/vòng lặp")
 ok("thiếu nhi" in (pipeline.TEMPLATES / "publisher.md").read_text(encoding="utf-8"), "brief PUBLISHER thiếu luật không gắn tag trẻ em")
+
+# ---------- chống nội dung lặp khuôn: bối cảnh, câu kết, tiêu đề ----------
+bad = [dict(x) for x in IDEAS]
+bad[1]["setting"] = bad[0]["setting"]
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("bối cảnh" in e, f"các ý neu_thi_sao cùng bối cảnh phải bị từ chối: {e}")
+bad = [dict(x) for x in IDEAS]
+bad[2].pop("setting")
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(bad))
+ok("setting" in e, f"thiếu setting phải bị từ chối: {e}")
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(IDEAS), (), IDEAS[0]["setting"])
+ok("gần nhất" in e, f"ý 1 trùng bối cảnh video gần nhất phải bị từ chối: {e}")
+ok(len(pipeline.parse_ideas(json.dumps(IDEAS), (), "xom")) == 5, "parse_ideas từ chối khi bối cảnh không trùng")
+_dz = pipeline.ROBO_ROOT / "zz_moi"
+_dz.mkdir(exist_ok=True)
+(_dz / "build2.py").write_text("DUR = 40\n", encoding="utf-8")
+(_dz / "story.json").write_text('{"form": "neu_thi_sao", "ending": "vong_lap", "setting": "truong"}', encoding="utf-8")
+(_dz / "script.txt").write_text("Câu một.\nVà thế là mọi thứ lại bắt đầu.\n", encoding="utf-8")
+(_dz / "publish_draft.json").write_text('{"title": "Thị trấn nơi mưa rơi lên trời"}', encoding="utf-8")
+import os as _os
+_os.utime(_dz / "story.json", (9e9, 9e9))  # mới nhất
+ok(pipeline.last_setting("zz_khac") == "truong", f"last_setting sai: {pipeline.last_setting('zz_khac')}")
+ok("truong" in pipeline.recent_settings("zz_khac"), "recent_settings thiếu bối cảnh video gần nhất")
+ok(pipeline.recent_endlines("zz_khac")[0] == "Và thế là mọi thứ lại bắt đầu.", "recent_endlines sai")
+ok("Thị trấn nơi mưa rơi lên trời" in pipeline.recent_titles("zz_khac"), "recent_titles thiếu tiêu đề cũ")
+ok("Recently used settings" in pipeline._forms_block("zz_khac") and "truong" in pipeline._forms_block("zz_khac"),
+   "brief ý tưởng phải liệt kê bối cảnh vừa dùng")
+ok(any("bối cảnh" in w for w in pipeline.idea_warnings("zz_khac", dict(IDEAS[0], setting="truong"))),
+   "chọn ý cùng bối cảnh video gần nhất phải có cảnh báo")
+for _f, _k in (("writer_ideas.md", "$avoid_setting"), ("writer_script.md", "$endlines"), ("publisher.md", "$previous_titles")):
+    ok(_k in (pipeline.TEMPLATES / _f).read_text(encoding="utf-8"), f"{_f} thiếu {_k}")
+ok("60 s" not in (pipeline.TEMPLATES / "writer_script.md").read_text(encoding="utf-8"), "brief kịch bản còn chặn 60 s")
 print(f"OK {N} kiểm tra ({TMP})")

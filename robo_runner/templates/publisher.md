@@ -11,6 +11,11 @@ Write publish_draft.json (UTF-8) as a single JSON object:
 - title: Vietnamese, at most $title_max characters, a curiosity hook about the strange rule of the story; may end
   with one emoji; no hashtags; do not spoil the twist.
 - alts: 3 other title options, same rules.
+- Titles of the channel's latest videos are listed below. Do not reuse their wording, opening words, emoji or
+  sentence pattern (e.g. if they start with "Thị trấn nơi…", start differently); each upload must look and read
+  like its own video, never a template (YouTube treats templated, repetitive uploads as inauthentic content).
+  Vary the description and the closing question the same way; no fixed sign-off line.
+$previous_titles
 - description: 2–4 short Vietnamese lines: what happens (without the twist), a question inviting comments, then a
   line of 3–5 hashtags including #shorts.
 - tags: 10–20 search tags, lowercase, without "#", mixing Vietnamese (with and without diacritics) and English.

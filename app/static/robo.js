@@ -719,6 +719,8 @@
     giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách" };
   const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",
     ket_mo: "kết mở", hai_huoc: "kết hài" };
+  const SETTING_LABEL = { nha: "ở nhà", truong: "trường học", xom: "xóm", cho: "chợ / cửa hàng", cong_vien: "công viên",
+    giao_thong: "đường phố / xe cộ", thi_tran: "cả thị trấn", thien_nhien: "thiên nhiên", khac: "nơi lạ" };
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(), voice: d.voice || VOICES[0][0] });
 
@@ -733,7 +735,7 @@
     text.value = d.text;
     const mood = el("input", { type: "text", maxlength: 200, id: "flow-mood", placeholder: "mặc định: hài hước, nhẹ nhàng, có cú bất ngờ ở cuối",
       value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
-    const sec = el("input", { type: "number", min: 30, max: 60, step: 5, id: "flow-sec", value: d.seconds,
+    const sec = el("input", { type: "number", min: 15, max: 300, step: 1, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
     const note = el("textarea", { rows: 2, maxlength: 600, id: "flow-note",
       placeholder: "góc nhìn, trải nghiệm, bài học hay chi tiết riêng bạn muốn có trong video — để trống cũng được",
@@ -749,7 +751,7 @@
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Giọng đọc ", voice),
-        el("label", { class: "inline" }, "Độ dài (giây) ", sec),
+        el("label", { class: "inline", title: "Mặc định 40 s; Shorts tối đa 180 s" }, "Độ dài (giây) ", sec),
         el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "AutoGen: AI nghĩ 5 ý tưởng"),
         el("button", { type: "button", on: { click: () => onStart(true) },
           title: "Tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng" }, "Chạy tự động từ đầu đến cuối")));
@@ -758,7 +760,7 @@
   async function startFlow(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 30 && seconds <= 60)) return say("Độ dài phải trong 30–60 giây", true);
+    if (!(seconds >= 15 && seconds <= 300)) return say("Độ dài phải trong 15–300 giây", true);
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
@@ -781,7 +783,7 @@
       el("h4", {}, "Chọn một ý tưởng"),
       el("ol", { class: "idea-list" }, p.ideas.map((x, i) => el("li", { class: f.pickIdx === i ? "sel" : "" },
         el("strong", {}, x.title), " ",
-        x.form ? el("small", { class: "badge" }, `${FORM_LABEL[x.form] || x.form} · ${ENDING_LABEL[x.ending] || x.ending || ""}`) : null,
+        x.form ? el("small", { class: "badge" }, `${FORM_LABEL[x.form] || x.form} · ${ENDING_LABEL[x.ending] || x.ending || ""}${x.setting ? " · " + (SETTING_LABEL[x.setting] || x.setting) : ""}`) : null,
         el("p", {}, el("em", {}, x.premise)), el("p", {}, x.pitch),
         (x.warn || []).length ? el("ul", { class: "err" }, x.warn.map((w) => el("li", {}, w))) : null,
         el("button", { type: "button", class: `small ${f.pickIdx === i ? "" : "secondary"}`, "aria-pressed": String(f.pickIdx === i),
@@ -917,7 +919,7 @@
   async function createAndStart(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 30 && seconds <= 60)) return say("Độ dài phải trong 30–60 giây", true);
+    if (!(seconds >= 15 && seconds <= 300)) return say("Độ dài phải trong 15–300 giây", true);
     const what = d.mode === "idea" ? "AI WRITER viết kịch bản từ ý tưởng của bạn."
       : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
     const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"

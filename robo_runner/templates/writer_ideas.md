@@ -18,6 +18,11 @@ The channel's best-performing Shorts are "strange world" videos (form $strange: 
 - The other ideas are experiments: each uses a DIFFERENT other form. They MUST include these forms: $required.
 - At least $min_endings different ending types overall, and at least $loop_min ideas end with one of: $loop_endings
   (endings that lead back into the first line, so the Short loops seamlessly). Avoid other recently used endings.
+- Every idea has a setting (key from the list below). The $strange ideas must all use different settings.
+  Idea 1 must NOT use setting $avoid_setting (the channel's latest video is set there); avoid the other recently
+  used settings too. Use new characters, a new place and a new kind of gag each time: the channel must never look
+  like the same video with the words swapped (YouTube treats channels of near-identical, templated videos as
+  repetitive content and removes them from monetisation).
 - The rule / situation must be understandable from ONE sentence and ONE picture in the first two seconds.
 - Two layers of humor: a visual gag a child laughs at, and a situation adults and parents recognise from real life
   (homework, chores, bills, being late, the boss, the neighbours). Write for the whole family, never "for kids".
@@ -36,7 +41,7 @@ $existing
 
 ## Output
 Write ideas.json (UTF-8): a JSON array of exactly 5 objects, text in Vietnamese except the two keys' values:
-[{"title": "tên ngắn 2–6 chữ", "premise": "một câu nêu tình huống / câu hỏi chính", "pitch": "2–3 câu: diễn biến, 2–3 tình huống cụ thể, cái kết.", "form": "<form key>", "ending": "<ending key>"}]
+[{"title": "tên ngắn 2–6 chữ", "premise": "một câu nêu tình huống / câu hỏi chính", "pitch": "2–3 câu: diễn biến, 2–3 tình huống cụ thể, cái kết.", "form": "<form key>", "ending": "<ending key>", "setting": "<setting key>"}]
 Check it with:
-python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E for x in d) and sum(x['form']=='$strange' for x in d)>=$strange_min and d[0]['form']=='$strange' and len({x['form'] for x in d if x['form']!='$strange'})==sum(x['form']!='$strange' for x in d) and sum(x['ending'] in '$loop_endings'.split(',') for x in d)>=$loop_min and len({x['ending'] for x in d})>=$min_endings and all(r in {x['form'] for x in d} for r in '$required'.split(',') if r);print('ok')"
+python -c "import json;d=json.load(open('ideas.json',encoding='utf-8'));F='$forms'.split(',');E='$endings'.split(',');assert len(d)==5 and all(x['title'] and x['premise'] and x['pitch'] and x['form'] in F and x['ending'] in E and x['setting'] in '$settings'.split(',') for x in d) and sum(x['form']=='$strange' for x in d)>=$strange_min and d[0]['form']=='$strange' and d[0]['setting']!='$avoid_setting' and len({x['setting'] for x in d if x['form']=='$strange'})==sum(x['form']=='$strange' for x in d) and len({x['form'] for x in d if x['form']!='$strange'})==sum(x['form']!='$strange' for x in d) and sum(x['ending'] in '$loop_endings'.split(',') for x in d)>=$loop_min and len({x['ending'] for x in d})>=$min_endings and all(r in {x['form'] for x in d} for r in '$required'.split(',') if r);print('ok')"
 Then append one line to agents/progress_WRITER.md and stop.

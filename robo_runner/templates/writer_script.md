@@ -26,16 +26,21 @@ chosen ending type.
   adult or parent recognises from real life (homework, bills, being late, chores, the boss, the neighbours).
   Settings: everyday family, school and neighbourhood life. Write for the whole family, never "for kids":
   do not address the viewer as "các bé"/"bé ơi" and avoid baby talk.
-- LOOP: the last sentence must lead straight back into the first one, so a viewer watching on loop does not notice
-  the seam (e.g. it ends on the same object, place or rule the first sentence starts with, or asks the question the
-  first sentence answers). Prefer this even when the chosen ending is not vong_lap or ket_mo.
+- LOOP: when the ending is vong_lap or ket_mo, the last sentence must lead straight back into the first one so a
+  viewer watching on loop does not notice the seam. Other endings keep their own shape (a real flip, reveal, warm
+  moment or punchline); a soft link back to the opening image is welcome but must not replace the ending.
+- NO HOUSE TEMPLATE: apart from the neu_thi_sao opener, nothing may become a fixed formula repeated in every video
+  (no recurring catchphrase, sign-off, character names, joke shape or closing line). YouTube demonetises channels
+  whose videos look templated or mass-produced. Here are the closing lines of the channel's latest videos; do not
+  reuse their wording, their structure ("Và thế là…", "Còn bạn thì sao?"…) or their way of closing the loop:
+$endlines
 - Do not end with a call to like/subscribe/comment; the publisher handles that.
 
 $feedback## Rules
 - Vietnamese, natural spoken storytelling, one narrator.
 - Exactly one sentence per line. Every line ends with . or ! or ? and has no other . ! ? inside it.
 - Short sentences: about 6–16 words each (1.5–3 s when read). About $lines lines.
-- Stay close to $seconds s: shorter is better than longer, and never over 60 s.
+- Stay close to $seconds s (the length the channel owner chose); slightly shorter is better than longer.
 - Write numbers as words (mười hai, not 12). No emoji, quotes, brackets, hashtags, lists or stage directions.
 - 100% original: no lines, plots, characters or jokes taken from existing videos, films, songs or memes.
   Do not reuse sentences, situations or punchlines from the channel's earlier scripts either.
@@ -46,6 +51,6 @@ $feedback## Rules
 - script.txt: the script.
 - vieneu/script.txt: the same lines, same number of sentences. Keep the text identical unless a word must be
   respelled so the TTS reads it correctly.
-- Check with: python "$checker" script.txt vieneu/script.txt
+- Check with: python "$checker" script.txt vieneu/script.txt $seconds
   It must print OK. Fix and re-check until it does.
 Then append one line to agents/progress_WRITER.md and stop.

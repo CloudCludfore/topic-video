@@ -222,7 +222,7 @@ class PipelineStartReq(BaseModel):
     mode: str = Field(pattern="^(idea|suggest)$")
     text: str = Field(default="", max_length=pipeline.MAX_IDEA)
     mood: str = Field(default="", max_length=pipeline.MAX_MOOD)
-    seconds: int = Field(default=40, ge=30, le=60)
+    seconds: int = Field(default=40, ge=15, le=300)
     auto: bool = False
     note: str = Field(default="", max_length=pipeline.MAX_NOTE)  # ý riêng của user, không bắt buộc
     voice: str = Field(default=pipeline.DEFAULT_VOICE, max_length=40)
