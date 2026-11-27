@@ -7,7 +7,9 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ## 2026-11-28 — Độ dài video tự do + chống "nội dung lặp lại" (commit `e2a42f2`)
 
-Nhánh `feature/robo-shorts-formula`, ngay sau `92456ba`. **Chưa push.** Runner đang chạy chưa nạp code mới, cần khởi động lại khi không có job nào chạy.
+Nhánh `feature/robo-shorts-formula`, ngay sau `92456ba`. Đã push lên origin ngày 2026-11-28 (chưa mở PR). Runner đã khởi động lại với code mới:
+- `/health`: ok, proxy 200, không có job nào chạy.
+- UI ở cổng 8000 đã phục vụ `robo.js` mới.
 
 ### Độ dài video
 - Ô "Độ dài (giây)" nhận 15–300 s, mặc định 40 s. Tooltip ghi: "Mặc định 40 s; Shorts tối đa 180 s".
@@ -39,8 +41,8 @@ Nhánh `feature/robo-shorts-formula`, ngay sau `92456ba`. **Chưa push.** Runner
 - Chưa chạy một video thật với brief mới (WRITER/PUBLISHER thật). Chưa xem UI mới trên trình duyệt.
 
 ### Việc tiếp
-- Khởi động lại runner (`robo_runner/start.ps1`) khi không có job nào chạy.
-- Hỏi người dùng trước khi push nhánh.
+- Làm một video thử với brief mới.
+- Mở PR vào main khi người dùng đồng ý.
 - Giai đoạn 2–3 của plan nâng chất lượng kênh @RoBoVo.
 
 ---
