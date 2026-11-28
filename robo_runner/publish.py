@@ -27,7 +27,8 @@ TITLE_MAX = 60
 REFS = ["thumb/ref_1.jpg", "thumb/ref_2.jpg", "thumb/ref_3.jpg"]
 STRIP = "thumb/_refs3.jpg"
 THUMB = "thumb/thumbnail.png"
-FIELDS = {"heading": 200, "title": 300, "description": 5000, "thumb_prompt": 5000}
+FIELDS = {"heading": 200, "title": 300, "description": 5000, "thumb_prompt": 5000, "pinned_comment": 500,
+          "playlist": 100}
 Image.MAX_IMAGE_PIXELS = 50_000_000
 
 
@@ -60,8 +61,9 @@ def _backup(project: str, d: Path, rels: list[str]) -> list[str]:
 
 # ---------- publish.md <-> dữ liệu ----------
 def parse_md(text: str) -> dict:
-    """Đọc publish.md theo mẫu: # heading, ## Tiêu đề (dòng đầu + 'Phương án khác:' gạch đầu dòng), ## Mô tả, ## Tag."""
-    out = {"heading": "", "title": "", "alts": [], "description": "", "tags": []}
+    """Đọc publish.md theo mẫu: # heading, ## Tiêu đề (dòng đầu + 'Phương án khác:' gạch đầu dòng), ## Mô tả, ## Tag,
+    và (nếu có) ## Bình luận ghim, ## Playlist."""
+    out = {"heading": "", "title": "", "alts": [], "description": "", "tags": [], "pinned_comment": "", "playlist": ""}
     sec, buf = None, {}
     for line in text.replace("\r\n", "\n").split("\n"):
         if line.startswith("# ") and not out["heading"]:
@@ -70,7 +72,8 @@ def parse_md(text: str) -> dict:
         if line.startswith("## "):
             h = line[3:].lower()
             sec = "title" if h.startswith("tiêu đề") else "description" if h.startswith("mô tả") else \
-                "tags" if h.startswith("tag") else None
+                "tags" if h.startswith("tag") else "pinned_comment" if h.startswith("bình luận ghim") else \
+                "playlist" if h.startswith("playlist") else None
             continue
         if sec:
             buf.setdefault(sec, []).append(line)
@@ -80,6 +83,8 @@ def parse_md(text: str) -> dict:
         out["alts"] = [x.strip()[2:].strip() for x in lines[1:] if x.strip().startswith("- ")]
     out["description"] = "\n".join(buf.get("description", [])).strip()
     out["tags"] = [t.strip() for t in ",".join(buf.get("tags", [])).split(",") if t.strip()]
+    out["pinned_comment"] = "\n".join(buf.get("pinned_comment", [])).strip()
+    out["playlist"] = " ".join(x.strip() for x in buf.get("playlist", []) if x.strip())
     return out
 
 
@@ -90,6 +95,10 @@ def render_md(p: dict) -> str:
     if alts:
         parts += ["", "Phương án khác:"] + [f"- {a}" for a in alts]
     parts += ["", "## Mô tả", p["description"].strip(), "", "## Tag", ", ".join(p["tags"]), ""]
+    if (c := (p.get("pinned_comment") or "").strip()):
+        parts += ["## Bình luận ghim", c, ""]
+    if (pl := (p.get("playlist") or "").strip()):
+        parts += ["## Playlist", pl, ""]
     return "\n".join(parts)
 
 
@@ -135,7 +144,7 @@ def info(project: str) -> dict:
         data, source = parse_md(md) | {"thumb_prompt": ""}, "publish.md"
     else:
         data, source = {"heading": project, "title": "", "alts": [], "description": "", "tags": [],
-                        "thumb_prompt": ""}, "new"
+                        "thumb_prompt": "", "pinned_comment": "", "playlist": ""}, "new"
     n, fdir = frames_gc.max_frame(d)  # frames/*.png, hoặc frames_small/*.jpg khi đã dọn
     files = {rel: _stat(d / rel) for rel in [*REFS, STRIP, THUMB, "publish.md"]}
     thumb = files[THUMB]

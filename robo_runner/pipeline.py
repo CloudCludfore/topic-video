@@ -1272,7 +1272,9 @@ def parse_draft(raw: str, heading: str) -> dict:
             "alts": strs(data.get("alts"), 10, 300),
             "description": str(data.get("description") or "").strip()[:publish.FIELDS["description"]],
             "tags": [t.lstrip("#").strip() for t in strs(data.get("tags"), 60, 100) if t.lstrip("#").strip()],
-            "thumb_prompt": ""}
+            "thumb_prompt": "",
+            "pinned_comment": str(data.get("pinned_comment") or "").strip()[:publish.FIELDS["pinned_comment"]],
+            "playlist": str(data.get("playlist") or "").strip()[:publish.FIELDS["playlist"]]}
 
 
 def _publish_end(project: str, s: dict, job: Job) -> None:
@@ -1285,7 +1287,7 @@ def _publish_end(project: str, s: dict, job: Job) -> None:
         s["message"] = "PUBLISHER không ghi được bản soạn đăng hợp lệ (Chạy lại hoặc Bỏ qua)"
         _save(project, s)
         return
-    pub = " ".join([draft["title"], draft["description"], *draft["alts"], *draft["tags"]])
+    pub = " ".join([draft["title"], draft["description"], draft["pinned_comment"], *draft["alts"], *draft["tags"]])
     if leak := vibe_leaks(pub, avoid_terms(project, s)):
         if s.get("pub_rewrites", 0) < VIBE_REWRITES:
             s["pub_rewrites"] = s.get("pub_rewrites", 0) + 1

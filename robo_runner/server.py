@@ -305,6 +305,8 @@ class PublishReq(BaseModel):
     description: str = ""
     tags: list[str] = []
     thumb_prompt: str = ""
+    pinned_comment: str = ""
+    playlist: str = ""
 
 
 class RefsReq(BaseModel):

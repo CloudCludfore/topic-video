@@ -668,6 +668,27 @@ ok(pipeline.parse_draft('{"title": "x"}', "h")["tags"] == [], "draft tối thi�
 raises(ValueError, pipeline.parse_draft, '{"title": ""}', "h")
 raises(ValueError, pipeline.parse_draft, '[1]', "h")
 
+# bình luận ghim + playlist: draft -> studio -> publish.md -> đọc lại
+dr = pipeline.parse_draft('{"title": "T", "pinned_comment": " Bạn đứng về phe ai? ", "playlist": "Nhà Tũn"}', "h")
+ok(dr["pinned_comment"] == "Bạn đứng về phe ai?" and dr["playlist"] == "Nhà Tũn", f"draft ghim/playlist: {dr}")
+ok(pipeline.parse_draft('{"title": "x"}', "h")["pinned_comment"] == "", "draft không ghim -> rỗng")
+ok(len(pipeline.parse_draft('{"title": "x", "playlist": "%s"}' % ("p" * 300), "h")["playlist"]) == 100, "cắt playlist 100")
+md = publish.render_md(dr | {"tags": ["a"], "description": "D"})
+ok("## Bình luận ghim\nBạn đứng về phe ai?" in md and "## Playlist\nNhà Tũn" in md, f"render ghim/playlist: {md}")
+back = publish.parse_md(md)
+ok(back["pinned_comment"] == "Bạn đứng về phe ai?" and back["playlist"] == "Nhà Tũn" and back["tags"] == ["a"]
+   and back["description"] == "D", f"parse lại: {back}")
+plain = publish.render_md({"heading": "h", "title": "T", "alts": [], "description": "D", "tags": ["a"]})
+ok("Bình luận ghim" not in plain and "Playlist" not in plain, "không có ghim/playlist thì không in mục")
+pm = publish.parse_md(plain)
+ok(pm["pinned_comment"] == "" and pm["playlist"] == "", "publish.md cũ -> ghim/playlist rỗng")
+raises(ProjectError, publish.save, "thu", {**pd["data"], "pinned_comment": "x" * 501})
+sv = publish.save("thu", {**pd["data"], "pinned_comment": "Hỏi?", "playlist": "Nhà Tũn"})
+ok(sv["data"]["pinned_comment"] == "Hỏi?" and sv["data"]["playlist"] == "Nhà Tũn", f"lưu studio: {sv['data']}")
+sv = publish.export_md("thu")
+ok(sv["md"]["same"] and "## Playlist" in (d / "publish.md").read_text(encoding="utf-8"), "xuất publish.md có playlist")
+(d / "publish.md").unlink()
+
 # project kẹt "full paused" của GĐ6b: Tiếp tục chạy full
 s = pipeline._load("thu")
 s["step"], s["status"] = "full", "paused"

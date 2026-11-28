@@ -1309,7 +1309,7 @@
         d[key] = key === "alts" ? v.split("\n") : key === "tags" ? v.split(/[,\n]/).map((t) => t.trim()).filter(Boolean) : v;
         pubDirty();
       } } });
-      input.value = key === "alts" ? d.alts.join("\n") : key === "tags" ? d.tags.join(", ") : d[key];
+      input.value = key === "alts" ? d.alts.join("\n") : key === "tags" ? d.tags.join(", ") : d[key] ?? "";
       return el("label", { class: "field" }, el("span", {}, label), input);
     };
     const mdState = !I.md.exists ? el("span", { class: "badge" }, "chưa có publish.md")
@@ -1325,7 +1325,9 @@
             field("title", "Tiêu đề (≤ 60 ký tự, tiếng Việt có dấu, 1–2 emoji, có #shorts)", { maxlength: 300 }),
             field("alts", "Phương án khác (mỗi dòng một tiêu đề)", { rows: 3 }, true),
             field("description", "Mô tả (2–3 câu, không lộ kết; dòng cuối là hashtag)", { rows: 6 }, true),
-            field("tags", "Tag (phân cách bằng dấu phẩy; trộn Việt + Anh)", { rows: 3 }, true)),
+            field("tags", "Tag (phân cách bằng dấu phẩy; trộn Việt + Anh)", { rows: 3 }, true),
+            field("pinned_comment", "Bình luận ghim (câu hỏi kéo bình luận; dán và ghim sau khi đăng)", { rows: 2, maxlength: 500 }, true),
+            field("playlist", "Playlist (thêm video vào playlist này khi đăng)", { maxlength: 100 })),
           el("div", { id: "pub-checks" }, pubChecks())),
         el("div", { class: "actions" },
           el("button", { type: "button", on: { click: savePub } }, "Lưu"),
@@ -1333,7 +1335,8 @@
           el("button", { type: "button", class: "secondary", on: { click: () => copy(pubText(d), "tiêu đề + mô tả + tag") } }, "Copy tất cả"),
           el("button", { type: "button", class: "secondary", on: { click: () => copy(d.title, "tiêu đề") } }, "Copy tiêu đề"),
           el("button", { type: "button", class: "secondary", on: { click: () => copy(d.description.trim(), "mô tả") } }, "Copy mô tả"),
-          el("button", { type: "button", class: "secondary", on: { click: () => copy(d.tags.join(", "), "tag") } }, "Copy tag")),
+          el("button", { type: "button", class: "secondary", on: { click: () => copy(d.tags.join(", "), "tag") } }, "Copy tag"),
+          (d.pinned_comment || "").trim() ? el("button", { type: "button", class: "secondary", on: { click: () => copy(d.pinned_comment.trim(), "bình luận ghim") } }, "Copy bình luận ghim") : null),
         el("p", { class: "hint" }, "Bản soạn lưu ở output/robo/", st.project, "/publish.json. \"Xuất publish.md\" ghi đè robo-videos/", st.project,
           "/publish.md (bản cũ chép vào output/robo/", st.project, "/backup/).")),
       refsSection(),
