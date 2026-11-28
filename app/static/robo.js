@@ -964,7 +964,82 @@
         on: { click: () => paintSeries(x.name) } }, `${x.title} (#${x.episode})`))) : el("p", {}, el("strong", {}, `${bible.title}`), ` — tập kế tiếp #${bible.episode}`),
       ta,
       el("div", { class: "actions" }, el("button", { type: "button", on: { click: save } }, "Lưu bible")),
-      msg);
+      msg, compileBox(name, bible));
+  }
+
+  // Ghép 6–10 tập Shorts đã xong thành một video 16:9 (thẻ "Tập N" + mốc chương), chạy ffmpeg nền trên runner.
+  function compileBox(name, bible) {
+    const box = el("section", { class: "robo-compile" }, el("h3", { class: "robo-title" }, "Ghép tập thành video dài"),
+      el("p", { class: "hint" }, "Đang tải các tập đã có video..."));
+    const picked = new Set();
+    const msg = el("p", { role: "status" });
+    const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+    const link = (id) => el("a", { href: `${API}/file/state/${id}/${id}.mp4`, target: "_blank", rel: "noopener" }, "Xem video");
+    const row = (c) => {
+      const cb = el("input", { type: "checkbox", id: `cmp-${c.project}`,
+        on: { change: (e) => { e.target.checked ? picked.add(c.project) : picked.delete(c.project); count(); } } });
+      return el("li", {}, cb, el("label", { for: `cmp-${c.project}` }, ` Tập ${c.episode} — ${c.title} `, el("small", { class: "hint" }, c.project)));
+    };
+    const btn = el("button", { type: "button", disabled: true, on: { click: async () => {
+      btn.disabled = true;
+      try {
+        const r = await post("/compile", { series: name, projects: [...picked] });
+        msg.textContent = `Đang ghép ${r.episodes.length} tập (≈${fmt(r.duration)})...`; msg.classList.remove("err");
+        watch(r.id, r.job);
+      } catch (e) { msg.textContent = e.message; msg.classList.add("err"); count(); }
+    } } }, "Ghép tập");
+    const count = () => {
+      const n = picked.size;
+      btn.disabled = n < 2 || n > 10;
+      btn.textContent = n ? `Ghép ${n} tập` : "Ghép tập";
+      if (n && n < 6) msg.textContent = "Nên chọn 6–10 tập cho bản tổng hợp (ít hơn vẫn ghép được để thử).";
+      else if (n > 10) msg.textContent = "Tối đa 10 tập một lần.";
+      else msg.textContent = "";
+      msg.classList.remove("err");
+    };
+    const watch = async (id, jobId) => {
+      if (!box.isConnected) return;
+      try {
+        const j = jobId ? await api(`/jobs/${jobId}`) : null;
+        if (j && j.status === "running") {
+          msg.textContent = `${j.message} (${Math.round(j.progress * 100)}%)`;
+          setTimeout(() => watch(id, jobId), 2000);
+          return;
+        }
+        const x = await api(`/compile/${id}`);
+        if (x.status === "done") { msg.replaceChildren("Xong: ", link(id)); loadList(); }
+        else { msg.textContent = `Ghép lỗi (${x.status}); xem log job ${jobId || ""}`; msg.classList.add("err"); }
+      } catch (e) { msg.textContent = e.message; msg.classList.add("err"); }
+      count();
+    };
+    const listBox = el("div");
+    const loadList = async () => {
+      let comps = [];
+      try { comps = (await api("/compile")).filter((c) => c.series === name); } catch { return; }
+      listBox.replaceChildren(...(comps.length ? [el("h4", {}, "Bản đã ghép"), el("ul", {}, comps.map((c) => el("li", {},
+        `Tập ${c.episodes.join(", ")} — ${fmt(c.duration || 0)} — ${c.status} `, c.status === "done" ? link(c.id) : null,
+        c.status === "done" ? " · " : null, c.status === "done" ? el("a", { href: "#", on: { click: (e) => { e.preventDefault(); showDraft(c.id); } } }, "Mô tả + chương") : null)))] : []));
+    };
+    const draftBox = el("div");
+    const showDraft = async (id) => {
+      try {
+        const x = await api(`/compile/${id}`);
+        const ta = el("textarea", { rows: 12, readonly: true, style: "width: 100%" });
+        ta.value = `${x.publish.title}\n\n${x.publish.description}`;
+        draftBox.replaceChildren(el("h4", {}, "Gợi ý tiêu đề / mô tả (có mốc chương)"), ta,
+          el("div", { class: "actions" }, el("button", { type: "button", class: "small secondary",
+            on: { click: () => navigator.clipboard?.writeText(ta.value).then(() => say("Đã copy")) } }, "Copy")));
+      } catch (e) { say(e.message, true); }
+    };
+    api(`/compile/candidates?series=${encodeURIComponent(name)}`).then((cands) => {
+      box.replaceChildren(box.firstChild,
+        el("p", { class: "hint" }, `Mỗi Short 9:16 đặt giữa khung 1280×720 trên nền mờ, trước mỗi tập có thẻ 2 s "Tập N", âm lượng chuẩn hoá. `,
+          "Kèm mốc chương cho mô tả YouTube. Chỉ liệt kê tập ", el("strong", {}, bible.title), " đã có video final."),
+        cands.length ? el("ul", { class: "robo-compile-list" }, cands.map(row)) : el("p", { class: "hint" }, "Chưa có tập nào có video final."),
+        el("div", { class: "actions" }, btn), msg, listBox, draftBox);
+      loadList();
+    }).catch((e) => { box.replaceChildren(box.firstChild, el("p", { class: "err" }, e.message)); });
+    return box;
   }
 
   function paintCreate() {

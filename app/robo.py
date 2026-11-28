@@ -80,6 +80,31 @@ async def series_put(name: str, request: Request):
     return await _runner("PUT", f"/series/{_series(name)}", json=await _body(request))
 
 
+@router.get("/compile/candidates")
+async def compile_candidates(series: str):
+    return await _runner("GET", "/compile/candidates", params={"series": _series(series)})
+
+
+@router.get("/compile")
+async def compile_list():
+    return await _runner("GET", "/compile")
+
+
+@router.get("/compile/{comp}")
+async def compile_info(comp: str):
+    return await _runner("GET", f"/compile/{_project(comp)}")
+
+
+@router.post("/compile")
+async def compile_start(request: Request):
+    b = await _body(request)
+    projects = b.get("projects")
+    if not isinstance(projects, list) or not all(isinstance(p, str) for p in projects):
+        raise HTTPException(400, "projects phải là danh sách tên project")
+    return await _runner("POST", "/compile", json={"series": _series(str(b.get("series", ""))),
+                                                   "projects": [_project(p) for p in projects]})
+
+
 @router.get("/projects/{p}")
 async def project(p: str):
     return await _runner("GET", f"/projects/{_project(p)}")

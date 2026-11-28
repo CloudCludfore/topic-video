@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import agents
 import audio
+import compilation
 import jobs
 import modelfwd
 import pipeline
@@ -89,6 +90,31 @@ async def series_put(name: str, request: Request):
     except ValueError:
         raise HTTPException(400, "Body phải là JSON")
     return _call(series.save, name, data)
+
+
+class CompileReq(BaseModel):
+    series: str = Field(min_length=1, max_length=40)
+    projects: list[str] = Field(min_length=2, max_length=10)
+
+
+@app.get("/compile/candidates")
+def compile_candidates(series: str):
+    return _call(compilation.candidates, series)
+
+
+@app.get("/compile")
+def compile_list():
+    return _call(compilation.list_compiles)
+
+
+@app.get("/compile/{comp}")
+def compile_info(comp: str):
+    return _call(compilation.info, comp)
+
+
+@app.post("/compile")
+def compile_start(req: CompileReq):
+    return _call(compilation.start, req.series, req.projects)
 
 
 @app.get("/projects/{p}")

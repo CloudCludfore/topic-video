@@ -1423,4 +1423,68 @@ ok(pipeline.similar_to("sr2", "Bố Mẹ Tũn Bi Ông Bảy Cô giáo " * 5, ("s
 ok(pipeline.series_of("sr1") and pipeline.series_of("sr1")[1] == 2, "series_of phải lấy lại từ state")
 pipeline._finish("sr1", pipeline._load("sr1"))
 ok(series.load("nha_tun")["episode"] == 3, "xong bước đăng phải tăng bộ đếm bible")
+
+# ---------- ghép tập (compilation) ----------
+import subprocess as _sp  # noqa: E402
+import compilation  # noqa: E402
+
+ok(compilation.candidates("nha_tun") == [], "chưa có mp4 final thì không có tập để ghép")
+raises(ProjectError, compilation.candidates, "khong_co")
+
+
+def _clip(project, audio):
+    out = project_dir(project) / f"{project}.mp4"
+    cmd = [jobs.FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=180x320:r=30:d=1"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=44100"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"] + (["-c:a", "aac", "-shortest"] if audio else []) + [str(out)]
+    _sp.run(cmd, check=True, creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0))
+
+
+_clip("sr1", True)
+_clip("sr2", False)
+_clip("mau", True)  # không thuộc series: không được liệt kê
+(state_dir("sr1") / "publish.json").write_text(json.dumps({"title": "Bố đi chợ | Nhà Tũn #2"}), encoding="utf-8")
+_cands = compilation.candidates("nha_tun")
+ok([c["project"] for c in _cands] == ["sr1", "sr2"], f"candidates lọc sai: {_cands}")
+ok(_cands[0]["title"] == "Bố đi chợ" and _cands[0]["episode"] == 2, f"tiêu đề tập phải bỏ đuôi series: {_cands[0]}")
+_dur, _au = compilation.probe(project_dir("sr2") / "sr2.mp4")
+ok(0.9 < _dur < 1.2 and not _au, f"probe sai: {_dur} {_au}")
+ok(compilation.probe(project_dir("sr1") / "sr1.mp4")[1], "probe phải thấy audio")
+raises(ProjectError, compilation.start, "nha_tun", ["sr1"])
+raises(ProjectError, compilation.start, "nha_tun", ["sr1", "sr1"])
+raises(ProjectError, compilation.start, "nha_tun", ["sr1", "mau"])
+raises(ProjectError, compilation.start, "nha_tun", ["sr1", "../x"])
+raises(ProjectError, compilation.start, "nha_tun", ["sr1", "sr2; del"])
+raises(ProjectError, compilation.info, "../x")
+raises(ProjectError, compilation.info, "sr1")
+_eps = [{"path": "a.mp4", "card": "card_01.png", "has_audio": True, "duration": 3.0},
+        {"path": "b.mp4", "card": "card_02.png", "has_audio": False, "duration": 4.0}]
+_cmd = compilation.build_cmd(_eps, "out.mp4")
+ok(_cmd[0] == jobs.FFMPEG and _cmd[-1] == "out.mp4" and _cmd.count("-i") == 4, "lệnh ghép phải có 2 thẻ + 2 video")
+ok("concat=n=4:v=1:a=1" in _cmd[_cmd.index("-filter_complex") + 1] and "[3:a]" not in _cmd[_cmd.index("-filter_complex") + 1],
+   "tập không audio phải dùng silence, không map [3:a]")
+_chs = compilation.chapters([{"episode": 2, "title": "A", "duration": 30.0}, {"episode": 3, "title": "B", "duration": 61.5}])
+ok([c["ts"] for c in _chs] == ["0:00", "0:32"] and _chs[1]["label"] == "Tập 3 — B", f"chương sai: {_chs}")
+ok(compilation._ts(3725) == "1:02:05", "mốc giờ phải có giờ khi >= 1 h")
+_r = compilation.start("nha_tun", ["sr2", "sr1"])
+ok(_r["id"].startswith("comp_nha_tun_") and [e["project"] for e in _r["episodes"]] == ["sr1", "sr2"],
+   f"bản ghép phải xếp theo số tập: {_r['episodes']}")
+ok(_r["chapters"][0]["ts"] == "0:00" and "0:00 Tập 2 — Bố đi chợ" in _r["publish"]["description"],
+   "mô tả phải có mốc chương")
+raises(Busy, compilation.start, "nha_tun", ["sr1", "sr2"])
+_jc = jobs.JOBS[_r["job"]]
+for _ in range(1200):
+    if _jc.ended and not _jc.finishing:
+        break
+    _time.sleep(0.05)
+_info = compilation.info(_r["id"])
+_out = Path(os.environ["ROBO_STATE_DIR"]) / _r["id"] / f"{_r['id']}.mp4"
+ok(_info["status"] == "done" and _out.is_file(), f"ghép thật phải ra mp4: {_info['status']} {_jc.log[-5:]}")
+_od, _oa = compilation.probe(_out)
+ok(abs(_od - (2 * compilation.CARD_SEC + 2.0)) < 0.5 and _oa, f"độ dài bản ghép sai: {_od}")
+_probe = _sp.run([jobs.FFMPEG, "-hide_banner", "-i", str(_out)], capture_output=True).stderr.decode("utf-8", "replace")
+ok("1280x720" in _probe, "bản ghép phải 1280x720")
+ok((_out.parent / "card_01.png").is_file(), "phải có thẻ tiêu đề")
+ok([c["id"] for c in compilation.list_compiles()] == [_r["id"]], "list_compiles phải thấy bản ghép")
 print(f"OK {N} kiểm tra ({TMP})")
