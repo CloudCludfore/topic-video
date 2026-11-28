@@ -5,6 +5,27 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Video thử với luật câu mở mới: `video_20261128_0858`
+
+Làm qua UI robo (Chrome), nút "Chạy tự động tới cuối" ngay từ đầu: AI tự nghĩ ý, tự chọn ý 1, tự duyệt. Chạy 08:58–09:37, không phải can thiệp tay.
+
+### Kết quả
+- Ý: "Để lát nữa thì to gấp đôi" (`neu_thi_sao`, bối cảnh nhà). Kịch bản 16 câu.
+- Câu mở: "Thế giới ở chiều không gian này, việc nhà bị hẹn lát nữa sẽ to gấp đôi."
+  - Giữ đúng câu đặc trưng.
+  - Phần sau khác hẳn các câu mở trước (bài kiểm tra / thời tiết / một trăm chữ).
+- Không phải viết lại: state không có `dup_rewrites` hay `auto_warnings`, nên chưa thấy nhánh tự sửa chạy thật.
+- Câu kết là cú lật riêng (bố hoãn kể chuyện → câu chuyện phình gấp đôi), không dùng khuôn kết cũ.
+- Tiêu đề: "Cứ nói “để lát nữa” là việc nhà to gấp đôi 🍽️". Tag không có từ hướng trẻ em.
+- mp4 720×1280, 30 fps, h264 + aac, **48,7 s**. Đã xem 3 khung hình: phòng khách, mèo to bằng tủ lạnh, cảnh kết.
+
+### Ghi chú
+- Độ dài lại vượt mục tiêu 40 s khoảng 20%, giống video trước. Lệch ước tính trong `scripttext.py` vẫn chưa sửa.
+- Người dùng hỏi thêm về kiểu `che_vibe`: chế lại vibe một sự kiện viral, hoặc trope game / phim, mà không nêu tên nguồn. Đang chờ người dùng đồng ý trước khi làm.
+- Chưa đăng YouTube.
+
+---
+
 ## 2026-11-28 — Giữ câu mở đặc trưng; chế độ tự động tự sửa thay vì dừng
 
 Người dùng muốn **giữ** câu "Thế giới ở chiều không gian này," làm câu đặc trưng của kênh, vì vậy hoàn tác phần "bỏ câu mở" của commit `67714f0` (xem mục dưới).
