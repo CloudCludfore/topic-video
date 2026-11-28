@@ -727,7 +727,8 @@ finish(LAUNCHED[-1])
 s = P("thu3")
 ok(s["step"] == "approve_script" and s["status"] == "waiting" and "Tự động dừng" in s["message"],
    "auto phải dừng khi kịch bản lỗi")
-GOOD3 = "\n".join(f"Dòng {i} nói về chú mèo xanh đi tìm cá dưới đáy biển sâu." for i in range(20)) + "\n"
+GOOD3 = ("Thế giới ở chiều không gian này, mèo xanh sống dưới đáy biển.\n"  # neu_thi_sao: mở bằng câu đặc trưng
+         + "\n".join(f"Dòng {i} nói về chú mèo xanh đi tìm cá dưới đáy biển sâu." for i in range(19)) + "\n")
 (d3 / "script.txt").write_text(GOOD3, encoding="utf-8")
 (d3 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
 pipeline.set_auto("thu3", False)
@@ -796,10 +797,10 @@ _stale = req[len(pipeline.ALWAYS_FORMS):]
 A = {f: 10 ** 9 if a is None else a for f, a in age.items()}
 ok(min(A[f] for f in _stale) >= max(A[f] for f in pipeline.FORMS if f not in req),
    f"required_forms không lấy cái lâu nhất: {req} {age}")
-ok("Thế giới ở chiều không gian này" not in pipeline.FORMS["neu_thi_sao"], "không được ép câu mở cố định cho thế giới lạ")
+ok(pipeline.SIGNATURE in pipeline.FORMS["neu_thi_sao"], "hình thức thế giới lạ phải mở bằng câu đặc trưng của kênh")
 for _f in ("writer_ideas.md", "writer_script.md"):
     _t = (pipeline.TEMPLATES / _f).read_text(encoding="utf-8")
-    ok("retired" in _t and "apart from the neu_thi_sao opener" not in _t, f"{_f} vẫn ép câu mở cố định")
+    ok(pipeline.SIGNATURE in _t and "retired" not in _t, f"{_f} phải giữ câu mở đặc trưng")
 ok(REQUIRED_FORMS("zz_khong_co") == req, "required_forms phải cố định trong một project")
 
 ok(pipeline.similarity(GOOD, GOOD) == 1.0 and pipeline.similarity(GOOD, GOOD3) == 0.0, "similarity sai")
@@ -842,26 +843,28 @@ ok(TTS_CALLS[-1] == ("da1", "Trúc Ly", "trucly"), f"tts không dùng giọng đ
 pipeline.cancel("da1")
 finish(LAUNCHED[-1], "cancelled")
 
-# tự động: kịch bản quá giống -> tự viết lại 1 lần, vẫn giống -> dừng
+# tự động: kịch bản quá giống -> tự viết lại DUP_REWRITES lần, vẫn giống -> vẫn chạy tiếp (không dừng), ghi cảnh báo
 scaffold.create("da2")
 dd2 = project_dir("da2")
 pipeline.start("da2", "idea", "Chú mèo tìm cá.", "vui", 60, auto=True)
 brief = (dd2 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
 ok("story.json" in brief and "so_sanh" in brief, "brief idea mode phải cho WRITER chọn hình thức")
-for i in range(2):
+for i in range(pipeline.DUP_REWRITES + 1):
     (dd2 / "script.txt").write_text(GOOD3, encoding="utf-8")
     (dd2 / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
     n_launch = len(LAUNCHED)
     finish(LAUNCHED[-1])
     s = P("da2")
-    if i == 0:
+    if i < pipeline.DUP_REWRITES:
         ok(s["step"] == "script" and s["status"] == "running" and len(LAUNCHED) == n_launch + 1,
            f"auto phải tự viết lại khi trùng: {s['step']} {s['status']}")
         brief = (dd2 / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
         ok("too close to earlier videos" in brief, "brief viết lại thiếu phản hồi trùng")
     else:
-        ok(s["step"] == "approve_script" and s["status"] == "waiting" and "Tự động dừng" in s["message"],
-           f"auto phải dừng khi vẫn trùng: {s['message']}")
+        ok(s["step"] != "approve_script" and s.get("auto_warnings") and "Tự động dừng" not in s.get("message", ""),
+           f"auto hết lượt viết lại phải chạy tiếp và ghi cảnh báo: {s['step']} {s.get('message')}")
+pipeline.cancel("da2")
+finish(LAUNCHED[-1], "cancelled")
 
 # ---------- thumbnail AI (thumbgen.py qua proxy giả) ----------
 import base64  # noqa: E402
@@ -1195,11 +1198,16 @@ ok("truong" in pipeline.recent_settings("zz_khac"), "recent_settings thiếu b�
 ok(pipeline.recent_endlines("zz_khac")[0] == "Và thế là mọi thứ lại bắt đầu.", "recent_endlines sai")
 ok("Thị trấn nơi mưa rơi lên trời" in pipeline.recent_titles("zz_khac"), "recent_titles thiếu tiêu đề cũ")
 ok(pipeline.recent_openlines("zz_khac")[0] == "Câu một.", "recent_openlines sai")
-ok(pipeline.opening_clash("Thế giới ở chiều không gian này, mưa rơi lên trời.", []), "câu mở cũ phải bị bắt")
+_S = "Thế giới ở chiều không gian này, "
+ok(pipeline.opening_clash(_S + "mưa rơi lên trời.", [_S + "mèo đi học."], "neu_thi_sao") == "",
+   "câu đặc trưng giống nhau không được tính là lặp")
+ok(pipeline.opening_clash(_S + "bài kiểm tra chấm bằng cân.", [_S + "bài kiểm tra chấm bằng mũi."]),
+   "trùng 3 từ đầu sau câu đặc trưng phải bị bắt")
+ok(pipeline.opening_clash("Mưa rơi lên trời.", [], "neu_thi_sao"), "thế giới lạ thiếu câu đặc trưng phải bị bắt")
 ok(pipeline.opening_clash("Ở xóm này, ai nói dối thì mũi phát sáng.", ["Ở xóm này, mèo đi học."]), "trùng 3 từ đầu phải bị bắt")
 ok(pipeline.opening_clash("Mỗi sáng thứ hai, cầu thang tự đổi chiều.", ["Ở xóm này, mèo đi học."]) == "", "câu mở mới bị bắt nhầm")
-(_dz / "script.txt").write_text("Thế giới ở chiều không gian này, mây bằng bông.\nHết.\n", encoding="utf-8")
-ok(any("khuôn cũ" in w for w in pipeline.script_warnings("zz_moi")), "script_warnings phải cảnh báo câu mở cũ")
+(_dz / "script.txt").write_text("Mây bằng bông.\nHết.\n", encoding="utf-8")  # zz_moi là neu_thi_sao
+ok(any("câu đặc trưng" in w for w in pipeline.script_warnings("zz_moi")), "script_warnings phải bắt thiếu câu đặc trưng")
 (_dz / "script.txt").write_text("Câu một.\nVà thế là mọi thứ lại bắt đầu.\n", encoding="utf-8")
 ok("Recently used settings" in pipeline._forms_block("zz_khac") and "truong" in pipeline._forms_block("zz_khac"),
    "brief ý tưởng phải liệt kê bối cảnh vừa dùng")

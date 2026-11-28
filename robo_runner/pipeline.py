@@ -42,7 +42,7 @@ VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng Vie
 DEFAULT_VOICE = "giong-cua-toi"  # giọng clone của user (VieNeu, enroll từ yt-translate/vieneu/voices)
 # Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
 FORMS = {
-    "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The first sentence states the rule at once, in its own fresh words (never a fixed series opener); then show how the whole village lives with it through concrete, funny everyday consequences.",
+    "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The script's first words are exactly \"Thế giới ở chiều không gian này,\" (the channel's signature opener) followed by the rule; then show how the whole village lives with it through concrete, funny everyday consequences.",
     "hanh_trinh": "Journey: one character wants one specific thing and tries step by step; obstacles grow; "
                   "it ends at (or just misses) the goal.",
     "nhat_ky": "Diary / first person: an object, toy or animal tells its own day in its own voice (\"Tôi là…\").",
@@ -67,7 +67,7 @@ OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của k�
 RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
 MIN_ENDINGS = 3  # 5 ý tưởng phải dùng ít nhất N kiểu kết khác nhau
 STALE_FORMS = 1  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> các hình thức khác vẫn được xoay tới
-# Luôn có trong 5 ý tưởng (kênh thích kiểu "thế giới luật lạ" như mua_dua, khong_trong_luc),
+# Luôn có trong 5 ý tưởng (kênh thích kiểu "Thế giới ở chiều không gian này" như mua_dua, khong_trong_luc),
 # không bị tính là "vừa dùng nên tránh" khi gợi ý.
 ALWAYS_FORMS = ("neu_thi_sao",)
 # Công thức Shorts (analytics 11/2026: các video "thế giới kỳ lạ" xem nhiều nhất): ít nhất N trong 5 ý tưởng là
@@ -91,7 +91,7 @@ SETTINGS = {
 }
 SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi là quá giống
 SIM_IDEA = 0.3
-DUP_REWRITES = 1  # chế độ tự động: kịch bản quá giống thì tự cho WRITER viết lại tối đa N lần
+DUP_REWRITES = 2  # chế độ tự động: kịch bản quá giống / sai câu mở thì tự cho WRITER viết lại tối đa N lần, rồi chạy tiếp
 
 STEPS = ["ideas", "pick", "script", "approve_script", "tts", "direct", "scenes", "test", "sheet",
          "approve_shots", "full", "sound", "audio", "captions", "compose", "publish"]
@@ -283,25 +283,29 @@ def recent_openlines(project: str, n: int = 8) -> list[str]:
     return out
 
 
-# Câu mở cũ từng là khuôn cố định của kênh; video mới không được mở lại bằng nó.
-BANNED_OPENERS = ("thế giới ở chiều không gian này",)
-OPEN_WORDS = 3  # câu mở trùng N từ đầu với câu mở của video gần đây = lặp khuôn
+# Câu mở đặc trưng của kênh (người dùng chọn giữ): kiểu neu_thi_sao luôn mở bằng nó; phần SAU nó phải đổi mỗi video.
+SIGNATURE = "Thế giới ở chiều không gian này"
+OPEN_WORDS = 3  # phần sau câu đặc trưng trùng N từ đầu với video gần đây = lặp khuôn
 
 
 def _words(s: str) -> list[str]:
     return re.findall(r"\w+", s.lower())
 
 
-def opening_clash(first: str, previous: list[str]) -> str:
-    """Lý do câu mở bị coi là lặp khuôn ("" = ổn): dùng câu mở cũ bị cấm hoặc trùng OPEN_WORDS từ đầu."""
-    w = _words(first)
-    for b in BANNED_OPENERS:
-        if w[:len(_words(b))] == _words(b):
-            return f"Câu mở dùng khuôn cũ \"{b}…\""
+def _after_signature(line: str) -> list[str]:
+    w, sig = _words(line), _words(SIGNATURE)
+    return w[len(sig):] if w[:len(sig)] == sig else w
+
+
+def opening_clash(first: str, previous: list[str], form: str = "") -> str:
+    """Lý do câu mở bị coi là lỗi / lặp khuôn ("" = ổn). Câu đặc trưng không tính là lặp; chỉ so phần sau nó.
+    Kiểu neu_thi_sao bắt buộc mở bằng câu đặc trưng."""
+    if form == "neu_thi_sao" and _words(first)[:len(_words(SIGNATURE))] != _words(SIGNATURE):
+        return f"Kiểu thế giới lạ phải mở đúng câu đặc trưng \"{SIGNATURE},\""
+    w = _after_signature(first)
     for p in previous:
-        pw = _words(p)
-        if len(w) >= OPEN_WORDS and w[:OPEN_WORDS] == pw[:OPEN_WORDS]:
-            return f"Câu mở trùng {OPEN_WORDS} từ đầu với video trước: \"{p[:60]}\""
+        if len(w) >= OPEN_WORDS and w[:OPEN_WORDS] == _after_signature(p)[:OPEN_WORDS]:
+            return f"Câu mở trùng {OPEN_WORDS} từ đầu (sau câu đặc trưng) với video trước: \"{p[:70]}\""
     return ""
 
 
@@ -440,10 +444,10 @@ def script_warnings(project: str) -> list[str]:
         return []
     warn = [f"Kịch bản giống {n} ({round(r * 100)}% cụm từ trùng)"
             for n, r in similar_to(project, text, ("script.txt",), SIM_SCRIPT)]
-    first = next((l.strip() for l in text.splitlines() if l.strip()), "")
-    if first and (why := opening_clash(first, recent_openlines(project))):
-        warn.append(why)
     form, ending = _story_of(d)
+    first = next((l.strip() for l in text.splitlines() if l.strip()), "")
+    if first and (why := opening_clash(first, recent_openlines(project), form)):
+        warn.append(why)
     if _same_as_last(project, form, ending):
         warn.append(f"Cùng hình thức và kiểu kết với video gần nhất ({form}/{ending})")
     return warn
@@ -1143,16 +1147,17 @@ def _auto_gate(project: str, s: dict) -> None:
                 _save(project, s)
                 return
             if warn := script_warnings(project):
+                # Tự sửa: cho WRITER viết lại kèm lý do; hết lượt mà vẫn còn cảnh báo thì vẫn chạy tiếp (không dừng),
+                # ghi cảnh báo lại trong state để user xem sau.
                 if s.get("dup_rewrites", 0) < DUP_REWRITES:
                     s["dup_rewrites"] = s.get("dup_rewrites", 0) + 1
-                    s["feedback"] = ("The draft was too close to earlier videos of the channel: " + "; ".join(warn)
-                                     + ". Rewrite it with different situations, wording and ending.")
+                    s["feedback"] = ("The draft was too close to earlier videos of the channel or broke the opener "
+                                     "rule: " + "; ".join(warn) + ". Fix exactly that: rewrite the opening (keeping the "
+                                     "signature phrase for neu_thi_sao) and any repeated situations, wording or ending.")
                     _reset_from(s, "script")
                     _launch(project, s, "script")
                     return
-                s["message"] = f"Tự động dừng: {warn[0]}; sửa hoặc viết lại rồi Duyệt kịch bản"
-                _save(project, s)
-                return
+                s["auto_warnings"] = warn
             _do_approve(project, s)
         elif step == "approve_shots":
             if bad := s.get("test_failed"):

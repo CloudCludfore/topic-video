@@ -5,7 +5,34 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
-## 2026-11-28 — Bỏ câu mở cố định "Thế giới ở chiều không gian này,"
+## 2026-11-28 — Giữ câu mở đặc trưng; chế độ tự động tự sửa thay vì dừng
+
+Người dùng muốn **giữ** câu "Thế giới ở chiều không gian này," làm câu đặc trưng của kênh, vì vậy hoàn tác phần "bỏ câu mở" của commit `67714f0` (xem mục dưới).
+
+### Câu mở
+- Kiểu `neu_thi_sao` luôn mở đúng nguyên văn câu đặc trưng. Các kiểu khác không dùng câu này.
+- `pipeline.SIGNATURE`: lưu câu đặc trưng.
+- `opening_clash(first, previous, form)`:
+  - Không tính câu đặc trưng là lặp. Chỉ so 3 từ ngay **sau** câu đặc trưng với câu mở của 8 video gần nhất.
+  - Kịch bản `neu_thi_sao` thiếu câu đặc trưng thì bị bắt lỗi.
+- Brief WRITER: giữ câu đặc trưng nguyên văn, phần sau phải mới. Biến `$openlines` vẫn liệt kê câu mở của 8 video gần nhất.
+
+### Chế độ tự động
+- Khi `script_warnings` có cảnh báo (kịch bản giống video cũ, câu mở trùng hoặc thiếu câu đặc trưng), pipeline cho WRITER viết lại kèm lý do cụ thể, tối đa `DUP_REWRITES = 2` lần (trước đây là 1).
+- Hết lượt mà vẫn còn cảnh báo thì **chạy tiếp, không dừng**. Cảnh báo được lưu ở `state["auto_warnings"]`.
+- Kịch bản có lỗi định dạng hay độ dài (`script_problems`) vẫn dừng như cũ.
+
+### Đã kiểm
+- `test_pipeline.py`: OK 306 checks. Fixture `GOOD3` mở bằng câu đặc trưng. Test `da2` kiểm việc viết lại 2 lần rồi chạy tiếp.
+- Runner đã khởi động lại khi không có job nào chạy.
+
+### Chưa kiểm
+- Chưa chạy video thật.
+- UI chưa hiện `auto_warnings`; hiện chỉ xem được trong state.
+
+---
+
+## 2026-11-28 — (Đã hoàn tác một phần) Bỏ câu mở cố định "Thế giới ở chiều không gian này,"
 
 Người dùng chỉ ra rằng video thử vẫn mở bằng câu khuôn của series. Câu khuôn lặp ở mọi video là dấu hiệu "nội dung lặp lại", nên bỏ.
 
