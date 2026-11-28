@@ -5,6 +5,40 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Giai đoạn 2: series "Nhà Tũn", ghép tập, tập dài 16:9
+
+Branch `feature/robo-shorts-formula`, mỗi bước một commit: e2298cb → 3e2fec8 → e1becb2 → 87918ac → f25e82e. Chưa push, chưa merge.
+
+1. **Series bible.** Bible ở `ROBO_ROOT/refs/series/nha_tun.json`. Module `robo_runner/series.py` lo load/save/validate và bộ đếm tập. Có API `/series` và nút "Series" trong UI để sửa bible dạng JSON.
+2. **Form và pipeline.** Form có ô chọn Series, loại trừ với ô vibe.
+   - story.json ghi `series` và `episode`.
+   - Brief WRITER, DIRECTOR và PUBLISHER có thêm block series: cast cố định, lời gọi `char()` chép nguyên, gag và bối cảnh.
+   - Video series tắt luật xoay vòng setting. Khi so trùng, tên nhân vật được lọc khỏi văn bản trước.
+   - Số tập chỉ tăng khi bước publish xong.
+3. **Publish.** Thêm `pinned_comment` và `playlist` vào draft, tab Đăng và publish.md. Vẫn không tự upload YouTube.
+4. **Ghép tập** (`robo_runner/compilation.py`, giao diện nằm trong màn Series).
+   - Chọn 2–10 tập đã có mp4. Kết quả lưu ở `output/robo/comp_<series>_<giờ>/comp_….mp4`, khung 1280×720.
+   - Mỗi tập có thẻ tiêu đề 2 s. Video dọc đặt giữa nền blur, audio qua loudnorm.
+   - Mô tả có sẵn mốc chương. Chỉ nhận tên project hợp lệ, không có tham số lệnh tự do.
+5. **Tập dài.** Form có thêm nút chọn "Shorts / Tập dài 3–5 phút" (180–300 s, mặc định 240 s).
+   - `make_wide` sửa **bản sao trong project** (template không bị đụng):
+     - `lib.py`: độ phân giải đổi sang 1280×720;
+     - `make_captions.py`: PlayRes 960×540, cỡ chữ 48, `pos(480,450)`.
+   - Nếu lib.py không có dòng độ phân giải 720×1280 thì từ chối ngay từ lúc start, trước khi chạy agent.
+   - Brief có block "OVERRIDES — LONG EPISODE":
+     - WRITER viết 3 hồi, chia 3–5 chương, mỗi chương có punchline riêng;
+     - DIRECTOR dựng cho khung ngang và chia shot theo chương;
+     - PUBLISHER không dùng #shorts và tạo mốc chương từ words.json.
+   - `n_shots = dur/3.5` (240 s ra khoảng 69 shot).
+- Test: `robo_runner/test_pipeline.py` qua 412 kiểm tra. `node --check app/static/robo.js` OK.
+- **Chưa chạy thật:**
+  - một Short "Nhà Tũn #1" chạy auto;
+  - ghép thật từ các tập có sẵn;
+  - một tập dài khoảng 3 phút: cần kiểm tra khung 16:9, phụ đề và thời gian render (ước khoảng 2–3 giờ).
+- Thumbnail của tập dài vẫn theo luồng cũ, chưa kiểm tra tỉ lệ 16:9.
+
+---
+
 ## 2026-11-28 — Kịch bản "bố đi đánh cầu lông" (lấy cảm hứng từ một bài Facebook)
 
 - User gửi một bài Facebook gồm 6 ảnh chụp tin nhắn: người lạ báo chị sắp cưới rằng chồng sắp cưới nói dối đi đá banh; hoá ra anh ấy đang lén học hát để tặng chị ở tiệc cưới, nhưng hát lạc tông quá nên cô giáo phải nhắn chị tới cứu.
