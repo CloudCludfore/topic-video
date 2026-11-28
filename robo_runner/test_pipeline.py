@@ -796,7 +796,10 @@ _stale = req[len(pipeline.ALWAYS_FORMS):]
 A = {f: 10 ** 9 if a is None else a for f, a in age.items()}
 ok(min(A[f] for f in _stale) >= max(A[f] for f in pipeline.FORMS if f not in req),
    f"required_forms không lấy cái lâu nhất: {req} {age}")
-ok("Thế giới ở chiều không gian này" in pipeline.FORMS["neu_thi_sao"], "hình thức thế giới lạ phải mở bằng câu quen của kênh")
+ok("Thế giới ở chiều không gian này" not in pipeline.FORMS["neu_thi_sao"], "không được ép câu mở cố định cho thế giới lạ")
+for _f in ("writer_ideas.md", "writer_script.md"):
+    _t = (pipeline.TEMPLATES / _f).read_text(encoding="utf-8")
+    ok("retired" in _t and "apart from the neu_thi_sao opener" not in _t, f"{_f} vẫn ép câu mở cố định")
 ok(REQUIRED_FORMS("zz_khong_co") == req, "required_forms phải cố định trong một project")
 
 ok(pipeline.similarity(GOOD, GOOD) == 1.0 and pipeline.similarity(GOOD, GOOD3) == 0.0, "similarity sai")
@@ -1191,11 +1194,18 @@ ok(pipeline.last_setting("zz_khac") == "truong", f"last_setting sai: {pipeline.l
 ok("truong" in pipeline.recent_settings("zz_khac"), "recent_settings thiếu bối cảnh video gần nhất")
 ok(pipeline.recent_endlines("zz_khac")[0] == "Và thế là mọi thứ lại bắt đầu.", "recent_endlines sai")
 ok("Thị trấn nơi mưa rơi lên trời" in pipeline.recent_titles("zz_khac"), "recent_titles thiếu tiêu đề cũ")
+ok(pipeline.recent_openlines("zz_khac")[0] == "Câu một.", "recent_openlines sai")
+ok(pipeline.opening_clash("Thế giới ở chiều không gian này, mưa rơi lên trời.", []), "câu mở cũ phải bị bắt")
+ok(pipeline.opening_clash("Ở xóm này, ai nói dối thì mũi phát sáng.", ["Ở xóm này, mèo đi học."]), "trùng 3 từ đầu phải bị bắt")
+ok(pipeline.opening_clash("Mỗi sáng thứ hai, cầu thang tự đổi chiều.", ["Ở xóm này, mèo đi học."]) == "", "câu mở mới bị bắt nhầm")
+(_dz / "script.txt").write_text("Thế giới ở chiều không gian này, mây bằng bông.\nHết.\n", encoding="utf-8")
+ok(any("khuôn cũ" in w for w in pipeline.script_warnings("zz_moi")), "script_warnings phải cảnh báo câu mở cũ")
+(_dz / "script.txt").write_text("Câu một.\nVà thế là mọi thứ lại bắt đầu.\n", encoding="utf-8")
 ok("Recently used settings" in pipeline._forms_block("zz_khac") and "truong" in pipeline._forms_block("zz_khac"),
    "brief ý tưởng phải liệt kê bối cảnh vừa dùng")
 ok(any("bối cảnh" in w for w in pipeline.idea_warnings("zz_khac", dict(IDEAS[0], setting="truong"))),
    "chọn ý cùng bối cảnh video gần nhất phải có cảnh báo")
-for _f, _k in (("writer_ideas.md", "$avoid_setting"), ("writer_script.md", "$endlines"), ("publisher.md", "$previous_titles")):
+for _f, _k in (("writer_ideas.md", "$avoid_setting"), ("writer_script.md", "$endlines"), ("writer_script.md", "$openlines"), ("publisher.md", "$previous_titles")):
     ok(_k in (pipeline.TEMPLATES / _f).read_text(encoding="utf-8"), f"{_f} thiếu {_k}")
 ok("60 s" not in (pipeline.TEMPLATES / "writer_script.md").read_text(encoding="utf-8"), "brief kịch bản còn chặn 60 s")
 print(f"OK {N} kiểm tra ({TMP})")

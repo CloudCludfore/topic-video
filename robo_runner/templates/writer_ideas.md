@@ -10,8 +10,9 @@ $note_block
 Mood / tone: $mood
 
 ## Story forms and endings
-The channel's best-performing Shorts are "strange world" videos (form $strange: the script opens with
-"Thế giới ở chiều không gian này," and states one strange rule of nature or society that everyone treats as normal).
+The channel's best-performing Shorts are "strange world" videos (form $strange: the first sentence states
+one strange rule of nature or society that everyone treats as normal). There is NO fixed opening phrase: each video
+opens in its own words (the old opener "Thế giới ở chiều không gian này" is retired; never use it).
 - At least $strange_min of the 5 ideas use form $strange, and idea 1 MUST be the strongest $strange idea.
   The $strange ideas must have clearly different rules and settings (one at home, one at school, one in the
   neighbourhood/market…), not variations of one rule.

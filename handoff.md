@@ -5,6 +5,30 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Bỏ câu mở cố định "Thế giới ở chiều không gian này,"
+
+Người dùng chỉ ra rằng video thử vẫn mở bằng câu khuôn của series. Câu khuôn lặp ở mọi video là dấu hiệu "nội dung lặp lại", nên bỏ.
+
+### Đã sửa
+- `pipeline.FORMS["neu_thi_sao"]`: câu đầu nêu luật lạ bằng lời riêng của từng video, không còn câu mở cố định.
+- `writer_ideas.md` và `writer_script.md`:
+  - Cấm dùng câu mở cũ (đánh dấu "retired").
+  - Luật NO HOUSE TEMPLATE không còn ngoại lệ cho câu mở.
+- Thêm `recent_openlines()`: lấy câu mở của 8 video gần nhất, đưa vào brief WRITER qua biến `$openlines`. WRITER không được mở trùng 3 từ đầu hay cùng khuôn câu với các câu này.
+- Thêm `opening_clash()` và nối vào `script_warnings()`:
+  - Câu mở cũ, hoặc câu mở trùng 3 từ đầu với video gần đây, sẽ bị cảnh báo.
+  - Ở chế độ tự động, pipeline dừng ở cổng duyệt kịch bản khi có cảnh báo này.
+
+### Đã kiểm
+- `test_pipeline.py`: OK 302 checks.
+- Runner đã khởi động lại khi không có job nào chạy.
+
+### Chưa kiểm
+- Chưa chạy video thật với luật mới.
+- Video `video_20261128_0101` vẫn mang câu mở cũ. Video này chưa đăng.
+
+---
+
 ## 2026-11-28 — Video thử với brief mới: `video_20261128_0101`
 
 Làm qua UI robo (Chrome): AutoGen 5 ý → chọn ý → viết kịch bản → "Chạy tự động tới cuối". Chạy 01:01–01:48, không phải can thiệp tay.

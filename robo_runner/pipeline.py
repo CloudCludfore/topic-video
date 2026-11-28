@@ -42,7 +42,7 @@ VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng Vie
 DEFAULT_VOICE = "giong-cua-toi"  # giọng clone của user (VieNeu, enroll từ yt-translate/vieneu/voices)
 # Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
 FORMS = {
-    "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The script's first words are exactly \"Thế giới ở chiều không gian này,\" followed by the rule; then show how the whole village lives with it through concrete, funny everyday consequences.",
+    "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The first sentence states the rule at once, in its own fresh words (never a fixed series opener); then show how the whole village lives with it through concrete, funny everyday consequences.",
     "hanh_trinh": "Journey: one character wants one specific thing and tries step by step; obstacles grow; "
                   "it ends at (or just misses) the goal.",
     "nhat_ky": "Diary / first person: an object, toy or animal tells its own day in its own voice (\"Tôi là…\").",
@@ -67,7 +67,7 @@ OLD_STORY = {"form": "neu_thi_sao", "ending": "dao_luat"}  # khuôn cũ của k�
 RECENT = 3  # số video gần nhất để tránh lặp hình thức / kiểu kết
 MIN_ENDINGS = 3  # 5 ý tưởng phải dùng ít nhất N kiểu kết khác nhau
 STALE_FORMS = 1  # 5 ý tưởng phải gồm N hình thức lâu chưa dùng nhất -> các hình thức khác vẫn được xoay tới
-# Luôn có trong 5 ý tưởng (kênh thích kiểu "Thế giới ở chiều không gian này" như mua_dua, khong_trong_luc),
+# Luôn có trong 5 ý tưởng (kênh thích kiểu "thế giới luật lạ" như mua_dua, khong_trong_luc),
 # không bị tính là "vừa dùng nên tránh" khi gợi ý.
 ALWAYS_FORMS = ("neu_thi_sao",)
 # Công thức Shorts (analytics 11/2026: các video "thế giới kỳ lạ" xem nhiều nhất): ít nhất N trong 5 ý tưởng là
@@ -270,6 +270,41 @@ def recent_endlines(project: str, n: int = 5) -> list[str]:
     return out
 
 
+def recent_openlines(project: str, n: int = 8) -> list[str]:
+    """Câu mở kịch bản của n video gần nhất: WRITER không mở video mới bằng cùng cụm từ (chống "lặp khuôn")."""
+    out = []
+    for d in _others(project)[:n]:
+        try:
+            lines = [l.strip() for l in (d / "script.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+        except OSError:
+            continue
+        if lines:
+            out.append(lines[0][:160])
+    return out
+
+
+# Câu mở cũ từng là khuôn cố định của kênh; video mới không được mở lại bằng nó.
+BANNED_OPENERS = ("thế giới ở chiều không gian này",)
+OPEN_WORDS = 3  # câu mở trùng N từ đầu với câu mở của video gần đây = lặp khuôn
+
+
+def _words(s: str) -> list[str]:
+    return re.findall(r"\w+", s.lower())
+
+
+def opening_clash(first: str, previous: list[str]) -> str:
+    """Lý do câu mở bị coi là lặp khuôn ("" = ổn): dùng câu mở cũ bị cấm hoặc trùng OPEN_WORDS từ đầu."""
+    w = _words(first)
+    for b in BANNED_OPENERS:
+        if w[:len(_words(b))] == _words(b):
+            return f"Câu mở dùng khuôn cũ \"{b}…\""
+    for p in previous:
+        pw = _words(p)
+        if len(w) >= OPEN_WORDS and w[:OPEN_WORDS] == pw[:OPEN_WORDS]:
+            return f"Câu mở trùng {OPEN_WORDS} từ đầu với video trước: \"{p[:60]}\""
+    return ""
+
+
 def recent_titles(project: str, n: int = 8) -> list[str]:
     """Tiêu đề đã soạn của n video gần nhất (publish_draft.json), để PUBLISHER không lặp khuôn tiêu đề."""
     out = []
@@ -405,6 +440,9 @@ def script_warnings(project: str) -> list[str]:
         return []
     warn = [f"Kịch bản giống {n} ({round(r * 100)}% cụm từ trùng)"
             for n, r in similar_to(project, text, ("script.txt",), SIM_SCRIPT)]
+    first = next((l.strip() for l in text.splitlines() if l.strip()), "")
+    if first and (why := opening_clash(first, recent_openlines(project))):
+        warn.append(why)
     form, ending = _story_of(d)
     if _same_as_last(project, form, ending):
         warn.append(f"Cùng hình thức và kiểu kết với video gần nhất ({form}/{ending})")
@@ -462,6 +500,7 @@ def _run_script(project: str, s: dict) -> None:
            lines=f"{round(sec * scripttext.WORDS_PER_SEC / 14)}–{round(sec * scripttext.WORDS_PER_SEC / 8)}", story_block=_story_block(project),
            note_block=_note_block(s["input"].get("note", "")),
            endlines="\n".join(f"- {l}" for l in recent_endlines(project)) or "- (none yet)",
+           openlines="\n".join(f"- {l}" for l in recent_openlines(project)) or "- (none yet)",
            feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _script_end(project, j))
     _set(s, "script", "running", job=job.id)

@@ -20,7 +20,10 @@ chosen ending type.
 ## Shorts formula (this channel)
 - HOOK: the first sentence states the strange rule or the surprising situation at once, in at most about 14 words,
   with no lead-in, greeting, name introduction or "hôm nay". The viewer must understand what is weird by second two.
-  For the neu_thi_sao form: "Thế giới ở chiều không gian này," followed directly by the rule, in the same sentence.
+  Every video opens in its OWN words: there is no series opener. Never start with "Thế giới ở chiều không gian
+  này" (retired), and do not start with the same first three words or the same sentence shape as these opening
+  lines of the channel's latest videos:
+$openlines
 - Every sentence after that either escalates the rule or shows a new consequence of it. No recap, no moral speech.
 - Two layers of humor: a visual gag a child laughs at (something big, silly or messy to look at) AND a line an
   adult or parent recognises from real life (homework, bills, being late, chores, the boss, the neighbours).
@@ -29,7 +32,7 @@ chosen ending type.
 - LOOP: when the ending is vong_lap or ket_mo, the last sentence must lead straight back into the first one so a
   viewer watching on loop does not notice the seam. Other endings keep their own shape (a real flip, reveal, warm
   moment or punchline); a soft link back to the opening image is welcome but must not replace the ending.
-- NO HOUSE TEMPLATE: apart from the neu_thi_sao opener, nothing may become a fixed formula repeated in every video
+- NO HOUSE TEMPLATE: nothing may become a fixed formula repeated in every video
   (no recurring catchphrase, sign-off, character names, joke shape or closing line). YouTube demonetises channels
   whose videos look templated or mass-produced. Here are the closing lines of the channel's latest videos; do not
   reuse their wording, their structure ("Và thế là…", "Còn bạn thì sao?"…) or their way of closing the loop:
