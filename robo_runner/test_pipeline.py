@@ -1262,7 +1262,13 @@ ok("Vibe parody" in brief and "NEVER name the source" in brief and "Elsa" in bri
 _st = json.loads((dv / "story.json").read_text(encoding="utf-8"))
 ok(_st["form"] == pipeline.VIBE_FORM, f"story.json phải là che_vibe: {_st}")
 _st["avoid"] = ["Mèo Xanh"]
+_st["look"] = {"kẻ áo đen": "tóc bạc dài tới gót, áo choàng đen, kiếm dài gấp ba người", "x": "", "y": 5}
 (dv / "story.json").write_text(json.dumps(_st, ensure_ascii=False), encoding="utf-8")
+ok(pipeline.read_story(dv).get("look") == {"kẻ áo đen": _st["look"]["kẻ áo đen"]}, "look phải giữ vai hợp lệ")
+_dn = pipeline._vibe_note("vb1", pipeline._load("vb1"), pipeline.DIRECTOR)
+ok("caricature" in _dn and "kiếm dài gấp ba người" in _dn and "Never reproduce exact details" in _dn,
+   f"DIRECTOR phải nhận nét tạo hình na ná: {_dn}")
+ok("caricature" in pipeline._vibe_block(pipeline._load("vb1")), "brief kịch bản phải cho phép nhân vật na ná")
 (dv / "script.txt").write_text(GOOD3, encoding="utf-8")
 (dv / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
 finish(LAUNCHED[-1])
@@ -1300,4 +1306,36 @@ brief = (project_dir("vb2") / "agents" / "brief_WRITER.md").read_text(encoding="
 ok("(fixed; already in story.json)" in brief and "Vibe parody" in brief, "brief idea mode vibe sai")
 pipeline.cancel("vb2")
 finish(LAUNCHED[-1], "cancelled")
+# dọn frames/ sau khi ghép: PNG -> frames_small/*.jpg, tab Đăng vẫn chọn được ảnh ref
+import time as _time  # noqa: E402
+import frames_gc  # noqa: E402
+from PIL import Image as _Im  # noqa: E402
+from projects import summary as _summary  # noqa: E402
+_g = TMP / "videos" / "gc1"
+(_g / "frames").mkdir(parents=True)
+(_g / "build2.py").write_text("DUR = 0.1\n", encoding="utf-8")
+for _k in (1, 2, 3):
+    _Im.new("RGB", (1080, 1920), (_k * 40, 10, 10)).save(_g / "frames" / f"{_k:04d}.png")
+ok(frames_gc.shrink("gc1").get("skipped") == "chưa có mp4", "không mp4 thì không dọn")
+(_g / "gc1.mp4").write_bytes(b"x")
+_old = _time.time() - 100
+os.utime(_g / "gc1.mp4", (_old, _old))
+ok("cũ hơn" in frames_gc.shrink("gc1").get("skipped", ""), "mp4 cũ hơn khung thì không dọn")
+os.utime(_g / "gc1.mp4", None)
+_r = frames_gc.shrink("gc1")
+ok(_r.get("removed") == 3 and _r["freed"] > 0 and not (_g / "frames").exists(), f"dọn PNG sai: {_r}")
+ok(sorted(p.name for p in (_g / "frames_small").iterdir()) == ["0001.jpg", "0002.jpg", "0003.jpg"], "thiếu ảnh nhỏ")
+with _Im.open(_g / "frames_small" / "0002.jpg") as _im:
+    ok(_im.size == (540, 960), f"cỡ ảnh nhỏ sai: {_im.size}")
+_pi = publish.info("gc1")
+ok(_pi["frames"] == 3 and _pi["frames_dir"] == "frames_small", f"publish.info sau dọn sai: {_pi['frames']}")
+publish.make_refs("gc1", [1, 2, 3])
+ok((_g / publish.REFS[0]).is_file(), "make_refs từ ảnh nhỏ không ra file")
+raises(ProjectError, publish.make_refs, "gc1", [1, 2, 9])
+ok(_summary(_g)["frames"] == 0 and _summary(_g)["frames_small"] == 3, "summary đếm ảnh nhỏ sai")
+ok(frames_gc.shrink("gc1").get("skipped"), "dọn lần 2 phải bỏ qua")
+os.environ["ROBO_KEEP_FRAMES"] = "1"
+ok(not frames_gc.enabled(), "ROBO_KEEP_FRAMES=1 phải tắt dọn")
+del os.environ["ROBO_KEEP_FRAMES"]
+ok(frames_gc.enabled(), "mặc định phải bật dọn")
 print(f"OK {N} kiểm tra ({TMP})")

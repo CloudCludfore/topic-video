@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
+import frames_gc
 from projects import ProjectError, project_dir, state_dir
 
 LOCK = threading.Lock()
@@ -135,11 +136,7 @@ def info(project: str) -> dict:
     else:
         data, source = {"heading": project, "title": "", "alts": [], "description": "", "tags": [],
                         "thumb_prompt": ""}, "new"
-    frames = d / "frames"
-    n = 0
-    if frames.is_dir():
-        nums = [int(e.name[:4]) for e in os.scandir(frames) if re.fullmatch(r"\d{4}\.png", e.name)]
-        n = max(nums) if nums else 0
+    n, fdir = frames_gc.max_frame(d)  # frames/*.png, hoặc frames_small/*.jpg khi đã dọn
     files = {rel: _stat(d / rel) for rel in [*REFS, STRIP, THUMB, "publish.md"]}
     thumb = files[THUMB]
     if thumb:
@@ -150,7 +147,7 @@ def info(project: str) -> dict:
             pass
     return {"data": data, "source": source, "saved_at": (saved or {}).get("saved_at"),
             "md": {"exists": md is not None, "same": md is not None and md.replace("\r\n", "\n") == render_md(data)},
-            "files": files, "frames": n, "refs_meta": (saved or {}).get("refs_meta"),
+            "files": files, "frames": n, "frames_dir": fdir, "refs_meta": (saved or {}).get("refs_meta"),
             "backups": {rel: s["mtime"] for rel in [*REFS, STRIP, THUMB, "publish.md"]
                         if (s := _stat(state_dir(project) / "backup" / rel))},
             "title_max": TITLE_MAX}
@@ -184,8 +181,8 @@ def make_refs(project: str, frames: list[int]) -> dict:
     d = project_dir(project)
     if len(frames) != 3 or any(not isinstance(n, int) or not 1 <= n <= 9999 for n in frames):
         raise ProjectError("Cần đúng 3 số khung")
-    srcs = [d / "frames" / f"{n:04d}.png" for n in frames]
-    miss = [s.name for s in srcs if not s.is_file()]
+    srcs = [frames_gc.frame_file(d, n) for n in frames]
+    miss = [f"{n:04d}" for n, s in zip(frames, srcs) if s is None]
     if miss:
         raise ProjectError("Không có khung: " + ", ".join(miss))
     outs = []

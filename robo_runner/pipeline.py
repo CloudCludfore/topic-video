@@ -20,6 +20,7 @@ from pathlib import Path
 
 import agents
 import audio
+import frames_gc
 import jobs
 import publish
 import scaffold
@@ -238,6 +239,9 @@ def read_story(d: Path) -> dict:
     out = {k: x[k] for k in ("form", "ending", "voice", "setting") if isinstance(x.get(k), str)}
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
         out["avoid"] = [str(t).strip()[:60] for t in x["avoid"] if isinstance(t, str) and t.strip()][:30]
+    if isinstance(x.get("look"), dict):  # nét tạo hình na ná kiểu chế (che_vibe): vai -> 2–3 nét chung
+        out["look"] = {str(k).strip()[:40]: v.strip()[:200] for k, v in list(x["look"].items())[:6]
+                       if isinstance(v, str) and v.strip() and str(k).strip()}
     return out
 
 
@@ -437,13 +441,17 @@ def _vibe_block(s: dict) -> str:
             "- First pick 2–3 vibe markers from it: the situation, its rhythm or escalation, and the generic tropes "
             "people know it by (an NPC who repeats the tutorial, a boss with three health bars, the villain's long "
             "speech, an endless loading screen, the hero walking slowly away from an explosion, a viral challenge "
-            "everyone suddenly does…). Rebuild ONLY those markers with original blocky characters in an everyday "
-            "family / school / neighbourhood setting, and make the gap between the epic vibe and the ordinary "
-            "setting the joke.\n"
+            "everyone suddenly does…). Rebuild those markers with blocky characters: either re-enact the "
+            "recognisable beats of the scene in a look-alike place and twist them for comedy, or move them into an "
+            "everyday family / school / neighbourhood setting and make the gap between the epic vibe and the "
+            "ordinary setting the joke.\n"
+            "- The characters may be a playful blocky caricature of the source's cast so viewers connect them: "
+            "their roles and a few broad look cues (see \"look\" in story.json), but their names, lines and jokes "
+            "are your own.\n"
             "- NEVER name the source: no title of a game, film, show, song, meme, trend, platform, creator, real "
             "person, brand or character, not even misspelled, translated, abbreviated or hinted by a famous name. "
             "No quoted or paraphrased famous lines, catchphrases or lyrics; no named characters from the source.\n"
-            "- Characters, names and jokes are your own; only the generic shape of the situation is borrowed.\n"
+            "- Dialogue, names and jokes are your own; only the shape of the scene and the broad look are borrowed.\n"
             "- Also write every name you would have to avoid (titles, character names, people, trends, in any "
             "spelling) as a list under the key \"avoid\" in story.json, keeping its other keys; the runner checks "
             "the script, title, description and tags against that list.\n"
@@ -457,12 +465,18 @@ def _vibe_note(project: str, s: dict, who: str) -> str:
     terms = avoid_terms(project, s)
     names = f" Never write any of these names: {', '.join(terms)}." if terms else ""
     if who == DIRECTOR:
-        return ("\n## Vibe parody\nThis video parodies the feel of a well-known kind of scene with ORIGINAL blocky "
-                "characters. Do not recreate any iconic character design from a real game or film (no signature "
-                "costume, colour scheme, hat, mask, weapon or logo of a specific character), no real logos, posters "
-                "or title cards, and no copied shot-for-shot scene. Use generic genre cues instead (a glowing "
-                "health bar, a dramatic slow walk, a boss arena of cardboard boxes…). Repeat this rule in "
-                f"agents/brief_common.md for the scene agents.{names}\n")
+        look = read_story(project_dir(project)).get("look") or {}
+        cues = "".join(f"- {k}: {v}\n" for k, v in look.items())
+        cues = f"Look cues chosen by the WRITER (role: cues):\n{cues}" if cues else ""
+        return ("\n## Vibe parody\nThis video is a comic parody of a well-known kind of scene, played by blocky "
+                "characters. The characters may look like a playful blocky caricature of the cast people will think "
+                "of, so they connect it at a glance: give each one at most 3 broad cues (hair colour and length, "
+                "main outfit colour or a long coat, an oversized generic prop such as a sword far too long), and "
+                "exaggerate or twist each cue for comedy. Never reproduce exact details: costume patterns, emblems, "
+                "logos, a faithful copy of a specific weapon, mask or accessory, real posters or title cards. "
+                "Re-enact the recognisable beats of the scene, but stage and frame the shots your own way, with a "
+                "comic twist. Put the cues in the cast section of shotlist.md and repeat this rule in "
+                f"agents/brief_common.md for the scene agents.{names}\n{cues}")
     return ("- This video is a vibe parody: title, alts, description, hashtags and tags must hint at the familiar "
             "situation only in generic words (e.g. \"trùm cuối\", \"NPC\", \"màn hình chờ\"), never name the game, film, "
             f"trend, person or character it reminds of, and never use those names as tags.{names}\n")
@@ -1237,6 +1251,8 @@ def _finish(project: str, s: dict) -> None:
     s["message"] = (f"Xong: {project}.mp4 đã ghép. Xem lại ở tab Ghép, sửa bản soạn đăng ở tab Đăng rồi bấm Xuất "
                     "publish.md" + (". Lưu ý: " + " ".join(s["warnings"]) if s.get("warnings") else ""))
     _save(project, s)
+    if frames_gc.enabled():
+        frames_gc.shrink_async(project)  # PNG frames/ -> ảnh nhỏ frames_small/ (mp4 đã ghép xong)
 
 
 RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts, "direct": _run_direct,

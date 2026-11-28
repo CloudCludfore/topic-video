@@ -5,6 +5,26 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Chế vibe "na ná" nhân vật + tự dọn frames/ sau khi ghép
+
+**Nới luật tạo hình che_vibe.** Nhân vật có thể là bản biếm hoạ khối gợi nhớ nhân vật gốc.
+- WRITER ghi `look` vào story.json: vai (tên tiếng Việt, không phải tên nguồn) kèm tối đa 3 nét chung, như tóc, màu áo chính, đạo cụ to quá cỡ. Giới hạn 6 vai.
+- DIRECTOR nhận danh sách nét này. Vẫn cấm hoa văn trang phục, biểu tượng, logo, bản sao vũ khí hay mặt nạ, thoại và nhạc.
+- Có thể diễn lại các nhịp của cảnh nổi tiếng rồi bẻ thành hài.
+
+**Video thử `video_20261128_1303`** (cảnh "cô gái hiền bị phản diện tóc bạc lao xuống", chuyển thành cảnh nhà bếp giành quả trứng cuối).
+- Video 47,6 s. Không có cảnh báo, không phải viết lại lần nào, không lọt tên nguồn ở kịch bản hay bản soạn đăng.
+- Các nét gợi nhớ hiện rõ trên hình: mẹ thắt nơ hồng, bố tóc bạc khoác chăn đen cầm vợt muỗi dài, Tũn tóc vàng dựng nhọn.
+- `video_20261128_1251` (bản đã huỷ theo luật cũ) vẫn còn thư mục, chưa xoá.
+
+**Tự dọn frames/** (`robo_runner/frames_gc.py`).
+- Khi pipeline xong, ảnh PNG trong `frames/` được thu thành `frames_small/NNNN.jpg` (rộng 540, khoảng 60–170 MB) rồi xoá PNG.
+- Chỉ dọn khi mp4 mới hơn mọi khung hình và không có job full hay compose đang chạy. Tắt bằng `ROBO_KEEP_FRAMES=1`.
+- Tab Đăng (chọn ảnh ref, `publish.make_refs`) tự dùng ảnh nhỏ khi PNG không còn. Muốn ghép lại mp4 thì phải render full lại.
+- Đã dọn một lần 11 video cũ, lấy lại khoảng 20 GB. Bỏ qua demo, mua_dua, khong_trong_luc.
+
+Test: 351 kiểm tra đều qua.
+
 ## 2026-11-28 — Hình thức mới `che_vibe` (chế vibe / parody không nêu tên)
 
 Form tạo video có thêm 2 ô, đều không bắt buộc:

@@ -143,7 +143,8 @@
         on: { click: () => { st.tab = id; renderProject(); } } }, label)));
     main.replaceChildren(
       el("h3", { class: "robo-title" }, i.title || i.name, i.title ? el("small", { class: "hint" }, ` · ${i.name}`) : null),
-      el("p", { class: "hint" }, `${i.shots} shot · ${i.duration ?? "?"} s · khung thật (frames/) ${i.frames}/${i.total_frames ?? "?"}`,
+      el("p", { class: "hint" }, `${i.shots} shot · ${i.duration ?? "?"} s · khung thật (frames/) ${i.frames}/${i.total_frames ?? "?"}`
+        + (!i.frames && i.frames_small ? " (đã dọn PNG sau khi ghép mp4, còn ảnh nhỏ cho tab Đăng; muốn ghép lại thì render full lại)" : ""),
         ` · bản xem thử ${i.preview_frames}/${i.total_frames ?? "?"} · âm thanh: ${i.audio ?? "chưa có"}`,
         ` · phụ đề: ${i.captions ? "có" : "chưa có"}`),
       apprLine(),
@@ -1293,7 +1294,8 @@
   function refsSection() {
     const P = st.pub, I = P.info, n = I.frames;
     if (!n) return el("section", {}, el("h4", {}, "2. Ảnh tham chiếu"), el("p", { class: "hint" }, "Chưa có frames/ (render full trước)."));
-    const frameSrc = (k) => fileUrl("robo", `frames/${String(k).padStart(4, "0")}.png`, 1);
+    const frameSrc = (k) => fileUrl("robo", I.frames_dir === "frames_small"
+      ? `frames_small/${String(k).padStart(4, "0")}.jpg` : `frames/${String(k).padStart(4, "0")}.png`, 1);
     const img = el("img", { class: "pub-frame", src: frameSrc(P.cur), alt: "Khung đang chọn" });
     const lab = el("span", {}, "");
     const setLab = () => lab.replaceChildren(`Khung ${P.cur}/${n} · ${((P.cur - 1) / 30).toFixed(2)} s`);

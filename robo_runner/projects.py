@@ -56,6 +56,13 @@ def count_frames(frames: Path) -> int:
         return sum(1 for e in it if FRAME_RE.fullmatch(e.name))
 
 
+def _count(folder: Path, ext: str) -> int:
+    if not folder.is_dir():
+        return 0
+    with os.scandir(folder) as it:
+        return sum(1 for e in it if len(e.name) == 8 and e.name[:4].isdigit() and e.name.endswith(ext))
+
+
 def frames_dir(name: str, source: str) -> Path:
     if source == "frames":
         return project_dir(name) / "frames"
@@ -109,6 +116,7 @@ def summary(d: Path) -> dict:
         "duration": duration(d),
         "total_frames": total_frames(d),
         "frames": count_frames(d / "frames"),
+        "frames_small": _count(d / "frames_small", ".jpg"),
         "has_mp4": mp4.exists(),
         "mtime": max((p.stat().st_mtime for p in (d / "shots").glob("s*.py")), default=d.stat().st_mtime),
         "title": _meta_title(d.name),
