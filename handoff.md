@@ -5,6 +5,23 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Chạy thử thật: Short "Nhà Tũn #1" (auto)
+
+- Project `video_20261128_2106`:
+  - form `neu_thi_sao`, ending `vong_lap`, setting `truong`, series `nha_tun`, tập 1.
+  - Chạy auto đủ 10 bước (ideas → publish), không lỗi.
+- Kết quả `video_20261128_2106.mp4`: 48,2 s, 720×1280, 30 fps, có audio, 15,7 MB.
+  - Contact sheet có 22 shot. Bố, mẹ, Tũn và cô giáo đúng tạo hình trong bible.
+- **Draft publish** (`output/robo/video_20261128_2106/publish.json`):
+  - tiêu đề "Con giao bài tập về nhà, bố mẹ phải nộp 📝 | Nhà Tũn #1";
+  - có `pinned_comment`, `playlist` "Nhà Tũn" và #shorts.
+  - Bộ đếm series đã lên tập 2.
+  - **Chưa upload YouTube.**
+- **Cần lưu ý:** kịch bản vẫn mở đầu bằng câu công thức "Thế giới ở chiều không gian này…". Câu mở bị lặp lại, có thể cần cấm trong brief series.
+- **Chưa chạy thật:** ghép tập, tập dài 16:9.
+
+---
+
 ## 2026-11-28 — Giai đoạn 2: series "Nhà Tũn", ghép tập, tập dài 16:9
 
 Branch `feature/robo-shorts-formula`, mỗi bước một commit: e2298cb → 3e2fec8 → e1becb2 → 87918ac → f25e82e. Chưa push, chưa merge.
@@ -32,7 +49,7 @@ Branch `feature/robo-shorts-formula`, mỗi bước một commit: e2298cb → 3e
    - `n_shots = dur/3.5` (240 s ra khoảng 69 shot).
 - Test: `robo_runner/test_pipeline.py` qua 412 kiểm tra. `node --check app/static/robo.js` OK.
 - **Chưa chạy thật:**
-  - một Short "Nhà Tũn #1" chạy auto;
+  - ~~một Short "Nhà Tũn #1" chạy auto~~ (đã chạy, xem mục trên);
   - ghép thật từ các tập có sẵn;
   - một tập dài khoảng 3 phút: cần kiểm tra khung 16:9, phụ đề và thời gian render (ước khoảng 2–3 giờ).
 - Thumbnail của tập dài vẫn theo luồng cũ, chưa kiểm tra tỉ lệ 16:9.
