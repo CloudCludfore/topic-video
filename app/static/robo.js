@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -725,7 +725,8 @@
     giao_thong: "đường phố / xe cộ", thi_tran: "cả thị trấn", thien_nhien: "thiên nhiên", khac: "nơi lạ" };
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
-      vibe: (d.vibe || "").trim(), avoid: (d.avoid || "").trim(), voice: d.voice || VOICES[0][0] });
+      vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
+      series: d.series || "", voice: d.voice || VOICES[0][0] });
 
   function startForm(onStart = startFlow, repaint = paintFlow) {
     const d = st.flow.draft;
@@ -751,6 +752,14 @@
     const avoid = el("input", { type: "text", maxlength: 300, id: "flow-avoid",
       placeholder: "tên game, phim, nhân vật, người thật… không được xuất hiện",
       value: d.avoid || "", on: { input: (e) => { d.avoid = e.target.value; } } });
+    const seriesOpt = (x) => el("option", { value: x.name, selected: d.series === x.name }, `${x.title} — tập #${x.episode}`);
+    const series = el("select", { id: "flow-series", on: { change: (e) => { d.series = e.target.value; repaint(); } } },
+      el("option", { value: "" }, "(không — video lẻ)"), (st.seriesList || []).map(seriesOpt));
+    if (!st.seriesList) {  // tải danh sách series một lần rồi điền vào ô chọn
+      st.seriesList = [];
+      api("/series").then((list) => { st.seriesList = list; list.forEach((x) => series.append(seriesOpt(x))); })
+        .catch(() => { st.seriesList = null; });
+    }
     const voice = el("select", { id: "flow-voice", on: { change: (e) => { d.voice = e.target.value; } } },
       VOICES.map(([v, label]) => el("option", { value: v, selected: (d.voice || VOICES[0][0]) === v }, label)));
     return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); onStart(false); } } },
@@ -758,8 +767,10 @@
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
-      el("label", { for: "flow-vibe" }, "Nguồn cảm hứng chế vibe (không bắt buộc)"), vibe,
-      el("label", { for: "flow-avoid" }, "Tên cần giấu (phân cách bằng dấu phẩy)"), avoid,
+      el("label", { for: "flow-series" }, "Series (nhân vật, bối cảnh, gag cố định giữa các tập)"), series,
+      d.series ? el("p", { class: "hint" }, "Tập series: WRITER chỉ dùng cast và bối cảnh trong bible, DIRECTOR chép đúng tạo hình nhân vật, tiêu đề có số tập. Sửa bible ở nút \"Series\".") : null,
+      ...(d.series ? [] : [el("label", { for: "flow-vibe" }, "Nguồn cảm hứng chế vibe (không bắt buộc)"), vibe,
+        el("label", { for: "flow-avoid" }, "Tên cần giấu (phân cách bằng dấu phẩy)"), avoid]),
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Giọng đọc ", voice),

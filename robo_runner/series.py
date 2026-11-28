@@ -171,7 +171,8 @@ def block(b: dict, episode: int, who: str) -> str:
     head = f"## Series \"{b['title']}\" — episode {episode}\n{b['premise']}\n"
     if who == "WRITER":
         return (head + "This video is one episode of a recurring family sitcom. Returning viewers must recognise the "
-                "same family, the same home and the same running gags.\n"
+                "same family, the same home and the same running gags. This section OVERRIDES every other rule in "
+                "this brief about inventing new characters, a new place or avoiding recently used settings.\n"
                 f"Fixed cast (use ONLY these characters, with these exact names and personalities; an extra "
                 f"one-off character is allowed only if the story truly needs it):\n{cast}\n"
                 f"Fixed places (the setting must be one of these keys):\n{places}\n"

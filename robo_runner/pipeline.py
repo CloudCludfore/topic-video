@@ -25,6 +25,7 @@ import jobs
 import publish
 import scaffold
 import scripttext
+import series
 import studio
 import tts
 from jobs import Busy, Job
@@ -159,9 +160,10 @@ def _save(project: str, s: dict) -> None:
 
 
 def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE,
-         vibe: str = "", avoid: list[str] | None = None) -> dict:
+         vibe: str = "", avoid: list[str] | None = None, series_name: str = "", episode: int = 0) -> dict:
     return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note,
-                                    "vibe": vibe, "avoid": list(avoid or [])},
+                                    "vibe": vibe, "avoid": list(avoid or []),
+                                    "series": series_name, "episode": episode},
             "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
@@ -236,7 +238,9 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    out = {k: x[k] for k in ("form", "ending", "voice", "setting") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series") if isinstance(x.get(k), str)}
+    if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
+        out["episode"] = x["episode"]
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
         out["avoid"] = [str(t).strip()[:60] for t in x["avoid"] if isinstance(t, str) and t.strip()][:30]
     if isinstance(x.get("look"), dict):  # nét tạo hình na ná kiểu chế (che_vibe): vai -> 2–3 nét chung
@@ -500,6 +504,55 @@ def _existing(project: str) -> str:
     return "\n".join(out) or "- (chưa có)"
 
 
+# ---------- series (thế giới cố định: cast / bối cảnh / gag lặp lại giữa các tập) ----------
+
+def series_of(project: str) -> tuple[dict, int] | None:
+    """(bible, số tập) nếu project là một tập series, không thì None. Đọc story.json; nếu agent lỡ ghi đè mất
+    khoá series thì lấy lại từ trạng thái quy trình."""
+    try:
+        st = read_story(project_dir(project))
+    except ProjectError:
+        return None
+    name, ep = st.get("series"), st.get("episode")
+    if not name:
+        inp = (_load(project) or {}).get("input", {})
+        name, ep = inp.get("series"), inp.get("episode")
+    if not name or not isinstance(name, str):
+        return None
+    try:
+        return series.load(name), int(ep or 1)
+    except (ProjectError, ValueError, TypeError):
+        return None
+
+
+def next_episode(project: str, name: str) -> int:
+    """Số tập cho video mới: max(bộ đếm bible, tập lớn nhất của project khác cùng series + 1), để hai tập làm
+    song song không trùng số."""
+    ep = series.load(name)["episode"]
+    for d in _others(project):
+        st = read_story(d)
+        if st.get("series") == name and isinstance(st.get("episode"), int):
+            ep = max(ep, st["episode"] + 1)
+    return ep
+
+
+def _series_block(project: str, who: str) -> str:
+    x = series_of(project)
+    return series.block(x[0], x[1], who) if x else ""
+
+
+def _avoid_setting(project: str) -> str:
+    """Bối cảnh không được lặp lại; tập series thì không xoay vòng (nhà cố định là chủ ý)."""
+    return "" if series_of(project) else last_setting(project)
+
+
+def strip_names(text: str, names: list[str]) -> str:
+    """Bỏ tên nhân vật series trước khi so trùng: tên lặp lại giữa các tập là chủ ý, không phải chép."""
+    for n in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(n)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    return text
+
+
 # ---------- kiểm trùng ----------
 
 WORD_RE = re.compile(r"\w+")
@@ -519,7 +572,12 @@ def similarity(a: str, b: str) -> float:
 
 
 def similar_to(project: str, text: str, files: tuple[str, ...], limit: float) -> list[tuple[str, float]]:
-    """Project khác có nội dung (ghép các `files`) giống `text` từ ngưỡng `limit`, giống nhất trước."""
+    """Project khác có nội dung (ghép các `files`) giống `text` từ ngưỡng `limit`, giống nhất trước.
+    Tập series: bỏ tên nhân vật cố định khỏi cả hai bên trước khi so."""
+    x = series_of(project)
+    names = series.names(x[0]) if x else []
+    if names:
+        text = strip_names(text, names)
     hits = []
     for d in _others(project):
         other = ""
@@ -528,6 +586,8 @@ def similar_to(project: str, text: str, files: tuple[str, ...], limit: float) ->
                 other += (d / f).read_text(encoding="utf-8", errors="replace") + "\n"
             except OSError:
                 pass
+        if names:
+            other = strip_names(other, names)
         if (r := similarity(text, other)) >= limit:
             hits.append((d.name, round(r, 2)))
     return sorted(hits, key=lambda h: -h[1])
@@ -544,7 +604,7 @@ def idea_warnings(project: str, idea: dict) -> list[str]:
             for n, r in similar_to(project, text, ("idea.md", "script.txt"), SIM_IDEA)]
     if _same_as_last(project, idea.get("form", ""), idea.get("ending", "")):
         warn.append("Cùng hình thức và kiểu kết với video gần nhất")
-    if (st := idea.get("setting")) and st == last_setting(project):
+    if (st := idea.get("setting")) and st == _avoid_setting(project):
         warn.append(f"Cùng bối cảnh ({st}) với video gần nhất")
     if leak := vibe_leaks(text, avoid_terms(project)):
         warn.append("Nhắc tên nguồn cảm hứng: " + ", ".join(leak))
@@ -598,12 +658,12 @@ def _run_ideas(project: str, s: dict) -> None:
              "the market, holidays, small science at home…).")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
-           note_block=_note_block(s["input"].get("note", "")), forms_block=_forms_block(project),
-           mood=s["input"]["mood"], existing=_existing(project),
+           note_block=_note_block(s["input"].get("note", "")) + _series_block(project, WRITER),
+           forms_block=_forms_block(project), mood=s["input"]["mood"], existing=_existing(project),
            forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
            min_endings=MIN_ENDINGS, strange=ALWAYS_FORMS[0], strange_min=STRANGE_MIN,
            loop_endings=",".join(LOOP_ENDINGS), loop_min=LOOP_MIN, settings=",".join(SETTINGS),
-           avoid_setting=last_setting(project) or "none")
+           avoid_setting=_avoid_setting(project) or "none")
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
@@ -646,7 +706,7 @@ def _run_script(project: str, s: dict) -> None:
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
            words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER,
            lines=f"{round(sec * scripttext.WORDS_PER_SEC / 14)}–{round(sec * scripttext.WORDS_PER_SEC / 8)}", story_block=_story_block(project),
-           note_block=_note_block(s["input"].get("note", "")) + _vibe_block(s),
+           note_block=_note_block(s["input"].get("note", "")) + _vibe_block(s) + _series_block(project, WRITER),
            endlines="\n".join(f"- {l}" for l in recent_endlines(project)) or "- (none yet)",
            openlines="\n".join(f"- {l}" for l in recent_openlines(project)) or "- (none yet)",
            feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
@@ -733,7 +793,7 @@ def _run_direct(project: str, s: dict) -> None:
     _samples(project)
     write_kits(project)
     _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=max(4, round(dur / 2.2)),
-           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR))
+           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR) + _series_block(project, DIRECTOR))
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
@@ -1191,7 +1251,7 @@ def _run_publish(project: str, s: dict) -> None:
     fb = s.pop("pub_feedback", "")
     _brief(project, "publisher.md", name=PUBLISHER, title_max=publish.TITLE_MAX,
            previous_titles="\n".join(f"- {t}" for t in recent_titles(project)) or "- (none yet)",
-           vibe_block=_vibe_note(project, s, PUBLISHER),
+           vibe_block=_vibe_note(project, s, PUBLISHER) + _series_block(project, PUBLISHER),
            feedback=f"\n## Feedback on the previous draft (fix this)\n{fb}\n" if fb else "")
     job = _agent(project, PUBLISHER, PUBLISHER_TRIES, _on(project, "publish", _publish_end))
     _set(s, "publish", "running", job=job.id)
@@ -1251,6 +1311,11 @@ def _finish(project: str, s: dict) -> None:
     s["message"] = (f"Xong: {project}.mp4 đã ghép. Xem lại ở tab Ghép, sửa bản soạn đăng ở tab Đăng rồi bấm Xuất "
                     "publish.md" + (". Lưu ý: " + " ".join(s["warnings"]) if s.get("warnings") else ""))
     _save(project, s)
+    if x := series_of(project):  # tập này xong: bộ đếm bible sang tập kế (tập huỷ giữa chừng không làm nhảy số)
+        try:
+            series.bump(x[0]["name"], x[1])
+        except (ProjectError, OSError):
+            pass
     if frames_gc.enabled():
         frames_gc.shrink_async(project)  # PNG frames/ -> ảnh nhỏ frames_small/ (mp4 đã ghép xong)
 
@@ -1424,7 +1489,7 @@ def _ideas_end(project: str, job: Job) -> None:
         try:
             s["ideas"] = _with_warnings(project, parse_ideas(
                 (project_dir(project) / "ideas.json").read_text(encoding="utf-8"), required_forms(project),
-                last_setting(project), vibe=bool(s["input"].get("vibe"))))
+                _avoid_setting(project), vibe=bool(s["input"].get("vibe"))))
         except (OSError, ValueError) as e:
             _set(s, "ideas", "failed", error=f"ideas.json không hợp lệ: {e}")
             s["message"] = "WRITER không ghi được 5 ý tưởng hợp lệ"
@@ -1444,7 +1509,7 @@ def _accept_ideas(project: str, s: dict) -> bool:
     try:
         if f.stat().st_mtime < started:
             return False
-        ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project), last_setting(project),
+        ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project), _avoid_setting(project),
                             vibe=bool(s["input"].get("vibe")))
     except (OSError, ValueError):
         return False
@@ -1572,7 +1637,7 @@ def view(project: str) -> dict:
 
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
-          voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "") -> dict:
+          voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "") -> dict:
     d = project_dir(project)
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
@@ -1587,6 +1652,11 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         raise ProjectError(f"Độ dài phải trong {scripttext.SEC_MIN}–{scripttext.SEC_MAX} s")
     if mode == "idea" and not text:
         raise ProjectError("Nhập ý tưởng")
+    series_name = (series_name or "").strip()
+    if series_name and vibe:
+        raise ProjectError("Video series không dùng kiểu chế vibe; bỏ một trong hai")
+    if series_name:
+        series.load(series_name)  # ném ProjectError nếu không có series / bible hỏng
     with _LOCK:
         old = _load(project)
         if not old and (shots(d) or (d / "shotlist.md").exists()):
@@ -1595,9 +1665,12 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
             raise Busy("Quy trình đang chạy; hủy trước khi bắt đầu lại")
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
-        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list)
+        episode = next_episode(project, series_name) if series_name else 0
+        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode)
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
+        if series_name:
+            _write_story(project, series=series_name, episode=episode)
         if mode == "idea" and vibe:
             _write_story(project, form=VIBE_FORM)
         if mode == "idea":

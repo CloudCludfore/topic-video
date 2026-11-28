@@ -1367,4 +1367,39 @@ _w = series.block(_b, 3, "WRITER"); _d = series.block(_b, 3, "DIRECTOR"); _p = s
 ok("episode 3" in _w and "Tũn" in _w and "nha:" in _w, "block WRITER thiếu cast/places")
 ok(_b["cast"][0]["char"] in _d, "block DIRECTOR phải chép nguyên char()")
 ok("| Nhà Tũn #3" in _p and "pinned_comment" in _p, "block PUBLISHER sai")
+# tập series trong quy trình (bible đang ở tập kế #2)
+scaffold.create("sr1")
+_ds = project_dir("sr1")
+raises(ProjectError, pipeline.start, "sr1", "suggest", "", "", 40, False, "", pipeline.DEFAULT_VOICE, "vibe x", "",
+       "nha_tun")
+raises(ProjectError, pipeline.start, "sr1", "suggest", "", "", 40, False, "", pipeline.DEFAULT_VOICE, "", "",
+       "khong_co")
+pipeline.start("sr1", "suggest", "", "", 40, series_name="nha_tun")
+_ss = pipeline.read_story(_ds)
+ok(_ss.get("series") == "nha_tun" and _ss.get("episode") == 2, f"story.json phải ghi series + tập: {_ss}")
+ok(pipeline._load("sr1")["input"]["series"] == "nha_tun", "state phải nhớ series")
+brief = (_ds / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Nhà Tũn" in brief and "episode 2" in brief and "OVERRIDES" in brief and "Ông Bảy" in brief,
+   "brief ý tưởng thiếu block series")
+ok(pipeline._avoid_setting("sr1") == "", "tập series không xoay vòng bối cảnh")
+ok(pipeline.idea_warnings("sr1", {"title": "x", "setting": pipeline.last_setting("sr1") or "nha"}) == []
+   or not any("bối cảnh" in w for w in pipeline.idea_warnings("sr1", {"title": "x", "setting": "nha"})),
+   "tập series không cảnh báo cùng bối cảnh")
+ok(_b["cast"][0]["char"] in pipeline._series_block("sr1", pipeline.DIRECTOR), "DIRECTOR phải nhận char() của bible")
+ok("| Nhà Tũn #2" in pipeline._series_block("sr1", pipeline.PUBLISHER), "PUBLISHER phải có số tập")
+ok(pipeline.strip_names("Bố và Tũn đi chợ, Tũnn", ["Bố", "Tũn"]).split() == ["và", "đi", "chợ,", "Tũnn"],
+   "strip_names phải bỏ đúng tên nguyên chữ")
+# trùng tên nhân vật không tính là trùng nội dung
+(_ds / "script.txt").write_text("Bố Mẹ Tũn Bi Ông Bảy Cô giáo " * 5 + "\n", encoding="utf-8")
+scaffold.create("sr2")
+ok(pipeline.next_episode("sr2", "nha_tun") == 3, "tập song song phải lấy số kế sau tập đang làm")
+pipeline.start("sr2", "suggest", "", "", 40, series_name="nha_tun")
+ok(pipeline.read_story(project_dir("sr2"))["episode"] == 3, "sr2 phải là tập 3")
+ok(pipeline.similar_to("sr2", "Bố Mẹ Tũn Bi Ông Bảy Cô giáo " * 5, ("script.txt",), 0.2) == [],
+   "chỉ trùng tên nhân vật không được coi là trùng")
+# agent lỡ ghi đè story.json mất khoá series: vẫn nhận ra từ state
+(_ds / "story.json").write_text(json.dumps({"form": "hanh_trinh", "ending": "am_ap"}), encoding="utf-8")
+ok(pipeline.series_of("sr1") and pipeline.series_of("sr1")[1] == 2, "series_of phải lấy lại từ state")
+pipeline._finish("sr1", pipeline._load("sr1"))
+ok(series.load("nha_tun")["episode"] == 3, "xong bước đăng phải tăng bộ đếm bible")
 print(f"OK {N} kiểm tra ({TMP})")
