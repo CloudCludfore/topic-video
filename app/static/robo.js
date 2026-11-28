@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -726,7 +726,12 @@
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
       vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
-      series: d.series || "", voice: d.voice || VOICES[0][0] });
+      series: d.series || "", length: d.length === "long" ? "long" : "short", voice: d.voice || VOICES[0][0] });
+  const LONG_SEC = [180, 300];
+  // trả về thông báo lỗi độ dài, hoặc "" nếu hợp lệ
+  const secError = (d, seconds) => d.length === "long"
+    ? (seconds >= LONG_SEC[0] && seconds <= LONG_SEC[1] ? "" : `Tập dài phải ${LONG_SEC[0]}–${LONG_SEC[1]} giây`)
+    : (seconds >= 15 && seconds <= 300 ? "" : "Độ dài phải trong 15–300 giây");
 
   function startForm(onStart = startFlow, repaint = paintFlow) {
     const d = st.flow.draft;
@@ -739,7 +744,17 @@
     text.value = d.text;
     const mood = el("input", { type: "text", maxlength: 200, id: "flow-mood", placeholder: "mặc định: hài hước, nhẹ nhàng, có cú bất ngờ ở cuối",
       value: d.mood, on: { input: (e) => { d.mood = e.target.value; } } });
-    const sec = el("input", { type: "number", min: 15, max: 300, step: 1, id: "flow-sec", value: d.seconds,
+    const isLong = d.length === "long";
+    const lenRadio = (val, label) => el("label", { class: "inline" },
+      el("input", { type: "radio", name: "flow-length", value: val, checked: (d.length || "short") === val,
+        on: { change: () => {
+          d.length = val;
+          const n = Number(d.seconds);
+          if (val === "long" && !(n >= LONG_SEC[0] && n <= LONG_SEC[1])) d.seconds = 240;
+          if (val === "short" && n > 180) d.seconds = 40;
+          repaint();
+        } } }), " ", label);
+    const sec = el("input", { type: "number", min: isLong ? LONG_SEC[0] : 15, max: isLong ? LONG_SEC[1] : 300, step: 1, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
     const note = el("textarea", { rows: 2, maxlength: 600, id: "flow-note",
       placeholder: "góc nhìn, trải nghiệm, bài học hay chi tiết riêng bạn muốn có trong video — để trống cũng được",
@@ -765,6 +780,10 @@
     return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); onStart(false); } } },
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Cách lên ý tưởng" },
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
+      el("div", { class: "actions", role: "radiogroup", "aria-label": "Dạng video" },
+        lenRadio("short", "Shorts (dọc 9:16)"), lenRadio("long", "Tập dài 3–5 phút (ngang 16:9)")),
+      isLong ? el("p", { class: "hint" }, "Tập dài: khung 1280×720, kịch bản 3 hồi chia chương, shot ~3,5 s, mô tả có mốc chương."
+        + " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).") : null,
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
       el("label", { for: "flow-series" }, "Series (nhân vật, bối cảnh, gag cố định giữa các tập)"), series,
@@ -774,7 +793,7 @@
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Giọng đọc ", voice),
-        el("label", { class: "inline", title: "Mặc định 40 s; Shorts tối đa 180 s" }, "Độ dài (giây) ", sec),
+        el("label", { class: "inline", title: isLong ? "Tập dài 180–300 s, mặc định 240 s" : "Mặc định 40 s; Shorts tối đa 180 s" }, "Độ dài (giây) ", sec),
         el("button", { type: "submit", class: "secondary" }, d.mode === "idea" ? "Giao WRITER viết kịch bản" : "AutoGen: AI nghĩ 5 ý tưởng"),
         el("button", { type: "button", on: { click: () => onStart(true) },
           title: "Tự chọn ý tưởng 1, tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng" }, "Chạy tự động từ đầu đến cuối")));
@@ -783,7 +802,7 @@
   async function startFlow(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 15 && seconds <= 300)) return say("Độ dài phải trong 15–300 giây", true);
+    if (secError(d, seconds)) return say(secError(d, seconds), true);
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
@@ -1058,7 +1077,7 @@
   async function createAndStart(auto = false) {
     const d = st.flow.draft, text = d.text.trim(), seconds = Number(d.seconds);
     if (d.mode === "idea" && !text) return say("Nhập ý tưởng", true);
-    if (!(seconds >= 15 && seconds <= 300)) return say("Độ dài phải trong 15–300 giây", true);
+    if (secError(d, seconds)) return say(secError(d, seconds), true);
     const what = d.mode === "idea" ? "AI WRITER viết kịch bản từ ý tưởng của bạn."
       : `AI WRITER đề xuất 5 ý tưởng${text ? " theo từ khoá" : " theo format kênh"}${auto ? "" : ", bạn chọn một"}.`;
     const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình, chạy tới mp4 + bản soạn đăng;"

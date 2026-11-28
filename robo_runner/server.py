@@ -275,6 +275,7 @@ class PipelineStartReq(BaseModel):
     vibe: str = Field(default="", max_length=pipeline.MAX_NOTE)  # nguồn cảm hứng chế vibe, không bao giờ nêu tên
     avoid: str = Field(default="", max_length=pipeline.MAX_AVOID)  # tên cần giấu, phân cách bằng dấu phẩy
     series: str = Field(default="", pattern="^[a-z0-9_]{0,40}$")  # tập của series (bible ở refs/series), trống = video lẻ
+    length: str = Field(default="short", pattern="^(short|long)$")  # long = tập 3–5 phút khung ngang 16:9
 
 
 class PickReq(BaseModel):
@@ -295,7 +296,7 @@ def pipeline_get(p: str):
 @app.post("/projects/{p}/pipeline/start")
 def pipeline_start(p: str, req: PipelineStartReq):
     return _call(pipeline.start, p, req.mode, req.text, req.mood, req.seconds, req.auto, req.note, req.voice,
-                 vibe=req.vibe, avoid=req.avoid, series_name=req.series)
+                 vibe=req.vibe, avoid=req.avoid, series_name=req.series, length=req.length)
 
 
 class AutoReq(BaseModel):

@@ -160,10 +160,11 @@ def _save(project: str, s: dict) -> None:
 
 
 def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE,
-         vibe: str = "", avoid: list[str] | None = None, series_name: str = "", episode: int = 0) -> dict:
+         vibe: str = "", avoid: list[str] | None = None, series_name: str = "", episode: int = 0,
+         length: str = "short") -> dict:
     return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note,
                                     "vibe": vibe, "avoid": list(avoid or []),
-                                    "series": series_name, "episode": episode},
+                                    "series": series_name, "episode": episode, "length": length},
             "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
@@ -238,7 +239,7 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length") if isinstance(x.get(k), str)}
     if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
         out["episode"] = x["episode"]
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
@@ -541,6 +542,83 @@ def _series_block(project: str, who: str) -> str:
     return series.block(x[0], x[1], who) if x else ""
 
 
+# ---------- tập dài (3–5 phút, khung ngang 16:9) ----------
+LONG_SEC = (180, 300)
+LONG_SHOT_SEC = 3.5  # shot dài hơn Short (2.2 s): 240 s -> ~69 shot thay vì ~109
+RES_VERT_RE = re.compile(r"resolution_x\s*=\s*720\s*;\s*SC\.render\.resolution_y\s*=\s*1280")
+RES_WIDE = "resolution_x = 1280; SC.render.resolution_y = 720"
+CAP_WIDE = [("'PlayResX: 540', 'PlayResY: 960'", "'PlayResX: 960', 'PlayResY: 540'"),
+            ("Cap,Segoe UI Black,72,", "Cap,Segoe UI Black,48,"), ("pos(270,640)", "pos(480,450)")]
+
+
+def is_long(project: str) -> bool:
+    inp = ((_load(project) or {}).get("input") or {})
+    return (inp.get("length") or read_story(project_dir(project)).get("length")) == "long"
+
+
+def n_shots(project: str, dur: float) -> int:
+    return max(4, round(dur / (LONG_SHOT_SEC if is_long(project) else 2.2)))
+
+
+def make_wide(project: str, strict: bool = True) -> list[str]:
+    """Đổi bản sao lib.py / make_captions.py của project (không đụng template) sang khung 1280×720.
+    Chạy lại nhiều lần không sao. strict: lib.py không nhận ra dòng độ phân giải thì báo lỗi."""
+    d = project_dir(project)
+    done = []
+    lib = d / "lib.py"
+    t = lib.read_text(encoding="utf-8") if lib.is_file() else ""
+    if RES_VERT_RE.search(t):
+        _write_text(lib, RES_VERT_RE.sub(RES_WIDE, t))
+        done.append("lib.py")
+    elif RES_WIDE not in t and strict:
+        raise ProjectError("lib.py của project mẫu không có dòng resolution 720x1280; chưa hỗ trợ tập dài khung ngang")
+    cap = d / "make_captions.py"
+    if cap.is_file():
+        t0 = t = cap.read_text(encoding="utf-8")
+        for a, b in CAP_WIDE:
+            t = t.replace(a, b)
+        if t != t0:
+            _write_text(cap, t)
+            done.append("make_captions.py")
+    return done
+
+
+def _long_block(project: str, who: str) -> str:
+    if not is_long(project):
+        return ""
+    sec = ((_load(project) or {}).get("input") or {}).get("seconds") or 240
+    head = (f"\n\n## OVERRIDES — LONG EPISODE (these win over every Shorts rule above)\n"
+            f"This is NOT a Short: a horizontal 16:9 (1280x720) episode of about {sec} s (~{sec / 60:.0f} min) "
+            "for regular YouTube.\n")
+    if who == WRITER:
+        return head + (
+            "- Ignore Shorts-only rules: vertical frame, the loop ending that leads back to sentence 1, "
+            "the 1-second first-frame hook. Still open with a 10–15 s cold-open hook.\n"
+            "- Structure in 3 acts — setup (the problem appears), complications (2–3 escalating beats), "
+            "resolution — split into 3–5 chapters of 40–80 s. Each chapter ends with its own small punchline or "
+            "surprise so viewers keep watching. Mark nothing in script.txt (it is read aloud); just make each chapter "
+            "start with a clear transition sentence.\n"
+            "- An idea must be able to carry the full length: a clear problem, escalating complications, a payoff.\n")
+    if who == DIRECTOR:
+        return head + (
+            "- lib.render_setup already renders 1280x720. Compose for a WIDE frame: characters side by side, wider "
+            "establishing shots, fewer extreme close-ups; keep important action inside the centre 80 %. Camera "
+            "framing notes in the shotlist must say horizontal.\n"
+            "- Shots are longer (~3.5 s each). Group consecutive shots by chapter (follow the script's transition "
+            "sentences) and give each scene agent a contiguous block of shots from the same chapter.\n")
+    if who == PUBLISHER:
+        return head + (
+            "- Regular YouTube video: no #shorts hashtag and no Shorts wording.\n"
+            "- In the description add YouTube chapters, one line each `M:SS Chapter name`: first line 0:00, at least "
+            "3 chapters, each at least 10 s long, in order. Take each chapter's start from words.json (a list of "
+            "[start_seconds, word, end_seconds]) at the first word of that chapter's first sentence.\n")
+    return ""
+
+
+def _extra_block(project: str, who: str) -> str:
+    return _series_block(project, who) + _long_block(project, who)
+
+
 def _avoid_setting(project: str) -> str:
     """Bối cảnh không được lặp lại; tập series thì không xoay vòng (nhà cố định là chủ ý)."""
     return "" if series_of(project) else last_setting(project)
@@ -658,7 +736,7 @@ def _run_ideas(project: str, s: dict) -> None:
              "the market, holidays, small science at home…).")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
     _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
-           note_block=_note_block(s["input"].get("note", "")) + _series_block(project, WRITER),
+           note_block=_note_block(s["input"].get("note", "")) + _extra_block(project, WRITER),
            forms_block=_forms_block(project), mood=s["input"]["mood"], existing=_existing(project),
            forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
            min_endings=MIN_ENDINGS, strange=ALWAYS_FORMS[0], strange_min=STRANGE_MIN,
@@ -706,7 +784,7 @@ def _run_script(project: str, s: dict) -> None:
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
            words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER,
            lines=f"{round(sec * scripttext.WORDS_PER_SEC / 14)}–{round(sec * scripttext.WORDS_PER_SEC / 8)}", story_block=_story_block(project),
-           note_block=_note_block(s["input"].get("note", "")) + _vibe_block(s) + _series_block(project, WRITER),
+           note_block=_note_block(s["input"].get("note", "")) + _vibe_block(s) + _extra_block(project, WRITER),
            endlines="\n".join(f"- {l}" for l in recent_endlines(project)) or "- (none yet)",
            openlines="\n".join(f"- {l}" for l in recent_openlines(project)) or "- (none yet)",
            feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
@@ -792,8 +870,10 @@ def _run_direct(project: str, s: dict) -> None:
         b.unlink()
     _samples(project)
     write_kits(project)
-    _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=max(4, round(dur / 2.2)),
-           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR) + _series_block(project, DIRECTOR))
+    if is_long(project):
+        make_wide(project)
+    _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=n_shots(project, dur),
+           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR))
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
@@ -1200,6 +1280,8 @@ def _audio_end(project: str, s: dict, job: Job) -> None:
 
 
 def _run_captions(project: str, s: dict) -> None:
+    if is_long(project):
+        make_wide(project, strict=False)  # SOUND có thể đã viết lại make_captions.py
     job = audio.start(project, "captions", after=_on(project, "captions", _captions_end))
     _set(s, "captions", "running", job=job.id)
     s["message"] = "Đang tạo phụ đề"
@@ -1251,7 +1333,7 @@ def _run_publish(project: str, s: dict) -> None:
     fb = s.pop("pub_feedback", "")
     _brief(project, "publisher.md", name=PUBLISHER, title_max=publish.TITLE_MAX,
            previous_titles="\n".join(f"- {t}" for t in recent_titles(project)) or "- (none yet)",
-           vibe_block=_vibe_note(project, s, PUBLISHER) + _series_block(project, PUBLISHER),
+           vibe_block=_vibe_note(project, s, PUBLISHER) + _extra_block(project, PUBLISHER),
            feedback=f"\n## Feedback on the previous draft (fix this)\n{fb}\n" if fb else "")
     job = _agent(project, PUBLISHER, PUBLISHER_TRIES, _on(project, "publish", _publish_end))
     _set(s, "publish", "running", job=job.id)
@@ -1639,7 +1721,8 @@ def view(project: str) -> dict:
 
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
-          voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "") -> dict:
+          voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "",
+          length: str = "short") -> dict:
     d = project_dir(project)
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
@@ -1654,6 +1737,10 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         raise ProjectError(f"Độ dài phải trong {scripttext.SEC_MIN}–{scripttext.SEC_MAX} s")
     if mode == "idea" and not text:
         raise ProjectError("Nhập ý tưởng")
+    if length not in ("short", "long"):
+        raise ProjectError("Độ dài phải là short hoặc long")
+    if length == "long" and not LONG_SEC[0] <= int(seconds) <= LONG_SEC[1]:
+        raise ProjectError(f"Tập dài phải {LONG_SEC[0]}–{LONG_SEC[1]} s")
     series_name = (series_name or "").strip()
     if series_name and vibe:
         raise ProjectError("Video series không dùng kiểu chế vibe; bỏ một trong hai")
@@ -1668,11 +1755,14 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
         episode = next_episode(project, series_name) if series_name else 0
-        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode)
+        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode, length)
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
         if series_name:
             _write_story(project, series=series_name, episode=episode)
+        if length == "long":
+            make_wide(project)  # lỗi (mẫu không nhận ra) thì dừng trước khi tốn agent
+            _write_story(project, length="long")
         if mode == "idea" and vibe:
             _write_story(project, form=VIBE_FORM)
         if mode == "idea":

@@ -1487,4 +1487,35 @@ _probe = _sp.run([jobs.FFMPEG, "-hide_banner", "-i", str(_out)], capture_output=
 ok("1280x720" in _probe, "bản ghép phải 1280x720")
 ok((_out.parent / "card_01.png").is_file(), "phải có thẻ tiêu đề")
 ok([c["id"] for c in compilation.list_compiles()] == [_r["id"]], "list_compiles phải thấy bản ghép")
+
+# ---------- tập dài (16:9, chương, n_shots) ----------
+scaffold.create("lg1")
+_lg = project_dir("lg1")
+(_lg / "lib.py").write_text("def render_setup():\n    SC.render.resolution_x = 720; SC.render.resolution_y = 1280\n", encoding="utf-8")
+(_lg / "make_captions.py").write_text("H = ['PlayResX: 540', 'PlayResY: 960']\nS = 'Style: Cap,Segoe UI Black,72,&H00'\n"
+                                      "P = '\\\\pos(270,640)'\n", encoding="utf-8")
+raises(ProjectError, pipeline.start, "lg1", "suggest", "", "", 60, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
+raises(ProjectError, pipeline.start, "lg1", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "dai")
+ok("720" in (_lg / "lib.py").read_text(encoding="utf-8").split("resolution_x")[1][:8], "start lỗi không được sửa lib.py")
+pipeline.start("lg1", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
+_lib = (_lg / "lib.py").read_text(encoding="utf-8")
+ok("resolution_x = 1280; SC.render.resolution_y = 720" in _lib and "1280\n" not in _lib, f"lib.py chưa sang 16:9: {_lib}")
+_cap = (_lg / "make_captions.py").read_text(encoding="utf-8")
+ok("'PlayResX: 960', 'PlayResY: 540'" in _cap and "Cap,Segoe UI Black,48," in _cap and "pos(480,450)" in _cap,
+   f"make_captions chưa sang 16:9: {_cap}")
+ok(pipeline.make_wide("lg1") == [], "make_wide chạy lại phải không đổi gì")
+ok(pipeline.is_long("lg1") and pipeline.read_story(_lg).get("length") == "long", "story.json phải ghi length=long")
+ok(not pipeline.is_long("thu"), "project thường không phải tập dài")
+ok(pipeline.n_shots("lg1", 240) == 69 and pipeline.n_shots("thu", 240) == 109 and pipeline.n_shots("thu", 5) == 4,
+   "n_shots tập dài = dur/3.5, Short = dur/2.2")
+_bw = (_lg / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("OVERRIDES — LONG EPISODE" in _bw and "3 acts" in _bw and "240 s" in _bw, "brief WRITER tập dài thiếu block")
+ok("OVERRIDES" not in (project_dir("thu") / "agents" / "brief_WRITER.md").read_text(encoding="utf-8"),
+   "Short không được có block tập dài")
+ok("WIDE frame" in pipeline._long_block("lg1", pipeline.DIRECTOR), "block DIRECTOR tập dài")
+_bp = pipeline._long_block("lg1", pipeline.PUBLISHER)
+ok("no #shorts" in _bp and "0:00" in _bp and "words.json" in _bp, "block PUBLISHER tập dài phải có chương")
+ok(pipeline._long_block("thu", pipeline.PUBLISHER) == "", "Short không có block PUBLISHER tập dài")
+scaffold.create("lg2")  # lib.py mẫu không có dòng độ phân giải -> từ chối tập dài trước khi chạy agent
+raises(ProjectError, pipeline.start, "lg2", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
 print(f"OK {N} kiểm tra ({TMP})")
