@@ -73,6 +73,7 @@
         el("nav", { class: "robo-projects", "aria-label": "Project" },
           el("h3", {}, "Project"),
           el("button", { type: "button", class: "small", on: { click: newProject } }, "+ Video mới"),
+          el("button", { type: "button", class: "small secondary", on: { click: openSeries } }, "Series"),
           el("ul", { id: "robo-plist" })),
         el("div", { class: "robo-main", id: "robo-main" },
           el("p", { class: "hint" }, "Chọn một project bên trái."))));
@@ -916,6 +917,45 @@
     paintCreate();
   }
 
+  // ---------- Series (bible nhân vật / bối cảnh / gag dùng chung giữa các tập) ----------
+  async function openSeries() {
+    if (anyDirty() && !await ask("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
+    if (st.project) { st.pendingSeries = true; location.hash = "#/robo"; return; }
+    paintSeries();
+  }
+
+  async function paintSeries(name) {
+    const main = q("#robo-main");
+    if (!main) return;
+    let list;
+    try { list = await api("/series"); } catch (e) { main.replaceChildren(el("p", { class: "err" }, e.message)); return; }
+    if (!list.length) { main.replaceChildren(el("h3", { class: "robo-title" }, "Series"), el("p", { class: "hint" }, "Chưa có series nào.")); return; }
+    name = name || list[0].name;
+    let bible;
+    try { bible = await api(`/series/${name}`); } catch (e) { main.replaceChildren(el("p", { class: "err" }, e.message)); return; }
+    const ta = el("textarea", { rows: 28, spellcheck: "false", style: "width: 100%; font-family: monospace; font-size: 0.85rem" });
+    ta.value = JSON.stringify(bible, null, 1);
+    const msg = el("p", { id: "robo-msg", role: "status" });
+    const save = async () => {
+      let data;
+      try { data = JSON.parse(ta.value); } catch (e) { msg.textContent = `JSON lỗi: ${e.message}`; msg.classList.add("err"); return; }
+      try {
+        const b = await api(`/series/${name}`, { method: "PUT", body: data });
+        ta.value = JSON.stringify(b, null, 1);
+        msg.textContent = `Đã lưu. Tập kế tiếp: #${b.episode}`; msg.classList.remove("err");
+      } catch (e) { msg.textContent = e.message; msg.classList.add("err"); }
+    };
+    main.replaceChildren(
+      el("h3", { class: "robo-title" }, "Series"),
+      el("p", { class: "hint" }, "Bible dùng chung cho mọi tập: nhân vật (lời gọi char() cố định để giữ đúng tạo hình), bối cảnh, gag lặp lại. ",
+        "Chọn series ở màn \"Video mới\". \"episode\" là số của tập kế tiếp, tự tăng khi một tập xong bước đăng."),
+      list.length > 1 ? el("p", {}, ...list.map((x) => el("button", { type: "button", class: x.name === name ? "small" : "small secondary",
+        on: { click: () => paintSeries(x.name) } }, `${x.title} (#${x.episode})`))) : el("p", {}, el("strong", {}, `${bible.title}`), ` — tập kế tiếp #${bible.episode}`),
+      ta,
+      el("div", { class: "actions" }, el("button", { type: "button", on: { click: save } }, "Lưu bible")),
+      msg);
+  }
+
   function paintCreate() {
     q("#robo-main")?.replaceChildren(
       el("h3", { class: "robo-title" }, "Video mới"),
@@ -1558,6 +1598,7 @@
     await loadProjects();
     if (!project) {
       if (st.pendingNew) { st.pendingNew = false; paintCreate(); }
+      else if (st.pendingSeries) { st.pendingSeries = false; paintSeries(); }
       else q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái."));
       return;
     }

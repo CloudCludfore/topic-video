@@ -56,6 +56,30 @@ async def projects():
     return await _runner("GET", "/projects")
 
 
+SERIES_RE = re.compile(r"[a-z0-9_]{1,40}", re.ASCII)
+
+
+def _series(name: str) -> str:
+    if not SERIES_RE.fullmatch(name):
+        raise HTTPException(400, "Tên series không hợp lệ")
+    return name
+
+
+@router.get("/series")
+async def series_list():
+    return await _runner("GET", "/series")
+
+
+@router.get("/series/{name}")
+async def series_get(name: str):
+    return await _runner("GET", f"/series/{_series(name)}")
+
+
+@router.put("/series/{name}")
+async def series_put(name: str, request: Request):
+    return await _runner("PUT", f"/series/{_series(name)}", json=await _body(request))
+
+
 @router.get("/projects/{p}")
 async def project(p: str):
     return await _runner("GET", f"/projects/{_project(p)}")

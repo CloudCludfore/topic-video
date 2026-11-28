@@ -1338,4 +1338,33 @@ os.environ["ROBO_KEEP_FRAMES"] = "1"
 ok(not frames_gc.enabled(), "ROBO_KEEP_FRAMES=1 phải tắt dọn")
 del os.environ["ROBO_KEEP_FRAMES"]
 ok(frames_gc.enabled(), "mặc định phải bật dọn")
+
+# ---------- series (bible Nhà Tũn) ----------
+import copy as _copy  # noqa: E402
+import series  # noqa: E402
+_sl = series.list_series()
+ok([x["name"] for x in _sl] == ["nha_tun"] and _sl[0]["episode"] == 1, f"seed series sai: {_sl}")
+ok((TMP / "videos" / "refs" / "series" / "nha_tun.json").is_file(), "seed không chép vào ROBO_ROOT/refs/series")
+_b = series.load("nha_tun")
+ok(len(_b["cast"]) == 6 and all(c["char"].startswith("char(name, loc, rotz") for c in _b["cast"]), "cast seed sai")
+ok("Tũn" in series.names(_b) and "nha" in series.place_keys(_b), "names/place_keys sai")
+raises(ProjectError, series.load, "khong_co")
+raises(ProjectError, series.load, "../x")
+for _bad in ({**_b, "cast": []}, {**_b, "episode": 0}, {**_b, "title": ""},
+             {**_b, "cast": [{**_b["cast"][0], "char": "import os"}]},
+             {**_b, "cast": [_b["cast"][0], _b["cast"][0]]},
+             {**_b, "cast": [{**_b["cast"][0], "char": "char(name, loc, rotz)\nimport os"}]},
+             {**_b, "places": [{"key": "Bad Key", "name": "x", "desc": "y"}]}, [1]):
+    raises(ProjectError, series.save, "nha_tun", _bad)
+_b2 = _copy.deepcopy(_b); _b2["gags"].append("Gag mới"); _b2["name"] = "ten_khac"
+ok(series.save("nha_tun", _b2)["name"] == "nha_tun", "save phải giữ tên theo file")
+ok(series.load("nha_tun")["gags"][-1] == "Gag mới", "save không ghi")
+series.bump("nha_tun", 1); series.bump("nha_tun", 1)
+ok(series.load("nha_tun")["episode"] == 2, "bump phải đặt tập kế = done + 1 và không nhảy 2 lần")
+series.bump("nha_tun", 1)
+ok(series.load("nha_tun")["episode"] == 2, "bump tập cũ không được lùi số")
+_w = series.block(_b, 3, "WRITER"); _d = series.block(_b, 3, "DIRECTOR"); _p = series.block(_b, 3, "PUBLISHER")
+ok("episode 3" in _w and "Tũn" in _w and "nha:" in _w, "block WRITER thiếu cast/places")
+ok(_b["cast"][0]["char"] in _d, "block DIRECTOR phải chép nguyên char()")
+ok("| Nhà Tũn #3" in _p and "pinned_comment" in _p, "block PUBLISHER sai")
 print(f"OK {N} kiểm tra ({TMP})")

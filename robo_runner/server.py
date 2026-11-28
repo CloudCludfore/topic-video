@@ -19,6 +19,7 @@ import modelfwd
 import pipeline
 import publish
 import scaffold
+import series
 from sheet import make_sheet
 import studio
 from projects import (ROBO_ROOT, SHOT_RE, ProjectError, detail, list_projects, project_dir,
@@ -69,6 +70,25 @@ def health():
 @app.get("/projects")
 def projects():
     return list_projects()
+
+
+@app.get("/series")
+def series_list():
+    return _call(series.list_series)
+
+
+@app.get("/series/{name}")
+def series_get(name: str):
+    return _call(series.load, name)
+
+
+@app.put("/series/{name}")
+async def series_put(name: str, request: Request):
+    try:
+        data = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Body phải là JSON")
+    return _call(series.save, name, data)
 
 
 @app.get("/projects/{p}")

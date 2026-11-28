@@ -1,0 +1,49 @@
+{
+ "name": "nha_tun",
+ "title": "Nhà Tũn",
+ "episode": 1,
+ "premise": "Sitcom gia đình khối vuông: bố, mẹ và Tũn sống trong một căn nhà ở con ngõ nhỏ. Mỗi tập là một chuyện thường ngày trong nhà, ở trường hoặc trong xóm, bị đẩy lên thành tình huống hài, kết ấm áp hoặc có cú lật nhẹ.",
+ "cast": [
+  {"key": "bo", "name": "Bố", "role": "bố",
+   "personality": "Nhiệt tình quá mức, hay hứa to rồi làm vụng; lén chuẩn bị bất ngờ cho cả nhà nhưng luôn bị lộ.",
+   "char": "char(name, loc, rotz, shirt=M('2fa4e0'), pants=M('1f3a8f'), hair='short', hair_col='1d1d22', face='happy')",
+   "look": "Áo xanh dương, quần xanh đậm, tóc ngắn đen. Khi tập thể thao đeo băng đô đỏ e8423a."},
+  {"key": "me", "name": "Mẹ", "role": "mẹ",
+   "personality": "Tinh ý, bình tĩnh, ít nói nhưng luôn biết hết; giải quyết mọi chuyện bằng một câu chốt hài.",
+   "char": "char(name, loc, rotz, shirt=M('ff9ec0'), pants=M('6b4fa0'), hair='bun', hair_col='3b2a1e', face='smile')",
+   "look": "Áo hồng, quần tím, tóc búi nâu. Ra ngoài thì khoác áo đỏ: shirt=M('d8433a'), sleeves=True."},
+  {"key": "tun", "name": "Tũn", "role": "con trai",
+   "personality": "Tò mò, mê làm thám tử, hỏi những câu khiến người lớn đứng hình; hay đứng về phe mẹ.",
+   "char": "char(name, loc, rotz, s=0.65, shirt=M('ffd23a'), pants=M('2a8f4a'), hair='short', hair_col='1d1d22', face='happy')",
+   "look": "Nhỏ (s=0.65), áo vàng, quần xanh lá. Khi đi 'điều tra' đội mũ lưỡi trai nâu 8a5a2b và cầm kính lúp."},
+  {"key": "co_giao", "name": "Cô giáo", "role": "cô giáo (dạy Tũn, mở lớp nhảy cuối ngõ)",
+   "personality": "Nhiệt huyết nhưng lúc nào cũng mệt; nói thật thẳng.",
+   "char": "char(name, loc, rotz, shirt=M('b07bff'), pants=M('1d1d22'), hair='pigtails', hair_col='e8a23a', face='sleep')",
+   "look": "Áo tím, quần đen, tóc hai bím vàng cam. Mặt mệt = 'sleep', giật mình = 'shock'."},
+  {"key": "ong_bay", "name": "Ông Bảy", "role": "hàng xóm sát vách",
+   "personality": "Ông cụ thích bình luận mọi chuyện qua hàng rào, nuôi một con mèo béo; luôn xuất hiện đúng lúc khó xử nhất.",
+   "char": "char(name, loc, rotz, shirt=M('e9e2cf'), pants=M('6b5a45'), hair='gray', face='smile')",
+   "look": "Áo trắng ngà, quần nâu, tóc bạc. Hay cầm cái quạt nan (box mỏng màu c9a46a)."},
+  {"key": "bi", "name": "Bi", "role": "bạn thân của Tũn, nhà đối diện",
+   "personality": "Ham ăn, nhát gan, nhưng luôn đi theo Tũn trong mọi 'vụ án'.",
+   "char": "char(name, loc, rotz, s=0.65, shirt=M('ff6a3d'), pants=M('2f4f8f'), hair='cap', hair_col='1d1d22', face='happy')",
+   "look": "Nhỏ (s=0.65), áo cam đỏ, quần xanh, đội mũ."}
+ ],
+ "places": [
+  {"key": "nha", "name": "Phòng khách nhà Tũn",
+   "desc": "Sàn gỗ, tường kín 4 phía, trần; cửa ra vào trên tường sau; sofa đỏ; đồng hồ treo tường; lịch treo; thảm vàng; đèn cây; cửa sổ trên tường phải. Góc trái-sau là 'góc vợt' (vợt cầu lông xanh của bố phủ mạng nhện, vợt hồng của mẹ)."},
+  {"key": "xom", "name": "Ngõ nhà Tũn",
+   "desc": "Ngõ bê tông xám, tường rào hai bên, mái tôn nhô sau tường, đèn đường; nhà ông Bảy sát vách có hàng rào thấp; căn nhà cuối ngõ (lớp nhảy của cô giáo)."},
+  {"key": "truong", "name": "Lớp của Tũn",
+   "desc": "Phòng học: bảng xanh, bàn ghế gỗ hai chỗ, cửa sổ, bàn cô giáo."},
+  {"key": "cho", "name": "Chợ đầu ngõ",
+   "desc": "Vài sạp hàng có mái bạt, rổ rau quả, cân đĩa."}
+ ],
+ "gags": [
+  "Cây vợt cầu lông của bố vẫn phủ mạng nhện (bố hứa tập thể thao nhưng chưa bao giờ đi).",
+  "Tũn đội mũ lưỡi trai, cầm kính lúp 'điều tra' mọi chuyện bất thường trong nhà.",
+  "Mẹ lặng lẽ đếm vạch 'IIII' vào cuốn sổ nhỏ, rồi tung ra một câu chốt.",
+  "Ông Bảy thò đầu qua hàng rào bình luận đúng lúc khó xử nhất."
+ ],
+ "rules": "Tông gia đình, ấm áp, ai xem cũng được; không nói giọng dỗ trẻ con. Giữ đúng tính cách và tạo hình từng nhân vật giữa các tập. Mỗi tập là một câu chuyện trọn vẹn, xem riêng vẫn hiểu."
+}
