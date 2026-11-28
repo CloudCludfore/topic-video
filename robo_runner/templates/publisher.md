@@ -20,10 +20,10 @@ $previous_titles
   line of 3–5 hashtags including #shorts.
 - tags: 10–20 search tags, lowercase, without "#", mixing Vietnamese (with and without diacritics) and English.
 - Everything original; do not name real brands, games, creators or other videos.
-- Audience: a general, whole-family audience, NOT made for kids. Never use kid-directed words in the title,
+$vibe_block- Audience: a general, whole-family audience, NOT made for kids. Never use kid-directed words in the title,
   description, hashtags or tags: "cho bé", "bé yêu", "các bé", "thiếu nhi", "trẻ em", "mầm non", "nursery",
   "for kids", "kids", "children", "baby", "cartoon for kids", "nhạc thiếu nhi". Do not address the viewer as a child.
   Prefer tags about the story, the setting (gia đình, trường học, xóm…) and the strange rule.
-
+$feedback
 Check the file is valid JSON (`python -c "import json;json.load(open('publish_draft.json',encoding='utf-8'))"`),
 append one line to agents/progress_PUBLISHER.md, then stop.

@@ -5,6 +5,27 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Hình thức mới `che_vibe` (chế vibe / parody không nêu tên)
+
+Form tạo video có thêm 2 ô, đều không bắt buộc:
+- "Nguồn cảm hứng chế vibe": sự kiện viral, cảnh game hay phim. Chỉ WRITER đọc riêng.
+- "Tên cần giấu": các tên phân cách bằng dấu phẩy.
+
+Khi ô nguồn cảm hứng có nội dung:
+- Cả 5 ý đều dùng `che_vibe`.
+- WRITER dùng template riêng `writer_ideas_vibe.md`. Nó chọn 2–3 dấu hiệu nhận ra vibe của nguồn rồi dựng lại bằng nhân vật khối gốc. Chỉ chế các khuôn chung (trope), không chép thoại, nhạc hay thiết kế đặc trưng.
+- Câu mở là tình huống quen thuộc, **không** dùng "Thế giới ở chiều không gian này,". Có cảnh báo nếu lỡ dùng.
+- Danh sách tên bị cấm gồm "Tên cần giấu", các cụm trong ngoặc kép ở ô nguồn, và trường `avoid` mà WRITER ghi vào story.json.
+  - Ý tưởng và kịch bản nhắc tên cấm thì có cảnh báo, và chế độ tự động sẽ viết lại.
+  - Bản soạn đăng (tiêu đề, mô tả, tag) nhắc tên cấm thì PUBLISHER tự viết lại 1 lần. Nếu vẫn còn tên thì để lại cảnh báo ở tab Đăng.
+  - Phép so khớp bỏ dấu và không phân biệt hoa thường.
+- DIRECTOR và PUBLISHER có thêm mục nhắc không dựng lại thiết kế đặc trưng và không nêu tên nguồn.
+- Không điền ô nguồn thì quy trình chạy như cũ (che_vibe không vào danh sách form bắt buộc).
+
+Test: 337 kiểm tra đều qua. Đã khởi động lại runner. Chưa chạy video thật nào với che_vibe.
+
+---
+
 ## 2026-11-28 — Video thử với luật câu mở mới: `video_20261128_0858`
 
 Làm qua UI robo (Chrome), nút "Chạy tự động tới cuối" ngay từ đầu: AI tự nghĩ ý, tự chọn ý 1, tự duyệt. Chạy 08:58–09:37, không phải can thiệp tay.

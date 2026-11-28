@@ -14,6 +14,7 @@ import shutil
 import string
 import threading
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 
@@ -54,7 +55,17 @@ FORMS = {
                "with a surprising winner.",
     "thu_thach": "Challenge: a character tries something for one day or one week; time marks (giờ thứ nhất, "
                  "ngày thứ ba…) show the progress.",
+    "che_vibe": "Vibe parody: a funny remake of the FEEL of a viral moment or a famous kind of game / film scene, "
+                "acted out by original blocky characters in an everyday setting. Viewers should recognise the vibe "
+                "(the situation, its rhythm, its tropes) without the source ever being named or copied. The first "
+                "sentence drops the viewer straight into the familiar situation; it does NOT use the neu_thi_sao "
+                "signature opener.",
 }
+# Kiểu chế vibe: chỉ dùng khi user điền "Nguồn cảm hứng"; không nằm trong vòng xoay hình thức thường.
+VIBE_FORM = "che_vibe"
+MAX_AVOID = 300  # ô "Tên cần giấu" (phân cách bằng dấu phẩy)
+VIBE_MIN_ENDINGS = 2  # 5 ý tưởng chế vibe: ít nhất N kiểu kết khác nhau
+VIBE_REWRITES = 1  # bản soạn đăng nhắc tên nguồn -> cho PUBLISHER viết lại tối đa N lần
 ENDINGS = {
     "dao_luat": "flip: the situation turns back on itself / the rule reverses in the last line",
     "lo_nguoi_ke": "reveal: the last line reveals who the narrator really is",
@@ -146,8 +157,10 @@ def _save(project: str, s: dict) -> None:
     os.replace(tmp, f)
 
 
-def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE) -> dict:
-    return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note},
+def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE,
+         vibe: str = "", avoid: list[str] | None = None) -> dict:
+    return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note,
+                                    "vibe": vibe, "avoid": list(avoid or [])},
             "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
@@ -222,7 +235,10 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    return {k: x[k] for k in ("form", "ending", "voice", "setting") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting") if isinstance(x.get(k), str)}
+    if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
+        out["avoid"] = [str(t).strip()[:60] for t in x["avoid"] if isinstance(t, str) and t.strip()][:30]
+    return out
 
 
 def _story_of(d: Path) -> tuple[str, str]:
@@ -302,6 +318,8 @@ def opening_clash(first: str, previous: list[str], form: str = "") -> str:
     Kiểu neu_thi_sao bắt buộc mở bằng câu đặc trưng."""
     if form == "neu_thi_sao" and _words(first)[:len(_words(SIGNATURE))] != _words(SIGNATURE):
         return f"Kiểu thế giới lạ phải mở đúng câu đặc trưng \"{SIGNATURE},\""
+    if form == VIBE_FORM and _words(first)[:len(_words(SIGNATURE))] == _words(SIGNATURE):
+        return "Kiểu chế vibe mở bằng tình huống quen thuộc, không dùng câu đặc trưng của kiểu thế giới lạ"
     w = _after_signature(first)
     for p in previous:
         if len(w) >= OPEN_WORDS and w[:OPEN_WORDS] == _after_signature(p)[:OPEN_WORDS]:
@@ -337,7 +355,7 @@ def required_forms(project: str) -> list[str]:
     (cố định trong một project để brief và lúc kiểm ideas.json ra cùng kết quả, khác nhau giữa các video)."""
     age, keys = form_ages(project), list(FORMS)
     shift = zlib.crc32(project.encode())
-    rest = sorted((f for f in keys if f not in ALWAYS_FORMS),
+    rest = sorted((f for f in keys if f not in ALWAYS_FORMS and f != VIBE_FORM),
                   key=lambda f: (-(10 ** 9 if age[f] is None else age[f]), (keys.index(f) + shift) % len(keys)))
     return list(ALWAYS_FORMS) + rest[:STALE_FORMS]
 
@@ -347,7 +365,7 @@ def _forms_block(project: str) -> str:
     age = form_ages(project)
     lines = ["Story forms (key: description; how many videos ago it was last used):"]
     lines += [f"- {k}: {v} [{'never used' if age[k] is None else f'{age[k]} videos ago' if age[k] else 'latest video'}]"
-              for k, v in FORMS.items()]
+              for k, v in FORMS.items() if k != VIBE_FORM]
     lines.append("Ending types (key: description):")
     lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
     forms = [f for f in forms if f not in ALWAYS_FORMS]
@@ -366,6 +384,88 @@ def _note_block(note: str) -> str:
         return ""
     return ("Creator's own angle (written by the channel owner; build the story around it and keep its point of "
             "view, lesson or detail clearly recognisable):\n" + note + "\n")
+
+
+# ---------- chế vibe: nguồn cảm hứng không bao giờ được nêu tên ----------
+
+QUOTED_RE = re.compile(r"[\"“”«»]([^\"“”«»\n]{2,60})[\"“”«»]")
+
+
+def parse_avoid(text: str) -> list[str]:
+    """Ô "Tên cần giấu": phân cách bằng dấu phẩy / chấm phẩy / xuống dòng."""
+    return list(dict.fromkeys(t.strip()[:60] for t in re.split(r"[,;\n]", text or "") if len(t.strip()) >= 2))[:30]
+
+
+def _fold(text: str) -> str:
+    """Bỏ dấu, chữ thường, chỉ giữ chữ/số cách nhau bằng một dấu cách (để so tên không phân biệt dấu, hoa thường)."""
+    t = unicodedata.normalize("NFD", (text or "").replace("đ", "d").replace("Đ", "D"))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
+    return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+def avoid_terms(project: str, s: dict | None = None) -> list[str]:
+    """Các tên không được xuất hiện: user điền + cụm trong ngoặc kép của ô nguồn cảm hứng + WRITER liệt kê."""
+    try:
+        s = s if s is not None else (_load(project) or {})
+        story = read_story(project_dir(project))
+    except (ProjectError, OSError, ValueError):
+        s, story = s or {}, {}
+    inp = s.get("input") or {}
+    terms = list(inp.get("avoid") or []) + QUOTED_RE.findall(inp.get("vibe") or "")
+    terms += story.get("avoid", [])
+    out = {}
+    for t in terms:
+        if len(f := _fold(t)) >= 2:
+            out.setdefault(f, t.strip())
+    return list(out.values())
+
+
+def vibe_leaks(text: str, terms: list[str]) -> list[str]:
+    """Các tên trong `terms` có mặt trong `text` (nguyên cụm từ, không phân biệt dấu / hoa thường)."""
+    hay = f" {_fold(text)} "
+    return [t for t in terms if (f := _fold(t)) and f" {f} " in hay]
+
+
+def _vibe_block(s: dict) -> str:
+    vibe = (s.get("input") or {}).get("vibe") or ""
+    if not vibe:
+        return ""
+    avoid = (s.get("input") or {}).get("avoid") or []
+    return ("## Vibe parody (form che_vibe)\n"
+            "Inspiration from the channel owner (PRIVATE: for you only; it never appears in any output):\n"
+            f"{vibe}\n"
+            "- First pick 2–3 vibe markers from it: the situation, its rhythm or escalation, and the generic tropes "
+            "people know it by (an NPC who repeats the tutorial, a boss with three health bars, the villain's long "
+            "speech, an endless loading screen, the hero walking slowly away from an explosion, a viral challenge "
+            "everyone suddenly does…). Rebuild ONLY those markers with original blocky characters in an everyday "
+            "family / school / neighbourhood setting, and make the gap between the epic vibe and the ordinary "
+            "setting the joke.\n"
+            "- NEVER name the source: no title of a game, film, show, song, meme, trend, platform, creator, real "
+            "person, brand or character, not even misspelled, translated, abbreviated or hinted by a famous name. "
+            "No quoted or paraphrased famous lines, catchphrases or lyrics; no named characters from the source.\n"
+            "- Characters, names and jokes are your own; only the generic shape of the situation is borrowed.\n"
+            "- Also write every name you would have to avoid (titles, character names, people, trends, in any "
+            "spelling) as a list under the key \"avoid\" in story.json, keeping its other keys; the runner checks "
+            "the script, title, description and tags against that list.\n"
+            + (f"- Names that must never appear: {', '.join(avoid)}\n" if avoid else "") + "\n")
+
+
+def _vibe_note(project: str, s: dict, who: str) -> str:
+    """Đoạn dặn DIRECTOR / PUBLISHER khi video là chế vibe ("" nếu không)."""
+    if not (s.get("input") or {}).get("vibe"):
+        return ""
+    terms = avoid_terms(project, s)
+    names = f" Never write any of these names: {', '.join(terms)}." if terms else ""
+    if who == DIRECTOR:
+        return ("\n## Vibe parody\nThis video parodies the feel of a well-known kind of scene with ORIGINAL blocky "
+                "characters. Do not recreate any iconic character design from a real game or film (no signature "
+                "costume, colour scheme, hat, mask, weapon or logo of a specific character), no real logos, posters "
+                "or title cards, and no copied shot-for-shot scene. Use generic genre cues instead (a glowing "
+                "health bar, a dramatic slow walk, a boss arena of cardboard boxes…). Repeat this rule in "
+                f"agents/brief_common.md for the scene agents.{names}\n")
+    return ("- This video is a vibe parody: title, alts, description, hashtags and tags must hint at the familiar "
+            "situation only in generic words (e.g. \"trùm cuối\", \"NPC\", \"màn hình chờ\"), never name the game, film, "
+            f"trend, person or character it reminds of, and never use those names as tags.{names}\n")
 
 
 def _existing(project: str) -> str:
@@ -432,6 +532,8 @@ def idea_warnings(project: str, idea: dict) -> list[str]:
         warn.append("Cùng hình thức và kiểu kết với video gần nhất")
     if (st := idea.get("setting")) and st == last_setting(project):
         warn.append(f"Cùng bối cảnh ({st}) với video gần nhất")
+    if leak := vibe_leaks(text, avoid_terms(project)):
+        warn.append("Nhắc tên nguồn cảm hứng: " + ", ".join(leak))
     return warn
 
 
@@ -450,6 +552,12 @@ def script_warnings(project: str) -> list[str]:
         warn.append(why)
     if _same_as_last(project, form, ending):
         warn.append(f"Cùng hình thức và kiểu kết với video gần nhất ({form}/{ending})")
+    try:
+        text += "\n" + (d / "vieneu" / "script.txt").read_text(encoding="utf-8")
+    except OSError:
+        pass
+    if leak := vibe_leaks(text, avoid_terms(project)):
+        warn.append("Kịch bản nhắc tên nguồn cảm hứng (chế vibe không được nêu tên): " + ", ".join(leak))
     return warn
 
 
@@ -467,6 +575,8 @@ def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
 
 
 def _run_ideas(project: str, s: dict) -> None:
+    if s["input"].get("vibe"):
+        return _run_vibe_ideas(project, s)
     kw = s["input"]["text"]
     block = (f"Keywords from the user (all 5 ideas must clearly build on them): {kw}" if kw else
              "No keywords given: choose 5 clearly different everyday topics yourself, set in family, school or "
@@ -485,8 +595,28 @@ def _run_ideas(project: str, s: dict) -> None:
     s["message"] = "WRITER đang nghĩ 5 ý tưởng"
 
 
+def _run_vibe_ideas(project: str, s: dict) -> None:
+    kw = s["input"]["text"]
+    (project_dir(project) / "ideas.json").unlink(missing_ok=True)
+    _brief(project, "writer_ideas_vibe.md", seconds=s["input"]["seconds"],
+           keywords_block=f"Keywords from the user (build on them too): {kw}" if kw else "",
+           vibe_block=_vibe_block(s), note_block=_note_block(s["input"].get("note", "")), mood=s["input"]["mood"],
+           existing=_existing(project), form=VIBE_FORM, form_desc=FORMS[VIBE_FORM],
+           endings_list="\n".join(f"- {k}: {v}" for k, v in ENDINGS.items()), endings=",".join(ENDINGS),
+           settings_list="\n".join(f"- {k}: {v}" for k, v in SETTINGS.items()), settings=",".join(SETTINGS),
+           min_endings=VIBE_MIN_ENDINGS)
+    job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
+    _set(s, "ideas", "running", job=job.id)
+    s["message"] = "WRITER đang nghĩ 5 ý tưởng chế vibe"
+
+
 def _story_block(project: str) -> str:
     st = read_story(project_dir(project))
+    if st.get("form") == VIBE_FORM and st.get("ending") not in ENDINGS:
+        return (f"Story form: {VIBE_FORM} — {FORMS[VIBE_FORM]} (fixed; already in story.json)\n"
+                "Ending types (key: description):\n" + "\n".join(f"- {k}: {v}" for k, v in ENDINGS.items()) +
+                "\nChoose the ONE ending that fits best (hai_huoc or dao_luat usually suit a parody) and add it to "
+                "story.json as \"ending\", keeping its other keys.")
     if st.get("form") in FORMS and st.get("ending") in ENDINGS:
         return (f"Story form: {st['form']} — {FORMS[st['form']]}\n"
                 f"Ending type: {st['ending']} — {ENDINGS[st['ending']]}\n"
@@ -502,7 +632,7 @@ def _run_script(project: str, s: dict) -> None:
     _brief(project, "writer_script.md", idea=s["idea"], mood=s["input"]["mood"], seconds=sec,
            words=round(sec * scripttext.WORDS_PER_SEC), checker=CHECKER,
            lines=f"{round(sec * scripttext.WORDS_PER_SEC / 14)}–{round(sec * scripttext.WORDS_PER_SEC / 8)}", story_block=_story_block(project),
-           note_block=_note_block(s["input"].get("note", "")),
+           note_block=_note_block(s["input"].get("note", "")) + _vibe_block(s),
            endlines="\n".join(f"- {l}" for l in recent_endlines(project)) or "- (none yet)",
            openlines="\n".join(f"- {l}" for l in recent_openlines(project)) or "- (none yet)",
            feedback=f"## Feedback on the previous draft (fix this)\n{fb}\n\n" if fb else "")
@@ -589,7 +719,7 @@ def _run_direct(project: str, s: dict) -> None:
     _samples(project)
     write_kits(project)
     _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=max(4, round(dur / 2.2)),
-           blender=str(jobs.BLENDER).replace("\\", "/"))
+           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR))
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
@@ -1044,8 +1174,11 @@ def set_title(project: str, title: str) -> None:
 def _run_publish(project: str, s: dict) -> None:
     d = project_dir(project)
     (d / "publish_draft.json").unlink(missing_ok=True)
+    fb = s.pop("pub_feedback", "")
     _brief(project, "publisher.md", name=PUBLISHER, title_max=publish.TITLE_MAX,
-           previous_titles="\n".join(f"- {t}" for t in recent_titles(project)) or "- (none yet)")
+           previous_titles="\n".join(f"- {t}" for t in recent_titles(project)) or "- (none yet)",
+           vibe_block=_vibe_note(project, s, PUBLISHER),
+           feedback=f"\n## Feedback on the previous draft (fix this)\n{fb}\n" if fb else "")
     job = _agent(project, PUBLISHER, PUBLISHER_TRIES, _on(project, "publish", _publish_end))
     _set(s, "publish", "running", job=job.id)
     s["message"] = "PUBLISHER đang soạn tiêu đề, mô tả, tag"
@@ -1078,6 +1211,20 @@ def _publish_end(project: str, s: dict, job: Job) -> None:
         s["message"] = "PUBLISHER không ghi được bản soạn đăng hợp lệ (Chạy lại hoặc Bỏ qua)"
         _save(project, s)
         return
+    pub = " ".join([draft["title"], draft["description"], *draft["alts"], *draft["tags"]])
+    if leak := vibe_leaks(pub, avoid_terms(project, s)):
+        if s.get("pub_rewrites", 0) < VIBE_REWRITES:
+            s["pub_rewrites"] = s.get("pub_rewrites", 0) + 1
+            s["pub_feedback"] = ("The draft names the inspiration source, which this vibe parody must never do: "
+                                 + ", ".join(leak) + ". Remove those names everywhere (title, alts, description, "
+                                 "hashtags, tags) and hint at the situation in generic words instead.")
+            try:
+                _launch(project, s, "publish")
+            except (Busy, ProjectError, OSError):
+                pass
+            return
+        s.setdefault("warnings", []).append("Bản soạn đăng còn nhắc tên nguồn cảm hứng (" + ", ".join(leak)
+                                            + "); xoá ở tab Đăng trước khi đăng")
     _set(s, "publish", "ok")
     if len(draft["title"]) > publish.TITLE_MAX:
         s.setdefault("warnings", []).append(f"Tiêu đề dài hơn {publish.TITLE_MAX} ký tự; sửa ở tab Đăng")
@@ -1151,9 +1298,10 @@ def _auto_gate(project: str, s: dict) -> None:
                 # ghi cảnh báo lại trong state để user xem sau.
                 if s.get("dup_rewrites", 0) < DUP_REWRITES:
                     s["dup_rewrites"] = s.get("dup_rewrites", 0) + 1
-                    s["feedback"] = ("The draft was too close to earlier videos of the channel or broke the opener "
-                                     "rule: " + "; ".join(warn) + ". Fix exactly that: rewrite the opening (keeping the "
-                                     "signature phrase for neu_thi_sao) and any repeated situations, wording or ending.")
+                    s["feedback"] = ("The draft was too close to earlier videos of the channel, broke the opener "
+                                     "rule or named the inspiration source: " + "; ".join(warn) + ". Fix exactly that: "
+                                     "rewrite the opening (keeping the signature phrase for neu_thi_sao), any repeated "
+                                     "situations, wording or ending, and remove every name of the inspiration source.")
                     _reset_from(s, "script")
                     _launch(project, s, "script")
                     return
@@ -1195,9 +1343,10 @@ def _current(project: str, step: str, job: Job) -> dict | None:
     return s
 
 
-def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = (), avoid_setting: str = "") -> list[dict]:
+def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = (), avoid_setting: str = "",
+                vibe: bool = False) -> list[dict]:
     """required = các hình thức bắt buộc có mặt (required_forms của project); avoid_setting = bối cảnh video gần
-    nhất, ý tưởng 1 không được dùng lại."""
+    nhất, ý tưởng 1 không được dùng lại. vibe=True: cả 5 ý là chế vibe (bỏ luật hình thức/vòng lặp)."""
     data = json.loads(raw)
     if not isinstance(data, list) or len(data) != N_IDEAS:
         raise ValueError(f"ideas.json phải là mảng {N_IDEAS} ý tưởng")
@@ -1216,7 +1365,14 @@ def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = (), avoid_sett
         item["setting"] = str(x.get("setting") or "").strip()
         if item["setting"] not in SETTINGS:
             raise ValueError(f"setting phải là một trong: {', '.join(SETTINGS)}")
+        if (item["form"] == VIBE_FORM) != vibe:
+            raise ValueError(f"cả 5 ý tưởng phải dùng hình thức {VIBE_FORM}" if vibe
+                             else f"hình thức {VIBE_FORM} chỉ dùng khi có nguồn cảm hứng chế vibe")
         out.append(item)
+    if vibe:
+        if len({x["ending"] for x in out}) < VIBE_MIN_ENDINGS:
+            raise ValueError(f"5 ý tưởng phải dùng ít nhất {VIBE_MIN_ENDINGS} kiểu kết (ending) khác nhau")
+        return out
     strange = ALWAYS_FORMS[0]
     if sum(x["form"] == strange for x in out) < STRANGE_MIN:
         raise ValueError(f"ít nhất {STRANGE_MIN} trong 5 ý tưởng phải dùng hình thức {strange}")
@@ -1252,7 +1408,7 @@ def _ideas_end(project: str, job: Job) -> None:
         try:
             s["ideas"] = _with_warnings(project, parse_ideas(
                 (project_dir(project) / "ideas.json").read_text(encoding="utf-8"), required_forms(project),
-                last_setting(project)))
+                last_setting(project), vibe=bool(s["input"].get("vibe"))))
         except (OSError, ValueError) as e:
             _set(s, "ideas", "failed", error=f"ideas.json không hợp lệ: {e}")
             s["message"] = "WRITER không ghi được 5 ý tưởng hợp lệ"
@@ -1272,7 +1428,8 @@ def _accept_ideas(project: str, s: dict) -> bool:
     try:
         if f.stat().st_mtime < started:
             return False
-        ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project), last_setting(project))
+        ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project), last_setting(project),
+                            vibe=bool(s["input"].get("vibe")))
     except (OSError, ValueError):
         return False
     s["ideas"] = _with_warnings(project, ideas)
@@ -1399,13 +1556,15 @@ def view(project: str) -> dict:
 
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
-          voice: str = DEFAULT_VOICE) -> dict:
+          voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "") -> dict:
     d = project_dir(project)
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
     if voice not in VOICES:
         raise ProjectError("Giọng phải là một trong: " + ", ".join(VOICES))
     note = _clean(note, MAX_NOTE, "Ý của bạn")
+    vibe = _clean(vibe, MAX_NOTE, "Nguồn cảm hứng")
+    avoid_list = parse_avoid(_clean(avoid, MAX_AVOID, "Tên cần giấu"))
     text = _clean(text, MAX_IDEA, "Ý tưởng")
     mood = _clean(mood, MAX_MOOD, "Mood") or DEFAULT_MOOD
     if not scripttext.SEC_MIN <= int(seconds) <= scripttext.SEC_MAX:
@@ -1420,9 +1579,11 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
             raise Busy("Quy trình đang chạy; hủy trước khi bắt đầu lại")
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
-        s = _new(mode, text, mood, int(seconds), note, voice)
+        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list)
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
+        if mode == "idea" and vibe:
+            _write_story(project, form=VIBE_FORM)
         if mode == "idea":
             s["idea"] = text
             _write_text(d / "idea.md", text + "\n")

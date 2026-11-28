@@ -49,6 +49,7 @@ the progress note rule. Tell agents to look at agents/samples/shot_*.py as examp
   (props to build inline, tricky animation) + "Test command shot list: s01,s02,s03".
 - Every shot in shotlist.md must appear in exactly one brief.
 
+$vibe_block
 Work efficiently: read the inputs above once, then write shotlist.md right away (in one go) before the briefs.
 Do not explore the rest of the repository.
 

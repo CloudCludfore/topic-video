@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -716,13 +716,14 @@
 
   const VOICES = [["giong-cua-toi", "Giọng của tôi (clone)"], ["Trúc Ly", "Trúc Ly (VieNeu)"]];
   const FORM_LABEL = { neu_thi_sao: "Thế giới luật lạ", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
-    giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách" };
+    giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách", che_vibe: "Chế vibe" };
   const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",
     ket_mo: "kết mở", hai_huoc: "kết hài" };
   const SETTING_LABEL = { nha: "ở nhà", truong: "trường học", xom: "xóm", cho: "chợ / cửa hàng", cong_vien: "công viên",
     giao_thong: "đường phố / xe cộ", thi_tran: "cả thị trấn", thien_nhien: "thiên nhiên", khac: "nơi lạ" };
   const startBody = (d, text, seconds, auto) =>
-    ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(), voice: d.voice || VOICES[0][0] });
+    ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
+      vibe: (d.vibe || "").trim(), avoid: (d.avoid || "").trim(), voice: d.voice || VOICES[0][0] });
 
   function startForm(onStart = startFlow, repaint = paintFlow) {
     const d = st.flow.draft;
@@ -741,6 +742,13 @@
       placeholder: "góc nhìn, trải nghiệm, bài học hay chi tiết riêng bạn muốn có trong video — để trống cũng được",
       on: { input: (e) => { d.note = e.target.value; } } });
     note.value = d.note || "";
+    const vibe = el("textarea", { rows: 2, maxlength: 600, id: "flow-vibe",
+      placeholder: "sự kiện đang viral, hoặc nhân vật / cảnh game, phim nổi tiếng — AI chỉ mượn vibe để người xem liên tưởng, không bao giờ nêu tên",
+      on: { input: (e) => { d.vibe = e.target.value; } } });
+    vibe.value = d.vibe || "";
+    const avoid = el("input", { type: "text", maxlength: 300, id: "flow-avoid",
+      placeholder: "tên game, phim, nhân vật, người thật… không được xuất hiện",
+      value: d.avoid || "", on: { input: (e) => { d.avoid = e.target.value; } } });
     const voice = el("select", { id: "flow-voice", on: { change: (e) => { d.voice = e.target.value; } } },
       VOICES.map(([v, label]) => el("option", { value: v, selected: (d.voice || VOICES[0][0]) === v }, label)));
     return el("form", { class: "flow-start", on: { submit: (e) => { e.preventDefault(); onStart(false); } } },
@@ -748,6 +756,8 @@
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
+      el("label", { for: "flow-vibe" }, "Nguồn cảm hứng chế vibe (không bắt buộc)"), vibe,
+      el("label", { for: "flow-avoid" }, "Tên cần giấu (phân cách bằng dấu phẩy)"), avoid,
       el("div", { class: "actions" },
         el("label", { class: "inline grow" }, "Giọng điệu ", mood),
         el("label", { class: "inline" }, "Giọng đọc ", voice),
@@ -911,6 +921,8 @@
       el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng, mỗi ý một hình thức kể khác nhau ",
         "(thế giới luật lạ, hành trình, nhật ký, phóng sự, giải thích, đếm ngược, so sánh, thử thách) và tránh hình thức, ",
         "kiểu kết đã dùng ở các video gần đây. Ô \"Ý của bạn\" không bắt buộc; điền thì AI xây câu chuyện quanh ý đó. ",
+        "Điền ô \"Nguồn cảm hứng chế vibe\" thì cả 5 ý là kiểu chế vibe / parody: mượn không khí quen thuộc, nhân vật tự sáng tác, ",
+        "tên nguồn bị kiểm tra và tự viết lại nếu lọt vào kịch bản hay bản soạn đăng. ",
         "Project được tạo khi bấm nút, tên thư mục tạm theo giờ; tiêu đề lấy từ ý tưởng được chọn."),
       el("p", { id: "robo-msg", class: "hint", role: "status" }),
       startForm(createAndStart, paintCreate));

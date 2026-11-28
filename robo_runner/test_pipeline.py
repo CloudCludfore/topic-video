@@ -1216,4 +1216,88 @@ ok(any("bối cảnh" in w for w in pipeline.idea_warnings("zz_khac", dict(IDEAS
 for _f, _k in (("writer_ideas.md", "$avoid_setting"), ("writer_script.md", "$endlines"), ("writer_script.md", "$openlines"), ("publisher.md", "$previous_titles")):
     ok(_k in (pipeline.TEMPLATES / _f).read_text(encoding="utf-8"), f"{_f} thiếu {_k}")
 ok("60 s" not in (pipeline.TEMPLATES / "writer_script.md").read_text(encoding="utf-8"), "brief kịch bản còn chặn 60 s")
+
+# ---------- chế vibe: nguồn cảm hứng không bao giờ được nêu tên ----------
+ok(pipeline._fold("Đường Tăng-Ơi!") == "duong tang oi", f"_fold sai: {pipeline._fold('Đường Tăng-Ơi!')}")
+ok(pipeline.vibe_leaks("Hôm nay MÌNH chơi minecraft nhé", ["Minecraft"]) == ["Minecraft"], "leak không phân biệt hoa thường")
+ok(pipeline.vibe_leaks("Ông sáu nói", ["Ông Sáu"]) == ["Ông Sáu"], "leak phải bỏ qua dấu")
+ok(pipeline.vibe_leaks("minecrafty là gì", ["Minecraft"]) == [], "leak phải so nguyên từ")
+ok(pipeline.parse_avoid("A, Siêu Mario; Elsa\nSiêu Mario") == ["Siêu Mario", "Elsa"], f"parse_avoid sai: {pipeline.parse_avoid('A, Siêu Mario; Elsa')}")
+ok(pipeline.VIBE_FORM not in REQUIRED_FORMS("zz_khong_co"), "che_vibe không được vào vòng xoay hình thức")
+ok(f"- {pipeline.VIBE_FORM}:" not in pipeline._forms_block("zz_khong_co"), "brief thường không được liệt kê che_vibe")
+VIBE_IDEAS = [dict(x, form=pipeline.VIBE_FORM) for x in IDEAS]
+ok(len(pipeline.parse_ideas(json.dumps(VIBE_IDEAS), vibe=True)) == 5, "parse_ideas vibe từ chối 5 ý chế vibe hợp lệ")
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(IDEAS), (), "", True)
+ok(pipeline.VIBE_FORM in e, f"vibe phải đòi cả 5 ý che_vibe: {e}")
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(VIBE_IDEAS))
+ok("nguồn cảm hứng" in e, f"không có nguồn cảm hứng thì không được dùng che_vibe: {e}")
+_bad = [dict(x, ending="hai_huoc") for x in VIBE_IDEAS]
+raises(ValueError, pipeline.parse_ideas, json.dumps(_bad), (), "", True)
+for _f, _k in (("director.md", "$vibe_block"), ("publisher.md", "$vibe_block"), ("publisher.md", "$feedback"),
+               ("writer_ideas_vibe.md", "$vibe_block")):
+    ok(_k in (pipeline.TEMPLATES / _f).read_text(encoding="utf-8"), f"{_f} thiếu {_k}")
+
+scaffold.create("vb1")
+dv = project_dir("vb1")
+raises(ProjectError, pipeline.start, "vb1", "suggest", "", "", 40, False, "", pipeline.DEFAULT_VOICE, "",
+       "x" * (pipeline.MAX_AVOID + 1))
+pipeline.start("vb1", "suggest", "", "", 40, vibe='Cảnh "Trùm Rồng" gầm ba lần rồi mới đánh', avoid="Siêu Mario, Elsa")
+brief = (dv / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Vibe parody" in brief and "Trùm Rồng" in brief and pipeline.VIBE_FORM in brief and "$" not in brief.replace("$ ", ""),
+   "brief ý tưởng chế vibe sai")
+ok(agents.brief_files(brief.splitlines()[0]) == ["ideas.json", "story.json"], "WRITER chế vibe phải được sửa story.json")
+ok(pipeline.avoid_terms("vb1") == ["Siêu Mario", "Elsa", "Trùm Rồng"], f"avoid_terms sai: {pipeline.avoid_terms('vb1')}")
+_vi = [dict(x) for x in VIBE_IDEAS]
+_vi[1]["title"] = "Elsa đi chợ"
+(dv / "ideas.json").write_text(json.dumps(_vi, ensure_ascii=False), encoding="utf-8")
+finish(LAUNCHED[-1])
+s = P("vb1")
+ok(s["steps"]["ideas"]["status"] == "ok", f"ý tưởng chế vibe không được nhận: {s['steps']['ideas']}")
+ok(any("nguồn cảm hứng" in w for w in s["ideas"][1]["warn"]) and not any("nguồn" in w for w in s["ideas"][0]["warn"]),
+   f"ý nhắc tên nguồn phải bị cảnh báo: {s['ideas'][1]['warn']}")
+ok(pipeline.auto_choice(s["ideas"]) != 1, "auto không được chọn ý nhắc tên nguồn")
+pipeline.pick("vb1", 0, "")
+brief = (dv / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Vibe parody" in brief and "NEVER name the source" in brief and "Elsa" in brief, "brief kịch bản thiếu luật chế vibe")
+_st = json.loads((dv / "story.json").read_text(encoding="utf-8"))
+ok(_st["form"] == pipeline.VIBE_FORM, f"story.json phải là che_vibe: {_st}")
+_st["avoid"] = ["Mèo Xanh"]
+(dv / "story.json").write_text(json.dumps(_st, ensure_ascii=False), encoding="utf-8")
+(dv / "script.txt").write_text(GOOD3, encoding="utf-8")
+(dv / "vieneu" / "script.txt").write_text(GOOD3, encoding="utf-8")
+finish(LAUNCHED[-1])
+v = pipeline.view("vb1")
+ok(any("nguồn cảm hứng" in w and "Mèo Xanh" in w for w in v["script_warnings"]),
+   f"kịch bản nhắc tên nguồn phải bị cảnh báo: {v['script_warnings']}")
+ok(any("chế vibe mở bằng" in w for w in v["script_warnings"]), f"chế vibe không được dùng câu đặc trưng: {v['script_warnings']}")
+ok(pipeline.opening_clash("Ông bảo vệ cổng trường nói mãi một câu.", [], pipeline.VIBE_FORM) == "",
+   "chế vibe mở bằng tình huống bị bắt nhầm")
+# bước đăng: lọt tên -> PUBLISHER viết lại 1 lần, vẫn lọt -> xong kèm cảnh báo
+s = pipeline._load("vb1")
+s["step"], s["status"] = "publish", "running"
+pipeline._launch("vb1", s, "publish")
+brief = (dv / "agents" / "brief_PUBLISHER.md").read_text(encoding="utf-8")
+ok("vibe parody" in brief and "Elsa" in brief and "$" not in brief, "brief PUBLISHER thiếu luật chế vibe")
+_dr = {"title": "Trùm cuối ở chợ", "alts": [], "description": "Mô tả\n#shorts", "tags": ["siêu mario", "trùm cuối"]}
+(dv / "publish_draft.json").write_text(json.dumps(_dr, ensure_ascii=False), encoding="utf-8")
+n_launch = len(LAUNCHED)
+finish(LAUNCHED[-1])
+s = P("vb1")
+ok(s["step"] == "publish" and s["status"] == "running" and len(LAUNCHED) == n_launch + 1,
+   f"lọt tên ở bản soạn đăng phải tự viết lại: {s['step']} {s['status']}")
+brief = (dv / "agents" / "brief_PUBLISHER.md").read_text(encoding="utf-8")
+ok("Feedback on the previous draft" in brief and "Siêu Mario" in brief, "brief viết lại thiếu phản hồi lọt tên")
+(dv / "publish_draft.json").write_text(json.dumps(_dr, ensure_ascii=False), encoding="utf-8")
+finish(LAUNCHED[-1])
+s = pipeline._load("vb1")
+ok(s["steps"]["publish"]["status"] == "ok" and any("nguồn cảm hứng" in w for w in s.get("warnings", [])),
+   f"hết lượt viết lại phải xong kèm cảnh báo: {s['steps']['publish']} {s.get('warnings')}")
+# chế độ idea + vibe: story.json ghi sẵn che_vibe, WRITER chọn kiểu kết
+scaffold.create("vb2")
+pipeline.start("vb2", "idea", "Ông bảo vệ nói mãi một câu hướng dẫn.", "vui", 40, vibe="NPC lặp lời hướng dẫn")
+ok(pipeline.read_story(project_dir("vb2")).get("form") == pipeline.VIBE_FORM, "idea mode vibe phải ghi form che_vibe")
+brief = (project_dir("vb2") / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("(fixed; already in story.json)" in brief and "Vibe parody" in brief, "brief idea mode vibe sai")
+pipeline.cancel("vb2")
+finish(LAUNCHED[-1], "cancelled")
 print(f"OK {N} kiểm tra ({TMP})")
