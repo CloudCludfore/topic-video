@@ -5,6 +5,21 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-28 — Kịch bản "bố đi đánh cầu lông" (lấy cảm hứng từ một bài Facebook)
+
+- User gửi một bài Facebook gồm 6 ảnh chụp tin nhắn: người lạ báo chị sắp cưới rằng chồng sắp cưới nói dối đi đá banh; hoá ra anh ấy đang lén học hát để tặng chị ở tiệc cưới, nhưng hát lạc tông quá nên cô giáo phải nhắn chị tới cứu.
+- Chỉ mượn khuôn "tưởng ngoại tình, hoá ra chuẩn bị bất ngờ nhưng làm dở". Mọi chi tiết, thoại và tên đều mới: bố nói dối đi cầu lông, lén học nhảy để tặng mẹ ngày kỷ niệm cưới.
+- File: `docs/robo_scripts/bo_di_cau_long.txt` (16 câu, checker OK, khoảng 50 s).
+- **Đã dựng xong video `video_20261128_1658`**: mp4 dài 58.9 s, 720x1280, nặng 23.7 MB. Có 8 cảnh, render xong lúc 18:30. Không shot nào lỗi, không có cảnh báo tự động. Đã có bản soạn đăng (`publish_draft.json`) nhưng chưa xuất publish.md và chưa đăng.
+- **Trục trặc gặp phải:**
+  - Ở cổng duyệt kịch bản, runner báo "trùng lặp 100%" với `video_20261128_1654`. Project 1654 có cùng ý tưởng và cùng kịch bản, đang đứng chờ ở approve_script, chưa xoá.
+  - Bật auto ở cổng thì runner tự cho WRITER viết lại kịch bản để tránh trùng.
+  - Cách đã làm: huỷ, tắt auto, chạy lại bước script (WRITER vẫn chép nguyên văn), duyệt tay rồi mới bật auto.
+- **Lưu ý cho lần sau:** khi đưa sẵn kịch bản vào project, nên duyệt tay trước rồi mới bật auto.
+- **Lệch nhỏ khi xem contact sheet:** quần bố màu hồng thay vì quần bó tím; màu áo mẹ đổi giữa hồng và đỏ.
+
+---
+
 ## 2026-11-28 — Chế vibe "na ná" nhân vật + tự dọn frames/ sau khi ghép
 
 **Nới luật tạo hình che_vibe.** Nhân vật có thể là bản biếm hoạ khối gợi nhớ nhân vật gốc.
