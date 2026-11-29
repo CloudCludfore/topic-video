@@ -5,6 +5,22 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Phân tích video ăn khách "Chơi game không được học"
+
+- Video `Tjui2Py-4kg`, project `choi_game_thay_hoc`, đăng ngày 25/11, dài 62 s.
+- Số liệu công khai lấy ngày 29/11 từ trang kênh (chưa có số giữ chân hay số sub theo video, vì trình duyệt tích hợp chưa đăng nhập Studio):
+  - Chơi game: 99,6K view, 571 like (0,57%), 6 bình luận.
+  - Các video khác: Mưa dưa 27,7K; Bỏ phiếu thời tiết 27,3K; Thú cưng 22,7K; Trọng lực 19,9K; Chấm bằng cân 17,9K; 100 chữ 16,3K; Siêu anh hùng 11,2K; Cầu lông 5,0K; Quả trứng 4,4K; Bá Thước #1 1,0K (mới đăng vài giờ).
+  - Mưa dưa và Trọng lực đăng sớm hơn nhưng chỉ bằng khoảng 1/4, nên chênh lệch không phải do tuổi video.
+- Điểm khác biệt chính:
+  - Có một nhân vật trẻ con với mong muốn bị cấm (lén học). Các video "nếu thì sao" khác chỉ là cả làng cùng chịu một luật lạ.
+  - Đề tài game và học là đúng đời sống khán giả nhỏ tuổi xem Roblox.
+  - Có ba lần suýt bị bắt (cô giáo, mẹ, bố).
+  - Cao trào là phép tính 7×8 mà người xem tự trả lời được trước nhân vật.
+  - Tiêu đề thật ngắn, 5 chữ, đặt xung đột lên trước. Câu mở vào luật ngay, không có câu dạo "Thế giới ở chiều không gian này".
+- Phát hiện: `writer_ideas.md:14` và `writer_script.md:23` đang bắt mọi tập neu_thi_sao mở bằng "Thế giới ở chiều không gian này,", nên các tập gần đây đều mở giống hệt nhau.
+- Gợi ý (chưa sửa code): bỏ câu mở bắt buộc; công thức mới là "nhân vật trẻ con + điều bị cấm + 3 lần suýt bị bắt + câu đố người xem giải được"; làm phần 2 của Chơi game.
+
 ## 2026-11-29 — Làm lại "Chuyện nhà Bá Thước #1" (tên và tạo hình mới)
 
 - Project mới: `video_20261129_1121`, series `nha_tun`, tập 1. Chạy chế độ idea (ý tưởng cũ, đổi Tũn thành Bá Thước), duyệt kịch bản tay rồi bật auto.
