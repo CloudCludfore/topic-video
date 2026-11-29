@@ -5,6 +5,21 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Video thi: "Công viên cấm leo trèo" (video_20261129_1951)
+
+Video cho cuộc thi làm video với ChatGPT/Gemini. Ý tưởng hoàn toàn mới, không dùng lại chuyện "lén ăn rau".
+- **Thông số:** 67,1 s, 720×1280, 32 shot, giọng giong-cua-toi.
+- **File:** `E:\Projects\robo-videos\video_20261129_1951\video_20261129_1951.mp4`.
+- **Cốt truyện:** thế giới cấm trẻ con leo trèo. Bin trốn bảo vệ 3 lần (giả quả xoài, giả biển cấm rẽ, giả bướu voi) và bị phạt ngồi ghế đá dưới cây cao nhất. Đêm Trung thu chỉ có Bin trèo được để gỡ đèn lồng. Hôm sau biển đổi thành "trẻ con được leo trèo, người lớn cấm ngồi ghế đá".
+- **Câu hỏi cuối:** "bạn sẽ cấm ai?", và cảnh cuối nối vòng về cảnh đầu (s32 → s01).
+- **Sửa tay sau bước test:**
+  - s01: Bin chuyển sang ôm phía +X thân cây, ngay dưới biển "TRẺ CON KHÔNG ĐƯỢC LEO TRÈO". Camera đổi thành (ox+1.9,-5.2,3.0)→(ox+2.1,-4.4,2.8), target (ox+2.4,6,3.3)→(ox+2.4,6,3.0), 24 mm.
+  - s32: đổi theo (rotz R(-90), đầu R(70), cam_start = p1 của s01).
+  - Lý do: lúc đầu Bin quá nhỏ cạnh thân cây. Kéo camera gần thì lại mất biển cấm.
+- **Bản soạn đăng:** đã có trong `publish.json` (tiêu đề, mô tả, pinned comment đố số đèn lồng là 30). Không có #roblox. **Chưa upload YouTube.**
+
+---
+
 ## 2026-11-29 — Video mới ít view: có phải do bỏ tag #roblox?
 
 Số liệu lấy từ Studio lúc 17h ngày 29/11, gồm 11 Shorts từ 24/11 đến 29/11.
