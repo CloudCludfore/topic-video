@@ -5,6 +5,31 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Video mới ít view: có phải do bỏ tag #roblox?
+
+Số liệu lấy từ Studio lúc 17h ngày 29/11, gồm 11 Shorts từ 24/11 đến 29/11.
+
+| Ngày | Video | #roblox | Views | Ở lại xem | Sub |
+|---|---|---|---|---|---|
+| 24 | Mưa dưa | không | 27,7K | 75,2% | +14 |
+| 24 | Mất trọng lực | không | 19,9K | 81,1% | +8 |
+| 25 | Chơi game không được học | có | 108,6K | 76,8% | +171 |
+| 26 | Bỏ phiếu thời tiết | có | 27,6K | 74,4% | +20 |
+| 26 | Thú cưng nói thật | có | 23,0K | 80,3% | +16 |
+| 27 | 100 chữ mỗi ngày | có | 17,3K | 74,5% | +11 |
+| 27 | Làng siêu anh hùng | có | 11,9K | 70,8% | +6 |
+| 28 | Chấm bằng cân | không | 19,4K | 71,9% | +9 |
+| 28 | Quả trứng cuối cùng | không | 5,0K | 66,4% | +2 |
+| 29 | Đi đánh cầu lông | không | 8,3K | 80,0% | +5 |
+| 29 | Bá Thước #1 | không | 2,3K (mới vài giờ) | 62,4% | — |
+
+**Kết luận: không phải do tag.**
+- Video không có tag vẫn đạt mức tương đương (Mưa dưa 27,7K, Chấm bằng cân 19,4K), còn video có tag vẫn có lúc thấp (Làng siêu anh hùng 11,9K).
+- Search chỉ chiếm 3–4% lượt xem ở mọi video, và **không có từ khoá tìm kiếm nào chứa "roblox"** (từ khoá hay gặp: rô tới chơi, hiha).
+- Số sub "giảm" thực ra là do "Chơi game không được học" là ngoại lệ (+171). Các video khác thường chỉ +5 đến +20.
+- Yếu tố đi cùng view tốt là **tỉ lệ ở lại xem** (khoảng 74% trở lên) và **chủ đề xoay quanh trẻ em hoặc thế giới kỳ ảo**.
+- Các video gần đây chuyển sang chuyện vợ chồng và phụ huynh (cầu lông, quả trứng, Bá Thước), trong khi khán giả chủ yếu là trẻ em xem trên TV.
+
 ## 2026-11-29 — Số liệu Studio của "Chơi game không được học" (Tjui2Py-4kg)
 
 Đọc trực tiếp YouTube Studio qua Chrome của người dùng, chỉ đọc, không sửa gì. Số liệu lấy chiều 29/11, sau khoảng 3,8 ngày kể từ lúc đăng.
