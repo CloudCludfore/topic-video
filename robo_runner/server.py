@@ -23,7 +23,7 @@ import scaffold
 import series
 from sheet import make_sheet
 import studio
-import trash
+import remove
 from projects import (ROBO_ROOT, SHOT_RE, ProjectError, detail, list_projects, project_dir,
                       state_dir)
 
@@ -291,8 +291,8 @@ def project_new(req: NewProjectReq):
 
 @app.delete("/projects/{p}")
 def project_delete(p: str):
-    """Chuyển project vào thùng rác (ROBO_ROOT/.trash), không xoá hẳn."""
-    return _call(trash.trash, p)
+    """Xoá hẳn project (không lấy lại được)."""
+    return _call(remove.remove, p)
 
 
 @app.get("/projects/{p}/pipeline")

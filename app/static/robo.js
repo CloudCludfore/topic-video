@@ -127,13 +127,11 @@
   }
 
   async function deleteProject(p) {
-    if (!await ask(`Xoá video "${p.title || p.name}" (${p.name}) khỏi danh sách?
-
-`
-      + "Video không bị xoá hẳn: cả thư mục được chuyển vào E:\\Projects\\robo-videos\\.trash, "
-      + "muốn lấy lại thì chuyển thư mục về chỗ cũ (bỏ đuôi ngày giờ).")) return;
+    if (!await ask(`XOÁ HẲN video "${p.title || p.name}" (${p.name})?\n\n`
+      + "Cả thư mục project (kịch bản, khung hình, âm thanh, mp4) bị xoá vĩnh viễn, KHÔNG lấy lại được.")) return;
     try {
-      await api(`/projects/${encodeURIComponent(p.name)}`, { method: "DELETE" });
+      const r = await api(`/projects/${encodeURIComponent(p.name)}`, { method: "DELETE" });
+      if (r.warning) await ask(`Đã xoá ${p.name}, nhưng: ${r.warning}`, false);
       if (st.project === p.name) { location.hash = "#/robo"; return; }  // open("") sẽ nạp lại danh sách
       await loadProjects();
     } catch (e) {
