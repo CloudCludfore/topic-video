@@ -1518,4 +1518,5 @@ ok("no #shorts" in _bp and "0:00" in _bp and "words.json" in _bp, "block PUBLISH
 ok(pipeline._long_block("thu", pipeline.PUBLISHER) == "", "Short không có block PUBLISHER tập dài")
 scaffold.create("lg2")  # lib.py mẫu không có dòng độ phân giải -> từ chối tập dài trước khi chạy agent
 raises(ProjectError, pipeline.start, "lg2", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
+ok(series.hashtag({"title": "Chuyện nhà Bá Thước"}) == "#chuyennhabathuoc", "hashtag series bỏ dấu, viết liền")
 print(f"OK {N} kiểm tra ({TMP})")

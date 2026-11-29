@@ -5,6 +5,23 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Series đổi tên thành "Chuyện nhà Bá Thước", gia đình đổi tạo hình
+
+- **Bible** `ROBO_ROOT/refs/series/nha_tun.json`. Key nội bộ vẫn là `nha_tun`, để tập #1 và bộ đếm không bị mất liên kết.
+  - `title` mới: "Chuyện nhà Bá Thước". Con trai Tũn đổi tên thành **Bá Thước** ở mọi chỗ (key `tun` giữ nguyên).
+  - Bố, Mẹ và Bá Thước lấy tạo hình từ video quả trứng `video_20261128_1303`:
+    - Bố: đồ đen, tóc bạc dài tới gót, khoác chăn làm áo choàng;
+    - Mẹ: đồ hồng, bím tóc nâu, váy và nơ hồng to;
+    - Bá Thước: áo xanh đen, tóc vàng dựng, thước kẻ khổng lồ đeo sau lưng.
+  - Các chi tiết thêm của từng nhân vật nằm trong `look`.
+  - Gag lặp lại sửa cho khớp tạo hình mới. Số tập kế tiếp vẫn là #2.
+- **Bản sao lưu** nằm trong scratchpad của phiên (`nha_tun.backup.json` và `nha_tun.before_rename.json`).
+- **Code:** `series.hashtag()` sinh hashtag từ tiêu đề (`#chuyennhabathuoc`). Block PUBLISHER yêu cầu dùng hashtag này. Test qua 413 kiểm tra.
+- `series_seed/nha_tun.json` (bản mẫu dùng cho ROBO_ROOT mới) vẫn là bản Nhà Tũn cũ, vì test đang dựa vào nó.
+- Tập #1 đã render vẫn mang tên và tạo hình cũ.
+
+---
+
 ## 2026-11-28 — Chạy thử thật: Short "Nhà Tũn #1" (auto)
 
 - Project `video_20261128_2106`:

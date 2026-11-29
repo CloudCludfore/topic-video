@@ -1,4 +1,4 @@
-"""Series (thế giới cố định, ví dụ "Nhà Tũn"): bible nhân vật / bối cảnh / gag dùng chung giữa các tập.
+"""Series (thế giới cố định, ví dụ "Chuyện nhà Bá Thước"): bible nhân vật / bối cảnh / gag dùng chung giữa các tập.
 
 - Bible lưu ở ROBO_ROOT/refs/series/<name>.json; lần đầu chép từ robo_runner/series_seed/.
 - Số tập (`episode`) là số của tập KẾ TIẾP; chỉ tăng khi một tập xong bước đăng (bump), tập huỷ không làm nhảy số.
@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import threading
+import unicodedata
 from pathlib import Path
 
 from projects import ROBO_ROOT, ProjectError
@@ -163,6 +164,13 @@ def place_keys(b: dict) -> list[str]:
     return [p["key"] for p in b["places"]]
 
 
+def hashtag(b: dict) -> str:
+    """Hashtag series từ tiêu đề: bỏ dấu, viết liền, chữ thường ("Chuyện nhà Bá Thước" -> #chuyennhabathuoc)."""
+    t = unicodedata.normalize("NFD", b.get("title", "").replace("đ", "d").replace("Đ", "D"))
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    return "#" + re.sub(r"[^a-z0-9]", "", t.lower())
+
+
 def block(b: dict, episode: int, who: str) -> str:
     """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER."""
     cast = "\n".join(f"- {c['name']} ({c['role']}): {c['personality']}" for c in b["cast"])
@@ -191,7 +199,8 @@ def block(b: dict, episode: int, who: str) -> str:
                 f"the scene agents.\n{calls}\nFixed places (build them the same way in every episode):\n{places}\n")
     return (f"- This video is episode {episode} of the series \"{b['title']}\". End the title with "
             f"\" | {b['title']} #{episode}\" (the whole title must still fit the length limit), and mention the "
-            "series in the first line of the description.\n"
+            f"series in the first line of the description. Use the series hashtag {hashtag(b)} in the "
+            "description and tags.\n"
             "- Also write \"pinned_comment\": one short question in Vietnamese that invites viewers to comment "
             "about this episode (for example which character they side with), and \"playlist\": "
             f"\"{b['title']}\".\n")
