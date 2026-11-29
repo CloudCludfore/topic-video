@@ -5,6 +5,22 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Làm lại "Chuyện nhà Bá Thước #1" (tên và tạo hình mới)
+
+- Project mới: `video_20261129_1121`, series `nha_tun`, tập 1. Chạy chế độ idea (ý tưởng cũ, đổi Tũn thành Bá Thước), duyệt kịch bản tay rồi bật auto.
+  - Chạy từ 11:21 đến 13:19, riêng bước scenes khoảng 1 giờ 26 phút.
+  - Kết quả: mp4 720×1280, dài 48,9 s.
+- Kịch bản do WRITER viết lại: giữ cốt truyện bài tập về nhà, Bố có tính cách mới ("trùm cuối", bút chì khổng lồ tự chế mắc vào quạt trần).
+- publish.json:
+  - tiêu đề "… | Chuyện nhà Bá Thước #1";
+  - hashtag #chuyennhabathuoc;
+  - có pinned_comment, playlist "Chuyện nhà Bá Thước".
+  - Chưa upload YouTube.
+- Để lấy được số tập 1:
+  - story.json của tập cũ `video_20261128_2106` đổi `series` thành `series_old` và có thêm `note`. Project cũ không bị xoá.
+  - Bộ đếm bible tạm đặt về 1. Publish xong, `bump(1)` đưa lại về 2 (đã kiểm tra).
+- Repo không đổi code.
+
 ## 2026-11-29 — Series đổi tên thành "Chuyện nhà Bá Thước", gia đình đổi tạo hình
 
 - **Bible** `ROBO_ROOT/refs/series/nha_tun.json`. Key nội bộ vẫn là `nha_tun`, để tập #1 và bộ đếm không bị mất liên kết.
