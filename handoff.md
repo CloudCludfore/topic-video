@@ -5,6 +5,30 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Số liệu Studio của "Chơi game không được học" (Tjui2Py-4kg)
+
+Đọc trực tiếp YouTube Studio qua Chrome của người dùng, chỉ đọc, không sửa gì. Số liệu lấy chiều 29/11, sau khoảng 3,8 ngày kể từ lúc đăng.
+
+- **Lượt xem:** 113,6K, trong đó 81,3K đến trong 48 giờ gần nhất. Engaged views 62,5K. Watch time 1,0K giờ. +171 người đăng ký.
+- **Giữ chân người xem:**
+  - 76,8% ở lại xem (23,2% vuốt qua);
+  - thời lượng xem trung bình 0:50 trên 1:03 (79%), còn 81,1% ở giây 30;
+  - đường giữ chân đầu video vượt 100% (có xem lại). Có một cú rơi ở giây cuối cùng.
+- **Tương tác thấp:** 613 like (khoảng 0,5% lượt xem), 0 share.
+- **Nguồn xem:** Shorts feed 95,8%, search 3,6%. Từ khoá tìm kiếm là các kênh thiếu nhi khác ("rô tới chơi", "hiha", "mukbang").
+- **Khán giả:**
+  - 72% người xem mới, 27% xem thỉnh thoảng, 0% xem thường xuyên;
+  - 0% watch time đến từ người đã đăng ký;
+  - theo thiết bị (watch time): điện thoại 46,6%, **TV 40,2% (co-view 1,59)**, tablet 6,8%;
+  - tuổi tài khoản 25–44 chiếm 75%, nam 54%;
+  - Việt Nam 53% (phần còn lại không rõ).
+  - Suy ra: phần lớn là trẻ em xem bằng tài khoản của bố mẹ, nhiều nhà xem trên TV. Điều này giải thích like và share thấp.
+- **Gợi ý:**
+  - làm series để giữ người xem quay lại;
+  - làm đoạn kết nối vòng về đầu (bỏ cú rơi cuối) để tăng xem lại;
+  - hình to, giọng rõ để hợp xem trên TV;
+  - kêu gọi bình luận bằng câu đố thay vì xin like.
+
 ## 2026-11-29 — Nút xoá video trong danh sách Robo Studio (xoá hẳn)
 
 - **Cách dùng:** mỗi dòng trong danh sách project có nút 🗑. Bấm nút sẽ hiện hộp xác nhận "XOÁ HẲN", OK là xong.
