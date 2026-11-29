@@ -14,6 +14,10 @@ body.wide h1 + p.sub { display: none; }
 .robo-projects a { display: block; padding: 8px; border-radius: 8px; color: var(--text); text-decoration: none; }
 .robo-projects a:hover, .robo-projects a:focus-visible { background: #11152a; }
 .robo-projects a[aria-current="page"] { background: #11152a; outline: 2px solid var(--accent); font-weight: 400; }
+.robo-projects li:has(> .robo-del) { display: flex; align-items: flex-start; gap: 4px; }
+.robo-projects li > a { flex: 1; min-width: 0; }
+.robo-del { flex: none; background: none; border: 0; padding: 8px 6px; margin: 0; width: auto; cursor: pointer; opacity: .45; font-size: .95rem; }
+.robo-del:hover, .robo-del:focus-visible { opacity: 1; background: #3a1620; border-radius: 8px; }
 .robo-projects small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
 .robo-main { background: var(--card); border-radius: 12px; padding: 16px 20px; min-width: 0; }
 .robo-title { margin: 0; font-size: 1.3rem; }

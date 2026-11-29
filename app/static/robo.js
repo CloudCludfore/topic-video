@@ -116,11 +116,28 @@
       ul.replaceChildren(...items.map((p) => el("li", {},
         el("a", { href: `#/robo/${p.name}`, "aria-current": p.name === st.project ? "page" : false },
           el("strong", {}, p.title || p.name),
-          el("small", {}, `${p.title ? `${p.name} · ` : ""}${p.shots} shot · ${p.duration ?? "?"} s · ${p.frames}/${p.total_frames ?? "?"} khung${p.has_mp4 ? " · có mp4" : ""}`)))));
+          el("small", {}, `${p.title ? `${p.name} · ` : ""}${p.shots} shot · ${p.duration ?? "?"} s · ${p.frames}/${p.total_frames ?? "?"} khung${p.has_mp4 ? " · có mp4" : ""}`)),
+        el("button", { type: "button", class: "robo-del", title: `Xoá ${p.name}`, "aria-label": `Xoá ${p.title || p.name}`,
+          on: { click: () => deleteProject(p) } }, "🗑"))));
       if (!items.length) ul.replaceChildren(el("li", { class: "hint" }, "Không có project nào có build2.py"));
     } catch (e) {
       st.down = true;
       ul.replaceChildren(el("li", { class: "err" }, e.message));
+    }
+  }
+
+  async function deleteProject(p) {
+    if (!await ask(`Xoá video "${p.title || p.name}" (${p.name}) khỏi danh sách?
+
+`
+      + "Video không bị xoá hẳn: cả thư mục được chuyển vào E:\\Projects\\robo-videos\\.trash, "
+      + "muốn lấy lại thì chuyển thư mục về chỗ cũ (bỏ đuôi ngày giờ).")) return;
+    try {
+      await api(`/projects/${encodeURIComponent(p.name)}`, { method: "DELETE" });
+      if (st.project === p.name) { location.hash = "#/robo"; return; }  // open("") sẽ nạp lại danh sách
+      await loadProjects();
+    } catch (e) {
+      await ask(e.message, false);
     }
   }
 

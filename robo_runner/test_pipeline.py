@@ -1519,4 +1519,29 @@ ok(pipeline._long_block("thu", pipeline.PUBLISHER) == "", "Short không có bloc
 scaffold.create("lg2")  # lib.py mẫu không có dòng độ phân giải -> từ chối tập dài trước khi chạy agent
 raises(ProjectError, pipeline.start, "lg2", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
 ok(series.hashtag({"title": "Chuyện nhà Bá Thước"}) == "#chuyennhabathuoc", "hashtag series bỏ dấu, viết liền")
+# ---------- xoá project = chuyển vào thùng rác ----------
+import trash  # noqa: E402
+from projects import ROBO_ROOT as _RR, STATE_ROOT as _SR  # noqa: E402
+scaffold.create("xoa1")
+state_dir("xoa1").mkdir(parents=True, exist_ok=True)
+(state_dir("xoa1") / "ghi.txt").write_text("x", encoding="utf-8")
+_tj = Job(id="xj", project="xoa1", kind="test", params={})
+_tj.status = "running"
+jobs.JOBS[_tj.id] = _tj
+raises(ProjectError, trash.trash, "xoa1")
+ok(project_dir("xoa1").is_dir(), "project có job chạy không được chuyển đi")
+jobs.JOBS.pop(_tj.id)
+pipeline._save("xoa1", {"status": "running", "step": "scenes"})
+raises(ProjectError, trash.trash, "xoa1")
+pipeline._save("xoa1", {"status": "done", "step": "publish"})
+_r = trash.trash("xoa1")
+ok("xoa1" not in [x["name"] for x in list_projects()], "project đã xoá vẫn còn trong danh sách")
+ok(Path(_r["trash"]).parent == _RR / ".trash" and (Path(_r["trash"]) / "build2.py").is_file(), "project phải nằm trong .trash")
+ok(Path(_r["state_trash"]).parent == _SR / ".trash" and (Path(_r["state_trash"]) / "ghi.txt").is_file(),
+   "trạng thái phải nằm trong STATE_ROOT/.trash")
+ok(not (_SR / "xoa1").exists(), "thư mục trạng thái cũ phải được chuyển đi")
+raises(ProjectError, trash.trash, "xoa1")  # đã xoá rồi
+raises(ProjectError, trash.trash, "mau")  # project mẫu được bảo vệ
+raises(ProjectError, trash.trash, "../x")
+raises(ProjectError, trash.trash, ".trash")
 print(f"OK {N} kiểm tra ({TMP})")

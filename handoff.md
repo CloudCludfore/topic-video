@@ -5,6 +5,28 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Nút xoá video trong danh sách Robo Studio
+
+- **Cách dùng:** mỗi dòng trong danh sách project có nút 🗑. Bấm nút sẽ hiện hộp xác nhận, OK là xong.
+- **Không xoá hẳn:** project được chuyển vào thùng rác.
+  - Thư mục project chuyển từ `robo-videos/<p>` sang `robo-videos/.trash/<p>_<ngàygiờ>`.
+  - Thư mục trạng thái chuyển từ `output/robo/<p>` sang `output/robo/.trash/<p>_<ngàygiờ>`.
+  - Muốn lấy lại: chuyển cả hai thư mục về chỗ cũ và bỏ đuôi ngày giờ.
+- **Từ chối xoá khi:**
+  - project được bảo vệ (demo, mua_dua, khong_trong_luc, mẫu);
+  - project đang có job chạy, hoặc quy trình đang ở trạng thái running. Phần kiểm này nằm dưới `pipeline._LOCK`.
+- **Code:**
+  - `robo_runner/trash.py` (mới);
+  - route `DELETE /projects/{p}` ở runner và proxy tương ứng ở `app/robo.py`;
+  - nút, hàm `deleteProject` và CSS `.robo-del` trong `robo.js` / `robo.css`.
+- **Test:** thêm 13 kiểm tra; tổng 418 kiểm tra đều qua.
+- **Thử thật:**
+  - Đã tạo project thử `video_20261129_1525`, xoá bằng UI, rồi xác nhận nó nằm trong cả hai thư mục `.trash`.
+  - Gọi xoá demo hoặc mua_dua đều bị từ chối.
+- **Lưu ý vận hành:**
+  - Trình tự reload của container `topic-video-app-1` từng chết vì lỗi `OSError: Cannot allocate memory` khi quét `app/__pycache__`, nên sửa `app/` không được nạp lại. Đã `docker restart` container.
+  - Nếu sửa `app/` mà API trả 405 hoặc dùng code cũ, xem `docker logs` rồi restart container.
+
 ## 2026-11-29 — Chuyện nhà Bá Thước #2 "Mua rau bằng lời khen"
 
 - Project `video_20261129_1331`: series `nha_tun`, tập 2, chế độ suggest, auto, giọng giong-cua-toi.

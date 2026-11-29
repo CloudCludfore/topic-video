@@ -182,6 +182,11 @@ async def project_new(request: Request):
     return await _runner("POST", "/projects", json={"title": title})
 
 
+@router.delete("/projects/{p}")
+async def project_delete(p: str):
+    return await _runner("DELETE", f"/projects/{_project(p)}")
+
+
 @router.get("/projects/{p}/pipeline")
 async def pipeline(p: str):
     return await _runner("GET", f"/projects/{_project(p)}/pipeline")
