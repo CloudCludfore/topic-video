@@ -5,6 +5,16 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-29 — Chuyện nhà Bá Thước #2 "Mua rau bằng lời khen"
+
+- Project `video_20261129_1331`: series `nha_tun`, tập 2, chế độ suggest, auto, giọng giong-cua-toi.
+- Chạy từ 13:31 đến 15:08. Kết quả: mp4 720×1280, dài 49,5 s.
+- publish.json:
+  - tiêu đề "Mua rau bằng lời khen 🍅 | Chuyện nhà Bá Thước #2";
+  - có #chuyennhabathuoc, pinned_comment, playlist.
+- Bộ đếm bible đã lên 3. Chưa upload YouTube.
+- Lưu ý: kịch bản vẫn mở bằng "Thế giới ở chiều không gian này" (xem mục phân tích bên dưới).
+
 ## 2026-11-29 — Phân tích video ăn khách "Chơi game không được học"
 
 - Video `Tjui2Py-4kg`, project `choi_game_thay_hoc`, đăng ngày 25/11, dài 62 s.
