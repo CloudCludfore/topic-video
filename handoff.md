@@ -5,6 +5,25 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-30 — A/B thử chất lượng "điện ảnh" (video_20261129_1951)
+
+Thử trên **bản copy** (project gốc không đổi), 5 shot s01, s06, s17, s20, s25, test 50 %.
+- **Preset:** `cine.py`, gọi từ build2 khi có env `CINE=1`. Bản lưu kèm ảnh so sánh nằm ở thư mục ghi chú chung `cine_ab/`.
+  - **pre:** AgX 'AgX - Punchy' + exposure 0.35; nắng chiều thấp màu cam (energy 5.6); TAA 48; raytracing + fast GI; motion blur.
+  - **post:**
+    - fill xanh lạnh, tắt ở các đoạn NIGHTS;
+    - compositor `SC.compositing_node_group`: sương bằng mist pass (key giảm về đêm), bloom (Glare), vignette, saturation 1.25;
+    - camera override theo shot (ống kính 18–80 mm, góc thấp, DOF f/1.6–4).
+- **Bẫy Blender 5.1:** world volume (Principled Volume nối vào World Output) làm EEVEE tối đen mọi thứ trừ vật phát sáng, density nào cũng vậy, kể cả khi tắt volumetric shadows. Phải dùng mist pass trong compositor thay thế.
+- **Thời gian:** A 36 s, B 40 s cho cả lần build + 5 frame. Chênh lệch nhỏ ở test 50 %.
+- **Kết quả:**
+  - Ban đêm đẹp hơn rõ: đèn lồng có bloom và chiều sâu.
+  - Ban ngày có sương và DOF nhưng AgX đẩy hồng thành tím, trời xám tím hơn.
+  - s17 dùng 80 mm bị cắt đỉnh đầu.
+- Chưa đưa vào template; chờ người dùng chọn.
+
+---
+
 ## 2026-11-29 — Video thi: "Công viên cấm leo trèo" (video_20261129_1951)
 
 Video cho cuộc thi làm video với ChatGPT/Gemini. Ý tưởng hoàn toàn mới, không dùng lại chuyện "lén ăn rau".
