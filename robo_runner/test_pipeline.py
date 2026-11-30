@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # project mẫu giả (không chép project thật)
 MAU = TMP / "videos" / "mau"
 for rel, text in {
-    "lib.py": "# lib\n", "build2.py": "import lib\nDUR = 62.9  # old\nFPS = 30\n",
+    "lib.py": "# lib\n", "build2.py": "import lib\nDUR = 62.9  # old\nFPS = 30\nrender_setup(RES)\nSHOTS.sort(key=lambda s: s[1])\n",
     "make_captions.py": "KEY = {'abc', 'xyz'}\nprint(KEY)\n", "shots/__init__.py": "",
     "shots/kit_b.py": '"""Kit B."""\nGRASS = 1\n_P = 2\n\n\ndef pig(loc, s=1.0):\n    """Một con heo."""\n\n\ndef _hid():\n    pass\n',
     "shots/kit_c.py": "def broken(:\n", "shots/s01.py": "# shot riêng, không được chép\n",
@@ -75,6 +75,12 @@ for f in ("shots/s01.py", "agents/brief_A.md", "script.txt"):
     ok(not (d / f).exists(), f"scaffold chép thừa {f}")
 ok("DUR = 60.0" in (d / "build2.py").read_text(encoding="utf-8"), "DUR chưa đặt 60")
 ok("KEY = set()" in (d / "make_captions.py").read_text(encoding="utf-8"), "KEY chưa xoá")
+_b2 = (d / "build2.py").read_text(encoding="utf-8")
+ok((d / "depth.py").is_file(), "scaffold thiếu depth.py")
+ok("render_setup(RES)\nimport depth; depth.pre()\n" in _b2 and "SHOTS.sort(key=lambda s: s[1])\ndepth.post(SHOTS)" in _b2,
+   "build2.py chưa gắn depth")
+ok(scaffold._add_depth(_b2) == _b2, "gắn depth 2 lần")
+raises(ProjectError, scaffold._add_depth, "DUR = 1\n")
 ok((d / "vieneu" / "trucly").is_dir(), "thiếu vieneu/trucly")
 raises(ProjectError, scaffold.create, "thu")
 raises(ProjectError, scaffold.create, "Bad-Name")

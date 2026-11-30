@@ -22,6 +22,20 @@ DIRS = ["shots", "agents", "audio", "vieneu/trucly", "fonts", "tex"]
 DUR_LINE_RE = re.compile(r"^DUR\s*=\s*[\d.]+.*$", re.M)
 KEY_LINE_RE = re.compile(r"^KEY\s*=\s*\{.*\}\s*$", re.M)
 MAX_TITLE = 200
+# sương xa + DOF nhẹ (robo_runner/templates/depth.py), gắn vào build2.py của project mới
+DEPTH_PY = Path(__file__).parent / "templates" / "depth.py"
+RENDER_SETUP_RE = re.compile(r"^render_setup\(RES\)[ \t]*$", re.M)
+SHOTS_SORT_RE = re.compile(r"^SHOTS\.sort\(.*\)[ \t]*$", re.M)
+
+
+def _add_depth(text: str) -> str:
+    if "depth.pre()" in text:
+        return text
+    text, a = RENDER_SETUP_RE.subn(lambda m: m.group(0) + "\nimport depth; depth.pre()", text, count=1)
+    text, b = SHOTS_SORT_RE.subn(lambda m: m.group(0) + "\ndepth.post(SHOTS)", text, count=1)
+    if a != 1 or b != 1:
+        raise ProjectError("build2.py mẫu thiếu dòng render_setup(RES) hoặc SHOTS.sort(...)")
+    return text
 
 
 def _template_dir() -> Path:
@@ -62,7 +76,8 @@ def create(name: str) -> dict:
                                    b.read_text(encoding="utf-8"), count=1)
         if n != 1:
             raise ProjectError("build2.py mẫu không có dòng DUR = ...")
-        b.write_text(text, encoding="utf-8", newline="")
+        b.write_text(_add_depth(text), encoding="utf-8", newline="")
+        shutil.copy2(DEPTH_PY, tmp / "depth.py")
         c = tmp / "make_captions.py"
         text = KEY_LINE_RE.sub("KEY = set()  # chữ tô đỏ trong phụ đề (điền sau khi có kịch bản)",
                                c.read_text(encoding="utf-8"), count=1)

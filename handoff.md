@@ -5,6 +5,30 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-30 — Đưa sương xa mức E vào khung project mới
+
+Người dùng chọn mức E.
+- **File mới** `robo_runner/templates/depth.py`, mức E cố định:
+  - mist từ 6 m, đậm nhất ở 60 m, kiểu quadratic;
+  - độ trộn sương 0.75 ban ngày, 0.45 ban đêm (dùng NIGHTS từ kit_n);
+  - DOF f/5.6 lấy nét vào `<shot>_tgt`; shot đã tự bật DOF thì giữ nguyên.
+  - Màu, đèn và ống kính không đổi.
+  - Tắt hiệu ứng bằng env `NODEPTH=1`.
+- **`scaffold.create`:**
+  - chép `depth.py` vào project;
+  - `_add_depth()` chèn `import depth; depth.pre()` sau `render_setup(RES)` và `depth.post(SHOTS)` sau `SHOTS.sort(...)`;
+  - nếu project mẫu thiếu 2 dòng đó thì báo `ProjectError`.
+  - Project mẫu `khong_trong_luc` **không bị sửa**.
+- **Test:**
+  - `test_pipeline.py`: fixture build2 thêm 2 dòng mốc, test mới cho depth.py, chỗ chèn, idempotent và lỗi khi thiếu mốc. Kết quả 421 OK; chạy cần `PYTHONIOENCODING=utf-8`.
+  - Render thật: dựng build2 gốc của video_20261129_1951 qua `_add_depth`, 5 shot, 50 %, mất 36 s. Pixel trùng ảnh E (PSNR inf, riêng s20 105 dB).
+- **Chưa làm:**
+  - Project đã có (kể cả video thi 1951) không tự có sương, vì chỉ project tạo mới mới được gắn.
+  - Chưa xem sương khi máy quay chuyển động và chưa xem ở độ phân giải đầy đủ.
+  - Runner đang chạy chưa restart nên vẫn dùng scaffold cũ cho tới lần restart sau, khi không có job.
+
+---
+
 ## 2026-11-30 — Tăng sương cho bản C: thêm 2 mức D, E
 
 Người dùng yêu cầu "Tăng sương thêm". Vẫn chạy trên bản copy, 5 shot, test 50 %. Template và video thi chưa đổi.
