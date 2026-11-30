@@ -12,7 +12,7 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 - `pipeline.kit_catalogue` đưa thêm mục `## cam.py` vào agents/KITS.md (nếu project có cam.py), nên DIRECTOR và các agent cảnh thấy được chữ ký và mô tả hàm.
 - `templates/director.md`: mỗi video chọn 2–4 shot đặc biệt (1 ở hook, còn lại ở cao trào hoặc punchline), ghi lời gọi `cam.…` với số thật vào cột Camera; slow-mo/freeze cần shot ≥ ~2.5 s có khoảnh khắc hành động rõ; brief_common phải dặn `import cam` và gọi slowmo/freeze trước `lib.shake`.
 - test_pipeline: 424 OK (thêm kiểm tra: scaffold có cam.py, KITS.md có mục cam và không lộ hàm `_run`, director.md có quy tắc).
-- **Chưa restart runner** vì lúc đó đang render video_20261201_…; cần restart sau khi job xong để scaffold và director mới có hiệu lực. Project cũ (kể cả 1951) không đổi.
+- Runner đã restart (task nền btvpoerlk) sau khi video_20261201_0435 render xong và dừng ở bước publish; /health OK. Từ giờ project mới có cam.py. Project cũ (kể cả 1951) không đổi.
 
 ## 2026-11-30 — Thử bộ máy quay điện ảnh (cam.py), A/B 4 shot
 - Người dùng hỏi thêm shot kiểu điện ảnh (slow-motion…), chọn "Build and test". Mới làm trên **bản sao** video_20261129_1951 trong scratchpad (`cine_ab/tpl` = A, `cine_ab/tplB` = B). **Chưa** đưa vào template/scaffold, chưa sửa brief director.
