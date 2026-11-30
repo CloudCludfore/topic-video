@@ -5,6 +5,18 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-30 — Tăng sương cho bản C: thêm 2 mức D, E
+
+Người dùng yêu cầu "Tăng sương thêm". Vẫn chạy trên bản copy, 5 shot, test 50 %. Template và video thi chưa đổi.
+- `depth.py` giờ đọc env `HAZE_DAY_AMT`, `HAZE_NIGHT_AMT`, `MIST_START`, `MIST_DEPTH`. Mặc định vẫn là giá trị của C (0.35 / 0.25 / 10 / 110).
+- **D (vừa):** 0.55 / 0.35 / 8 / 80, render 40 s.
+- **E (đậm):** 0.75 / 0.45 / 6 / 60, render 38 s.
+- **Kết quả:** sương rõ dần ở cây xa (s01, s06, s17). Ở E, nền xa ngả trắng xanh nhưng chủ thể vẫn rõ. Ban đêm (s20, s25) gần như không đổi.
+- Ảnh `cde_compare.png` (hàng C/D/E) đã gửi cho người dùng. Bản copy kèm `depth.py` nằm ở thư mục ghi chú chung `cine_ab/`.
+- **Chờ người dùng:** chọn mức nào, có đưa vào template hay không.
+
+---
+
 ## 2026-11-30 — A/B thử chất lượng "điện ảnh" (video_20261129_1951)
 
 Thử trên **bản copy** (project gốc không đổi), 5 shot s01, s06, s17, s20, s25, test 50 %.
