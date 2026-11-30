@@ -5,6 +5,18 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-11-30 — Thử bộ máy quay điện ảnh (cam.py), A/B 4 shot
+- Người dùng hỏi thêm shot kiểu điện ảnh (slow-motion…), chọn "Build and test". Mới làm trên **bản sao** video_20261129_1951 trong scratchpad (`cine_ab/tpl` = A, `cine_ab/tplB` = B). **Chưa** đưa vào template/scaffold, chưa sửa brief director.
+- `cam.py` (bản lưu trong thư mục ghi chú chung `cine_ab/cam.py`, kèm 4 shot mẫu ở `cine_ab/cam_shots/`):
+  - máy quay: `orbit`, `dolly_zoom` (lùi máy và tăng lens cùng lúc để nhân vật giữ cỡ, nền phình ra), `crane`; phụ trợ: `punch_in` (zoom giật), `rack_focus`, `whip` (lia nhanh ở cuối shot);
+  - thời gian: `slowmo(f0,f1,a,b,speed)` và `freeze(f0,f1,f,n)` dời keyframe của mọi object trừ camera/`_tgt`/`_focus` trong cửa sổ shot (các mút giữ nguyên, nên độ dài shot và lời đọc không đổi; phần sau tự chạy nhanh để bắt kịp). Hai hàm này chạy hoãn qua `lib.POST`. Tắt bằng env `NOCAM=1`.
+- 4 shot thử: s01 orbit 55°→8° r=8.5; s14 freeze 14 khung ở `fs+6` cùng punch-in 1.3×; s17 dolly zoom d 3.4→12, lens 20→70; s25 slowmo 0.4× đoạn `ta+5..ta+17`.
+- build2 của bản sao có thêm chế độ `clips`: gỡ marker và render từng shot trong ONLY ở đoạn f0+10..f1-10. Chú ý: OUT phải là đường dẫn tuyệt đối, vì `../clipB` bị Blender ghi ra `C:\clipB`.
+- Đã gửi `cam_ab.mp4`, 10.4 s, A|B ở 50%. Các bước tiếp theo nếu người dùng duyệt:
+  - chép cam.py vào `robo_runner/templates/` và để scaffold chép vào project mới như depth.py;
+  - thêm mục cam vào agents/API.md hoặc brief director: 2–4 shot đặc biệt mỗi video, ở hook và cao trào;
+  - test: chép file và import thử.
+
 ## 2026-11-30 — Đưa sương xa mức E vào khung project mới
 
 Người dùng chọn mức E.
