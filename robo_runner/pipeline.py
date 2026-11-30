@@ -42,7 +42,7 @@ DEFAULT_MOOD = "hài hước, nhẹ nhàng, có cú bất ngờ ở cuối"
 N_IDEAS = 5
 MAX_NOTE = 600
 VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng VieNeu -> thư mục vieneu/<sub>
-DEFAULT_VOICE = "giong-cua-toi"  # giọng clone của user (VieNeu, enroll từ yt-translate/vieneu/voices)
+DEFAULT_VOICE = "Trúc Ly"  # giọng VieNeu mặc định; "giong-cua-toi" là giọng clone của user (chọn trong form)
 # Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
 FORMS = {
     "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The script's first words are exactly \"Thế giới ở chiều không gian này,\" (the channel's signature opener) followed by the rule; then show how the whole village lives with it through concrete, funny everyday consequences.",

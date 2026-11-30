@@ -5,6 +5,14 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-01 — Giọng mặc định đổi sang Trúc Ly
+- Người dùng yêu cầu đổi giọng mặc định từ giọng clone sang Trúc Ly. Đã sửa:
+  - `pipeline.DEFAULT_VOICE = "Trúc Ly"`; server.py lấy default từ đây;
+  - `robo.js`: draft mặc định `voice: "Trúc Ly"`, đưa Trúc Ly lên đầu danh sách chọn. "Giọng của tôi (clone)" vẫn chọn được trong form.
+- Pipeline cũ không ghi voice cũng sẽ rơi về Trúc Ly.
+- Test được sửa theo (424 OK). Runner đã restart (bdjkjkl66, /health OK).
+- Không đụng app/main.py (app yt-translate vẫn ưu tiên giọng clone).
+
 ## 2026-12-01 — Video thử bộ máy quay: video_20261201_0542 "Hắt xì là bay"
 - Chạy auto mode suggest dài 45 s, kết quả 55,7 s, 720×1280. File: `E:\Projects\robo-videos\video_20261201_0542\video_20261201_0542.mp4`, đã gửi cho người dùng. Chưa upload.
 - DIRECTOR tự chọn 4 shot từ cam.py:

@@ -9,7 +9,7 @@
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", voice: "giong-cua-toi" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", voice: "Trúc Ly" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -731,7 +731,7 @@
     }));
   }
 
-  const VOICES = [["giong-cua-toi", "Giọng của tôi (clone)"], ["Trúc Ly", "Trúc Ly (VieNeu)"]];
+  const VOICES = [["Trúc Ly", "Trúc Ly (VieNeu)"], ["giong-cua-toi", "Giọng của tôi (clone)"]];
   const FORM_LABEL = { neu_thi_sao: "Thế giới luật lạ", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
     giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách", che_vibe: "Chế vibe" };
   const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",

@@ -781,10 +781,10 @@ ok(s["step"] == "approve_shots" and s["status"] == "waiting" and "s02" in s["mes
 st = pipeline.read_story(d)
 ok(st.get("form") == IDEAS[2]["form"] and st.get("ending") == IDEAS[2]["ending"],
    f"story.json chưa ghi hình thức ý tưởng chọn: {st}")
-ok(st.get("voice") == "giong-cua-toi", f"story.json chưa ghi giọng: {st}")
+ok(st.get("voice") == "Trúc Ly", f"story.json chưa ghi giọng: {st}")
 ok(st.get("setting") == IDEAS[2]["setting"], f"story.json chưa ghi bối cảnh: {st}")
-ok(TTS_CALLS[0] == ("thu", "giong-cua-toi", "giongtoi"), f"tts mặc định phải dùng giọng clone: {TTS_CALLS[0]}")
-ok(TTS_CALLS[-1][0] == "thu3" and TTS_CALLS[-1][2] == "giongtoi", f"tts thu3: {TTS_CALLS[-1]}")
+ok(TTS_CALLS[0] == ("thu", "Trúc Ly", "trucly"), f"tts mặc định phải dùng giọng Trúc Ly: {TTS_CALLS[0]}")
+ok(TTS_CALLS[-1][0] == "thu3" and TTS_CALLS[-1][2] == "trucly", f"tts thu3: {TTS_CALLS[-1]}")
 
 bad = [dict(x) for x in IDEAS]
 bad[4]["form"] = bad[2]["form"]
