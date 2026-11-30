@@ -21,6 +21,10 @@ Thử trên **bản copy** (project gốc không đổi), 5 shot s01, s06, s17, 
   - Ban ngày có sương và DOF nhưng AgX đẩy hồng thành tím, trời xám tím hơn.
   - s17 dùng 80 mm bị cắt đỉnh đầu.
 - Chưa đưa vào template; chờ người dùng chọn.
+- **Người dùng chốt:** không đổi màu, không đổi ống kính; chỉ thêm độ xa gần và sương nhẹ ở xa. Đã làm bản **C** (`depth.py`, env `DEPTH=1`, lưu ở `cine_ab/` trong thư mục ghi chú chung), giữ nguyên Standard view, đèn và camera gốc. Bản C thêm:
+  - sương bằng mist pass (start 10, depth 110, quadratic), pha 35 % màu chân trời 'd8f3ff' ban ngày, 25 % xanh đậm ban đêm;
+  - DOF f/5.6 lấy nét vào target empty của mỗi shot (bỏ qua shot đã có DOF riêng).
+  - **Thời gian:** 36 s, bằng bản A. Hiệu ứng nhẹ, thấy rõ ở cây xa và hậu cảnh s17.
 
 ---
 
