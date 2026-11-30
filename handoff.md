@@ -5,6 +5,16 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-01 — Video thử bộ máy quay: video_20261201_0542 "Hắt xì là bay"
+- Chạy auto mode suggest dài 45 s, kết quả 55,7 s, 720×1280. File: `E:\Projects\robo-videos\video_20261201_0542\video_20261201_0542.mp4`, đã gửi cho người dùng. Chưa upload.
+- DIRECTOR tự chọn 4 shot từ cam.py:
+  - s01: `punch_in` (hook)
+  - s19: `crane` (~37 s)
+  - s20: `slowmo` cú hắt xì thứ 7 (~41 s, cao trào)
+  - s22: `freeze` + `punch_in` lúc cắm đầu vào đống rơm (~44,5 s)
+- Log render có "cam: warped 2 window(s)" và không có lỗi POST hook. Đã soi dải khung hình: cả 4 hiệu ứng đều thấy rõ, không vỡ hình.
+- Pipeline dừng ở bước publish (auto không upload).
+
 ## 2026-12-01 — Đưa bộ máy quay điện ảnh (cam.py) vào khung project mới
 - Người dùng duyệt A/B, chọn "Đưa vào khung".
 - `robo_runner/templates/cam.py`: bản đã thử, thêm docstring cho module và từng hàm public (orbit, dolly_zoom, crane, punch_in, rack_focus, whip, slowmo, freeze), logic giữ nguyên.
