@@ -9,3 +9,4 @@ tts_engine/models/
 remotion/node_modules/
 assets/music/_generated/
 assets/voice/ref.*
+.playwright-mcp/
