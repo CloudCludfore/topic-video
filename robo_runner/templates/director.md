@@ -31,12 +31,18 @@ agents/progress_DIRECTOR.md.
 - Shorts formula: shot 1 shows the strange rule or situation of sentence 1 already happening from its first frame
   (no establishing shot, no empty street, no slow fade-in, no title card); the viewer must see what is weird at
   once. Keep shot 1 at most about 2 s and make it the most striking image of the video.
+- Cinematic shots: pick 2–4 special shots from the `cam.py` section of agents/KITS.md (orbit, dolly_zoom, crane,
+  punch_in, rack_focus, whip, slowmo, freeze): one on shot 1 or 2 (hook) and the others on the climax / punchline.
+  All other shots use plain `shot(...)`. In the Camera column write the exact call with real numbers, e.g.
+  `cam.orbit('s01', f0, f1, (ox+2, 6, 2.4), 8.5, 55, 8, 2.7, 24)` or `shot(...) + cam.slowmo(f0, f1, T(12.3), T(12.7), 0.4)`.
+  Slow-mo/freeze need a shot of at least ~2.5 s with a clear action moment (a jump, a fall, a hit, a reveal).
 - Loop: the last shot ends on a picture that matches shot 1 (same place, framing and key object) so YouTube's
   automatic replay feels seamless. No fade to black, no empty end frame, no lingering hold after the last word.
 
 ## 2. agents/brief_common.md
 Shared rules for all scene agents, adapted from agents/samples/brief_common.md: working dir $workdir, which files to
-read (always agents/API.md and agents/KITS.md instead of grepping the kits), file layout of a shot file, ox/H/timing rules, camera call, backgrounds, faces, captions zone, the test command
+read (always agents/API.md and agents/KITS.md instead of grepping the kits), file layout of a shot file, ox/H/timing rules, camera call (plus `import cam` for the special shots marked in the table; call cam.slowmo/freeze
+before lib.shake), backgrounds, faces, captions zone, the test command
 `"$blender" -b --factory-startup -P build2.py -- $workdir/agents/out_<NAME> test 40 sNN,sMM`, what "done" means and
 the progress note rule. Tell agents to look at agents/samples/shot_*.py as examples of finished shot files.
 

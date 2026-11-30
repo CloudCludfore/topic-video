@@ -81,6 +81,12 @@ ok("render_setup(RES)\nimport depth; depth.pre()\n" in _b2 and "SHOTS.sort(key=l
    "build2.py chưa gắn depth")
 ok(scaffold._add_depth(_b2) == _b2, "gắn depth 2 lần")
 raises(ProjectError, scaffold._add_depth, "DUR = 1\n")
+ok((d / "cam.py").is_file(), "scaffold thiếu cam.py")
+_kc = pipeline.kit_catalogue(d)
+ok("## cam.py" in _kc and "def orbit(" in _kc and "def slowmo(" in _kc and "def freeze(" in _kc and "_run" not in _kc,
+   "KITS.md thiếu mục cam.py")
+_dt = (Path(pipeline.__file__).parent / "templates" / "director.md").read_text(encoding="utf-8")
+ok("cam.py" in _dt and "2–4 special shots" in _dt, "director.md chưa dặn shot điện ảnh")
 ok((d / "vieneu" / "trucly").is_dir(), "thiếu vieneu/trucly")
 raises(ProjectError, scaffold.create, "thu")
 raises(ProjectError, scaffold.create, "Bad-Name")

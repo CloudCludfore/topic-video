@@ -818,17 +818,19 @@ def _samples(project: str) -> None:
 
 def kit_catalogue(d: Path) -> str:
     """Danh mục hàm/hằng của shots/kit_*.py (chữ ký + dòng đầu docstring) để DIRECTOR khỏi phải đọc/grep từng kit."""
-    out = ["# shots/kit_*.py catalogue (auto-extracted; `from shots.kit_x import name`). Private helpers (_x) omitted.",
+    out = ["# shots/kit_*.py + cam.py catalogue (auto-extracted; `from shots.kit_x import name`, `import cam`). Private helpers (_x) omitted.",
            "Use these names as-is; read a kit file only if you need the exact geometry of one helper.", ""]
-    for f in sorted((d / "shots").glob("kit_*.py")):
+    files = sorted((d / "shots").glob("kit_*.py")) + [f for f in [d / "cam.py"] if f.is_file()]
+    for f in files:
+        rel = f.relative_to(d).as_posix()
         try:
             tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError as e:
-            out += [f"## shots/{f.name}", f"(không đọc được: {e})", ""]
+            out += [f"## {rel}", f"(không đọc được: {e})", ""]
             continue
-        out.append(f"## shots/{f.name}")
+        out.append(f"## {rel}" + (" (`import cam` inside build())" if rel == "cam.py" else ""))
         if doc := ast.get_docstring(tree):
-            out.append(_one(doc, 300))
+            out.append(_one(doc, 400))
         consts = [n.id for x in tree.body if isinstance(x, ast.Assign) for n in x.targets
                   if isinstance(n, ast.Name) and n.id.isupper() and not n.id.startswith("_")]
         if consts:
