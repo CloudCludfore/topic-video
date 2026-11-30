@@ -25,7 +25,7 @@ Người dùng chọn mức E.
 - **Chưa làm:**
   - Project đã có (kể cả video thi 1951) không tự có sương, vì chỉ project tạo mới mới được gắn.
   - Chưa xem sương khi máy quay chuyển động và chưa xem ở độ phân giải đầy đủ.
-  - Runner đang chạy chưa restart nên vẫn dùng scaffold cũ cho tới lần restart sau, khi không có job.
+- **Runner:** đã restart lúc không có job, nên từ giờ project mới tạo ra có sẵn sương.
 
 ---
 
