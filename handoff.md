@@ -5,6 +5,10 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-01 — Nút dùng màu trơn
+- Người dùng thấy nút gradient quá sặc sỡ. Đã đổi nút chính trong `index.html` sang màu xanh chàm đặc `#4f5bd5` (hover `#5a66e0`, nhấn `#4651c4`) và bỏ quầng sáng tím.
+- Quy tắc hover/active bọc trong `:where()` để không đè lên các nút có màu riêng như nút xoá, duyệt/loại, tab.
+
 ## 2026-12-01 — Làm mới giao diện (nhánh feature/ui-refresh)
 - Đã merge các commit trước vào `main` (fast-forward, chưa push). Nhánh mới `feature/ui-refresh` tách từ `main`.
 - `index.html`: thiết kế lại toàn bộ.
