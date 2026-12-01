@@ -5,6 +5,22 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-01 — Làm mới giao diện (nhánh feature/ui-refresh)
+- Đã merge các commit trước vào `main` (fast-forward, chưa push). Nhánh mới `feature/ui-refresh` tách từ `main`.
+- `index.html`: thiết kế lại toàn bộ.
+  - Font Be Vietnam Pro; token màu tối mới trong `:root` (surface-0..3, accent tím/xanh, gradient `--grad`, các cặp ok/warn/err/info).
+  - App bar sticky có blur, logo và nav dạng pill. Hero có tiêu đề gradient.
+  - Input có focus ring, nút primary gradient.
+  - Responsive 640px và 400px.
+- `robo.css`: dùng token thay cho mã hex.
+  - Sidebar project sticky; project đang chọn có vạch gradient.
+  - Tab dạng segmented control; thẻ shot hover nổi lên; badge pill có chấm.
+  - Timeline các bước quy trình; dialog có nền blur.
+  - Mobile: tab cuộn ngang, lưới shot 2 cột.
+- `robo.js` không đổi.
+- Đã kiểm tra trên trình duyệt ở 1440×900 và 375×812, trang không cuộn ngang. `node --check` OK, test_pipeline 424 OK.
+- Không dùng ui-ux-pro-max vì là code bên thứ ba chưa kiểm chứng.
+
 ## 2026-12-01 — Giọng mặc định đổi sang Trúc Ly
 - Người dùng yêu cầu đổi giọng mặc định từ giọng clone sang Trúc Ly. Đã sửa:
   - `pipeline.DEFAULT_VOICE = "Trúc Ly"`; server.py lấy default từ đây;
