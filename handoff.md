@@ -5,6 +5,10 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-03 — Nút "Chạy lại bước này" (và Hủy/Tiếp tục/Bỏ qua) không làm gì
+- Nguyên nhân: `flowAction(action, ask)` trong `app/static/robo.js` đặt tên tham số là `ask`, che mất hàm `ask()` (hộp xác nhận trong trang, có từ 8a49844). `ask(ask)` ném TypeError ngoài try nên bấm không có phản hồi. Đã đổi tên tham số thành `question`; cần tải lại trang để nhận JS mới.
+- Video "Vì sao đọc sách trên xe bị say" (video_20261202_2131): bước Cảnh lỗi do agent U chuyển sang model dự phòng Gemini và bị 403, vì tài khoản Google bị khoá. Lần thử 1 trên Kiro đã ghi đủ s66–s69, nên lúc chạy lại (gọi API) bước Cảnh được coi là xong và pipeline đi tiếp sang bước test. Lưu ý: khi Kiro lỗi, model dự phòng `gemini-4-neon-xhigh` vẫn đi qua tài khoản Google đang bị khoá.
+
 ## 2026-12-03 — Thử thumbgen bằng Codex CLI rồi bỏ
 - Đã thử đổi thumbgen sang `codex exec`, đưa thẳng ảnh ref và prompt tab Đăng. Chạy tay mất 52 s, nhưng trong job runner thì treo hơn 10 phút sau khi nạp MCP server. Theo yêu cầu người dùng đã revert, không commit; thumbgen vẫn dùng agy (e4d2c26). Đừng dùng codex cho thumbnail.
 - Lưu ý: tài khoản Antigravity vẫn đang bị khoá (403 ToS) lúc ghi mục này.

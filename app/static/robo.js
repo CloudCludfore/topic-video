@@ -1077,8 +1077,8 @@
     } catch (e) { say(e.message, true); }
   }
 
-  async function flowAction(action, ask) {
-    if (ask && !await ask(ask)) return;
+  async function flowAction(action, question) {
+    if (question && !await ask(question)) return;
     try {
       await post(`/projects/${st.project}/pipeline/${action}`);
       await loadFlow(); scheduleFlow(3000);
