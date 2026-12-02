@@ -5,6 +5,23 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-03 — Thumbnail AI chuyển từ CLIProxy sang Antigravity CLI (agy)
+- Đã gỡ Gemini CLI (`npm uninstall -g @google/gemini-cli`), vì tài khoản cá nhân không còn đăng nhập được Gemini Code Assist. Antigravity CLI 1.5.19 (`~/.gemini/bin/agy.exe`) đã đăng nhập sẵn.
+- `robo_runner/thumbgen.py` được viết lại: gọi `agy -p ... --output-format json --json-schema {image_path, prompt}` đúng một lần.
+  - Agent tự xem 3 ảnh ref, viết prompt (giữ nguyên chữ tiêu đề tiếng Việt) rồi vẽ ảnh 9:16.
+  - Ảnh nằm ở `~/.gemini/antigravity-cli/brain/<conversation_id>/`. Chỉ chấp nhận file trong thư mục đó, sau đó cắt về 9:16 và lưu PNG kèm `.txt` chứa prompt.
+  - Không còn cần `CLIPROXY_API_KEY`.
+- **Quyền:** chạy `--mode accept-edits --sandbox --add-dir thumb/`. **Không** dùng `--dangerously-skip-permissions` (bị chặn, cũng không cần).
+- **Biến môi trường:**
+  - `AGY_BIN`: đường dẫn agy;
+  - `AGY_BRAIN`: thư mục brain;
+  - `THUMB_AGY_MODEL`: thêm `--model` nếu đặt.
+- **Đã kiểm:**
+  - test bằng agy giả: `test_pipeline.py` báo OK 424 kiểm tra;
+  - chạy thật cho `video_20261128_1658` ("BỐ NHẢY RỒI!") ra ảnh 768×1376 đẹp, sau khoảng 139 s.
+- **Điểm yếu còn lại:** agy đôi khi trả kết quả trước khi subagent vẽ xong ảnh, hoặc gặp 503, nên lần chạy đầu thường hụt. Hiện thumbgen thử lại 1 lần sau 15 s. Có thể cải tiến bằng cách chờ hoặc poll file ảnh trong brain/<conv>.
+- Hint "proxy key" trong server.py / robo.js giữ nguyên vì agent khác vẫn dùng proxy.
+
 ## 2026-12-02 — Look mới của Bá Thước vào bible Nhà Tũn
 - Người dùng duyệt look mới. Trong `ROBO_ROOT/refs/series/nha_tun.json`, mục `tun` đổi `char` và `look`, các mục khác giữ nguyên.
   - **`char`:** quần 34509e, cổ áo trắng eef2f8, thắt lưng da, giày đỏ, bỏ túi áo.

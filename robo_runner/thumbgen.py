@@ -1,114 +1,111 @@
-"""Tạo thumbnail bằng AI qua CLIProxyAPI (chạy như job con của runner).
+"""Tạo thumbnail bằng AI qua Antigravity CLI (agy), chạy như job con của runner.
 
     python thumbgen.py <project_dir> <prompt_file> <out_png>
 
-Bước 1: model chữ (THUMB_PROMPT_MODEL, mặc định gemini-4-neon-xhigh) xem 3 ảnh ref + prompt của user,
-viết lại thành prompt vẽ chi tiết (giữ nguyên chữ tiêu đề tiếng Việt).
-Bước 2: model ảnh (THUMB_IMAGE_MODEL, mặc định gemini-3.1-flash-image) nhận cùng ảnh ref + prompt đó, vẽ ảnh dọc 9:16.
-Ảnh ra được cắt về 9:16 và lưu PNG ở <out_png>; runner sẽ chép vào thumb/thumbnail.png (sao lưu bản cũ).
-Key lấy từ biến môi trường CLIPROXY_API_KEY, chỉ gửi tới proxy (mặc định localhost), không in ra.
+Gọi một lần `agy -p ... --output-format json --json-schema ...`: agent xem 3 ảnh ref + yêu cầu của user,
+tự viết prompt vẽ chi tiết (giữ nguyên chữ tiêu đề tiếng Việt), rồi dùng công cụ vẽ ảnh của nó để vẽ ảnh dọc 9:16
+(dùng ảnh ref làm tham chiếu). Kết quả trả về {"image_path", "prompt"}; agy lưu ảnh trong
+~/.gemini/antigravity-cli/brain/<conversation_id>/. Ảnh được cắt về 9:16 và lưu PNG ở <out_png>;
+runner sẽ chép vào thumb/thumbnail.png (sao lưu bản cũ).
+
+agy dùng tài khoản đã đăng nhập sẵn của máy, không cần key. Không bật --dangerously-skip-permissions:
+chạy --mode accept-edits --sandbox, chỉ thêm thư mục thumb/ của project vào workspace.
+Biến môi trường: AGY_BIN (đường dẫn agy, mặc định ~/.gemini/bin/agy.exe hoặc agy trong PATH),
+AGY_BRAIN (thư mục brain), THUMB_AGY_MODEL (model cho agent, bỏ trống = mặc định của agy).
 """
 
-import base64
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from PIL import Image
 
-PROXY = os.getenv("CLIPROXY_URL", "http://127.0.0.1:8317").rstrip("/")
-PROMPT_MODEL = os.getenv("THUMB_PROMPT_MODEL", "gemini-4-neon-xhigh")
-IMAGE_MODEL = os.getenv("THUMB_IMAGE_MODEL", "gemini-3.1-flash-image")
+HOME = Path.home()
 REFS = ["thumb/ref_1.jpg", "thumb/ref_2.jpg", "thumb/ref_3.jpg"]
 RATIO = 9 / 16
-TIMEOUT = 600
+TIMEOUT = 900
+IMG_EXT = {".png", ".jpg", ".jpeg", ".webp"}
+SCHEMA = {"type": "object", "properties": {
+    "image_path": {"type": "string", "description": "absolute path of the generated image file"},
+    "prompt": {"type": "string", "description": "the exact image-generation prompt you used"}},
+    "required": ["image_path", "prompt"]}
 
-DIRECTOR = (
-    "You are an art director for YouTube Shorts thumbnails. The attached images are frames from the video "
-    "(Roblox-style 3D render). Rewrite the user's request below into ONE detailed prompt for an image-generation "
-    "model that will receive the same reference images. Describe: subject and pose, facial expression, camera angle "
-    "and framing for a VERTICAL 9:16 image, background, lighting, colors, and the exact art style of the references. "
-    "If the request asks for title text, copy that text EXACTLY, character by character, keeping every Vietnamese "
-    "diacritic, inside double quotes, and describe its placement, size, font weight, outline and color. "
-    "Respect every constraint in the request (e.g. empty areas). Output only the final prompt, no preamble, "
-    "no markdown.\n\nUser request:\n")
+TASK = (
+    "You are an art director for YouTube Shorts thumbnails.\n"
+    "1. Look at these reference images (frames from the video, Roblox-style 3D render):\n{refs}\n"
+    "2. Rewrite the user's request below into ONE detailed image-generation prompt. Describe: subject and pose, "
+    "facial expression, camera angle and framing for a VERTICAL 9:16 image, background, lighting, colors, and the "
+    "exact art style of the references. If the request asks for title text, copy that text EXACTLY, character by "
+    "character, keeping every Vietnamese diacritic, inside double quotes, and describe its placement, size, font "
+    "weight, outline and color. Respect every constraint in the request (e.g. empty areas).\n"
+    "3. Generate ONE image with your image generation tool from that prompt, aspect ratio 9:16 (portrait), passing "
+    "the reference images above as image references so characters and style match. If generation fails with a "
+    "temporary capacity error, wait briefly and retry (at most 3 attempts).\n"
+    "Do not run shell commands, do not edit or create any other files. "
+    "Answer with the absolute path of the generated image and the exact prompt you used.\n\n"
+    "User request:\n{request}\n")
 
 
 def say(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _post(model: str, body: dict) -> dict:
-    req = urllib.request.Request(
-        f"{PROXY}/v1beta/models/{model}:generateContent", data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {os.getenv('CLIPROXY_API_KEY', '')}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        return json.load(r)
+def agy_cmd() -> list[str]:
+    exe = os.getenv("AGY_BIN") or (str(HOME / ".gemini/bin/agy.exe") if (HOME / ".gemini/bin/agy.exe").is_file()
+                                   else shutil.which("agy"))
+    if not exe:
+        raise RuntimeError("Không tìm thấy Antigravity CLI (agy): cài agy hoặc đặt AGY_BIN")
+    return [sys.executable, exe] if exe.endswith(".py") else [exe]
 
 
-def _err(e: urllib.error.HTTPError) -> str:
+def brain_dir() -> Path:
+    return Path(os.getenv("AGY_BRAIN") or HOME / ".gemini/antigravity-cli/brain")
+
+
+def run_agy(d: Path, refs: list[Path], request: str) -> dict:
+    cmd = [*agy_cmd(), "-p", TASK.format(refs="\n".join(f"- {r}" for r in refs), request=request),
+           "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
+           "--mode", "accept-edits", "--sandbox", "--add-dir", str(d / "thumb")]
+    if model := os.getenv("THUMB_AGY_MODEL"):
+        cmd += ["--model", model]
+    r = subprocess.run(cmd, cwd=d, capture_output=True, timeout=TIMEOUT, encoding="utf-8", errors="replace",
+                       stdin=subprocess.DEVNULL)
+    out = r.stdout.strip()
+    start = out.find("{")  # agy có thể in vài dòng trạng thái trước JSON
     try:
-        return json.loads(e.read())["error"]["message"]
-    except Exception:
-        return e.reason or str(e.code)
+        res = json.loads(out[start:]) if start >= 0 else None
+    except json.JSONDecodeError:
+        res = None
+    if not isinstance(res, dict):
+        tail = (r.stderr or out).strip()[-400:]
+        raise RuntimeError(f"agy lỗi (mã {r.returncode}){': ' + tail if tail else ''}")
+    if res.get("status") != "SUCCESS":
+        raise RuntimeError(f"agy trả {res.get('status')}: {str(res.get('response') or '')[:300]}")
+    return res
 
 
-def _parts(resp: dict) -> list[dict]:
-    return [p for c in resp.get("candidates") or [] for p in (c.get("content") or {}).get("parts") or []]
-
-
-def _ref_parts(d: Path) -> list[dict]:
-    return [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode((d / r).read_bytes()).decode()}}
-            for r in REFS if (d / r).is_file()]
-
-
-def write_prompt(refs: list[dict], request: str) -> str:
-    say(f"## Bước 1/2: {PROMPT_MODEL} viết prompt vẽ ({len(refs)} ảnh ref)")
-    t = time.time()
-    resp = _post(PROMPT_MODEL, {"contents": [{"role": "user", "parts": [*refs, {"text": DIRECTOR + request}]}]})
-    text = "".join(p.get("text", "") for p in _parts(resp) if not p.get("thought")).strip()
-    if not text:
-        raise RuntimeError(f"{PROMPT_MODEL} không trả prompt")
-    say(f"Xong sau {time.time() - t:.0f} s. Prompt vẽ:")
-    for line in text.splitlines():
-        say("  " + line)
-    return text
-
-
-def draw(refs: list[dict], prompt: str) -> bytes:
-    say(f"## Bước 2/2: {IMAGE_MODEL} vẽ ảnh 9:16")
-    body = {"contents": [{"role": "user", "parts": [*refs, {"text": prompt}]}],
-            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "9:16"}}}
-    t = time.time()
-    for attempt in range(3):
-        try:
-            resp = _post(IMAGE_MODEL, body)
-        except urllib.error.HTTPError as e:
-            msg = _err(e)
-            if e.code == 400 and "imageConfig" in body["generationConfig"]:
-                say(f"Model không nhận imageConfig ({msg}); thử lại không có (sẽ tự cắt về 9:16)")
-                body["generationConfig"].pop("imageConfig")
-                continue
-            if e.code in (429, 500, 502, 503, 504) and attempt < 2:
-                say(f"Lỗi {e.code}: {msg}; thử lại sau 10 s")
-                time.sleep(10)
-                continue
-            raise RuntimeError(f"{IMAGE_MODEL} lỗi {e.code}: {msg}")
-        for p in _parts(resp):
-            if (inline := p.get("inlineData")) and inline.get("data"):
-                say(f"Xong sau {time.time() - t:.0f} s")
-                return base64.b64decode(inline["data"])
-        note = " ".join(p.get("text", "") for p in _parts(resp)).strip()[:300]
-        if attempt < 2:
-            say(f"Không có ảnh trong kết quả{': ' + note if note else ''}; thử lại")
-            continue
-        raise RuntimeError(f"{IMAGE_MODEL} không trả ảnh{': ' + note if note else ''}")
-    raise RuntimeError(f"{IMAGE_MODEL} không trả ảnh")
+def find_image(res: dict, since: float) -> Path:
+    """Ảnh agy vẽ: ưu tiên đường dẫn agent trả, chỉ chấp nhận file trong brain/<conversation_id>/."""
+    conv = str(res.get("conversation_id") or "")
+    if not conv or "/" in conv or "\\" in conv or conv.startswith("."):
+        raise RuntimeError("agy không trả conversation_id")
+    root = (brain_dir() / conv).resolve()
+    got = (res.get("structured_output") or {}).get("image_path") or ""
+    if got:
+        p = Path(got).resolve()
+        if p.is_file() and p.suffix.lower() in IMG_EXT and root in p.parents:
+            return p
+    # dự phòng: ảnh mới nhất ở thư mục gốc của conversation (agent con lưu ở đây)
+    cands = [p for p in root.glob("*") if p.is_file() and p.suffix.lower() in IMG_EXT and p.stat().st_mtime >= since]
+    if not cands:
+        note = str(res.get("response") or "").strip()[:300]
+        raise RuntimeError(f"agy không trả ảnh{': ' + note if note else ''}")
+    return max(cands, key=lambda p: p.stat().st_mtime)
 
 
 def to_png(data: bytes) -> tuple[bytes, tuple[int, int]]:
@@ -127,22 +124,39 @@ def to_png(data: bytes) -> tuple[bytes, tuple[int, int]]:
         return buf.getvalue(), im.size
 
 
+def generate(d: Path, refs: list[Path], request: str) -> tuple[bytes, str]:
+    for attempt in range(2):
+        say(f"## agy: xem {len(refs)} ảnh ref, viết prompt và vẽ ảnh 9:16" + (" (thử lại)" if attempt else ""))
+        t = time.time()
+        try:
+            res = run_agy(d, refs, request)
+            img = find_image(res, t - 5)
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            if attempt == 0:
+                say(f"Lỗi: {e if isinstance(e, RuntimeError) else 'quá thời gian'}; thử lại sau 15 s")
+                time.sleep(15)
+                continue
+            raise RuntimeError(str(e) if isinstance(e, RuntimeError) else "agy quá thời gian") from None
+        prompt = str((res.get("structured_output") or {}).get("prompt") or "").strip()
+        say(f"Xong sau {time.time() - t:.0f} s. Prompt vẽ:")
+        for line in prompt.splitlines():
+            say("  " + line)
+        return img.read_bytes(), prompt
+    raise RuntimeError("agy không trả ảnh")
+
+
 def main() -> int:
-    d, prompt_file, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    if not os.getenv("CLIPROXY_API_KEY"):
-        say("!!! Thiếu biến môi trường CLIPROXY_API_KEY cho runner")
-        return 2
+    d, prompt_file, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), Path(sys.argv[3])
     request = prompt_file.read_text(encoding="utf-8").strip()
-    refs = _ref_parts(d)
+    refs = [d / r for r in REFS if (d / r).is_file()]
     if not refs:
         say("!!! Chưa có thumb/ref_1..3.jpg: xuất ảnh tham chiếu trước")
         return 2
     try:
-        prompt = write_prompt(refs, request)
-        png, size = to_png(draw(refs, prompt))
+        data, prompt = generate(d, refs, request)
+        png, size = to_png(data)
     except (RuntimeError, OSError, ValueError) as e:
-        msg = _err(e) if isinstance(e, urllib.error.HTTPError) else str(e)
-        say(f"!!! {msg}")
+        say(f"!!! {e}")
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(png)

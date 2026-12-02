@@ -899,7 +899,7 @@ for i in range(pipeline.DUP_REWRITES + 1):
 pipeline.cancel("da2")
 finish(LAUNCHED[-1], "cancelled")
 
-# ---------- thumbnail AI (thumbgen.py qua proxy giả) ----------
+# ---------- thumbnail AI (thumbgen.py qua agy giả) ----------
 import base64  # noqa: E402
 import http.server  # noqa: E402
 import io  # noqa: E402
@@ -908,42 +908,25 @@ import time  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-CALLS = []
-
-
-class FakeProxy(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        model = self.path.split("/models/")[1].split(":")[0]
-        CALLS.append((model, body, self.headers.get("Authorization")))
-        if "neon" in model:
-            out = {"candidates": [{"content": {"parts": [{"text": "nghĩ", "thought": True},
-                                                         {"text": 'Prompt vẽ chi tiết, chữ "MƯA LÀ KẸO"'}]}}]}
-        elif "imageConfig" in body.get("generationConfig", {}):
-            self.send_response(400)
-            self.end_headers()
-            self.wfile.write(json.dumps({"error": {"message": "imageConfig not supported"}}).encode())
-            return
-        else:  # ảnh vuông -> thumbgen phải cắt về 9:16
-            buf = io.BytesIO()
-            Image.new("RGB", (640, 640), (200, 30, 30)).save(buf, "PNG")
-            out = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png",
-                                                                         "data": base64.b64encode(buf.getvalue()).decode()}}]}}]}
-        data = json.dumps(out).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeProxy)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ["CLIPROXY_URL"] = f"http://127.0.0.1:{srv.server_port}"
-os.environ["CLIPROXY_API_KEY"] = "k-test"
+# agy giả: ghi lại argv, vẽ ảnh vuông vào brain/<conv>/, in JSON như agy -p --output-format json
+FAKE = TMP / "fake_agy.py"
+AGY_LOG = TMP / "fake_agy_calls.jsonl"
+os.environ["AGY_BRAIN"] = str(TMP / "brain")
+FAKE.write_text(f'''import json, sys, os
+from pathlib import Path
+from PIL import Image
+a = sys.argv[1:]
+open({str(AGY_LOG)!r}, "a", encoding="utf-8").write(json.dumps({{"argv": a, "cwd": os.getcwd()}}) + "\\n")
+conv = "c0ffee12-0000-4000-8000-000000000001"
+d = Path(os.environ["AGY_BRAIN"]) / conv
+d.mkdir(parents=True, exist_ok=True)
+Image.new("RGB", (640, 640), (200, 30, 30)).save(d / "thumb_1.jpg")
+print("root agent idle; waiting for 1 background task(s) to finish")
+print(json.dumps({{"conversation_id": conv, "status": "SUCCESS", "response": "x",
+                  "structured_output": {{"image_path": str(d / "thumb_1.jpg"),
+                                        "prompt": 'Prompt vẽ chi tiết, chữ "MƯA LÀ KẸO"'}}}}))
+''', encoding="utf-8")
+os.environ["AGY_BIN"] = str(FAKE)
 scaffold.create("thu4")
 d4 = project_dir("thu4")
 raises(ProjectError, publish.start_thumb, "thu4", "vẽ đi")  # chưa có ảnh ref
@@ -958,18 +941,24 @@ for _ in range(300):
         break
     time.sleep(0.1)
 ok(j.status == "done", f"job thumb lỗi: {j.message} {j.log[-5:]}")
-ok([c[0] for c in CALLS] == ["gemini-4-neon-xhigh", "gemini-3.1-flash-image", "gemini-3.1-flash-image"],
-   f"thứ tự gọi model sai: {[c[0] for c in CALLS]}")
-ok(all(c[2] == "Bearer k-test" for c in CALLS), "thiếu header key")
-ok(CALLS[1][1]["contents"][0]["parts"][-1]["text"] == 'Prompt vẽ chi tiết, chữ "MƯA LÀ KẸO"',
-   "Flash phải nhận prompt Neon viết (bỏ phần thought)")
-ok(len(CALLS[0][1]["contents"][0]["parts"]) == 2 and "MƯA LÀ KẸO" in CALLS[0][1]["contents"][0]["parts"][1]["text"],
-   "Neon phải nhận ảnh ref + prompt user")
+CALLS = [json.loads(line) for line in AGY_LOG.read_text(encoding="utf-8").splitlines()]
+ok(len(CALLS) == 1, f"phải gọi agy đúng 1 lần: {len(CALLS)}")
+argv = CALLS[0]["argv"]
+task = argv[argv.index("-p") + 1]
+ok("MƯA LÀ KẸO" in task and str(d4 / "thumb" / "ref_1.jpg") in task, "agy phải nhận prompt user + đường dẫn ảnh ref")
+ok("--dangerously-skip-permissions" not in argv and "--sandbox" in argv and "--json-schema" in argv,
+   f"cờ agy sai: {argv}")
+ok(argv[argv.index("--add-dir") + 1] == str(d4 / "thumb"), "agy chỉ được thêm thư mục thumb/")
+ok((state_dir("thu4") / publish.THUMB_GEN).with_suffix(".txt").read_text(encoding="utf-8").strip()
+   == 'Prompt vẽ chi tiết, chữ "MƯA LÀ KẸO"', "chưa lưu prompt vẽ agy trả")
 with Image.open(d4 / "thumb" / "thumbnail.png") as im:
-    ok(im.size == (360, 640) and im.getpixel((10, 10))[0] == 200, f"thumbnail chưa cắt 9:16: {im.size}")
+    ok(im.size == (360, 640) and abs(im.getpixel((10, 10))[0] - 200) <= 6, f"thumbnail chưa cắt 9:16: {im.size}")
 ok((state_dir("thu4") / "backup" / "thumb" / "thumbnail.png").is_file(), "chưa sao lưu thumbnail cũ")
-ok(not any("k-test" in line for line in j.log), "log không được chứa key")
-srv.shutdown()
+# đường dẫn ảnh ngoài brain/<conv>/ không được nhận
+import thumbgen  # noqa: E402
+raises(RuntimeError, thumbgen.find_image, {"conversation_id": "zz", "structured_output":
+                                            {"image_path": str(d4 / "thumb" / "ref_1.jpg")}}, 0)
+raises(RuntimeError, thumbgen.find_image, {"conversation_id": "../x"}, 0)
 
 # bộ chuyển tiếp đổi tên model: /m/<model>/... → proxy, chỉ đổi trường model, header đi thẳng
 import modelfwd  # noqa: E402

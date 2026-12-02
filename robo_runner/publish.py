@@ -271,7 +271,7 @@ def _thumb_end(job) -> None:
 
 
 def start_thumb(project: str, prompt: str):
-    """Job AI tạo thumbnail: model chữ viết prompt vẽ từ ảnh ref + prompt user, model ảnh vẽ (thumbgen.py)."""
+    """Job AI tạo thumbnail qua Antigravity CLI (agy): xem ảnh ref + prompt user, viết prompt vẽ rồi vẽ (thumbgen.py)."""
     import sys
     import uuid
 
