@@ -51,6 +51,10 @@ TASK = (
     "User request:\n{request}\n")
 
 
+class Fatal(RuntimeError):
+    """agy báo lỗi không thử lại được (vd 403 tài khoản bị khoá)."""
+
+
 def say(msg: str) -> None:
     print(msg, flush=True)
 
@@ -85,7 +89,11 @@ def run_agy(d: Path, refs: list[Path], request: str) -> dict:
         tail = (r.stderr or out).strip()[-400:]
         raise RuntimeError(f"agy lỗi (mã {r.returncode}){': ' + tail if tail else ''}")
     if res.get("status") != "SUCCESS":
-        raise RuntimeError(f"agy trả {res.get('status')}: {str(res.get('response') or '')[:300]}")
+        why = str(res.get("error") or res.get("response") or "").strip()[:300]
+        msg = f"agy trả {res.get('status')}{': ' + why if why else ''}"
+        if '"retryable":false' in (r.stderr or "").replace(" ", ""):
+            raise Fatal(msg)
+        raise RuntimeError(msg)
     return res
 
 
@@ -132,7 +140,7 @@ def generate(d: Path, refs: list[Path], request: str) -> tuple[bytes, str]:
             res = run_agy(d, refs, request)
             img = find_image(res, t - 5)
         except (RuntimeError, subprocess.TimeoutExpired) as e:
-            if attempt == 0:
+            if attempt == 0 and not isinstance(e, Fatal):
                 say(f"Lỗi: {e if isinstance(e, RuntimeError) else 'quá thời gian'}; thử lại sau 15 s")
                 time.sleep(15)
                 continue
