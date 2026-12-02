@@ -5,6 +5,10 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-03 — Thử thumbgen bằng Codex CLI rồi bỏ
+- Đã thử đổi thumbgen sang `codex exec`, đưa thẳng ảnh ref và prompt tab Đăng. Chạy tay mất 52 s, nhưng trong job runner thì treo hơn 10 phút sau khi nạp MCP server. Theo yêu cầu người dùng đã revert, không commit; thumbgen vẫn dùng agy (e4d2c26). Đừng dùng codex cho thumbnail.
+- Lưu ý: tài khoản Antigravity vẫn đang bị khoá (403 ToS) lúc ghi mục này.
+
 ## 2026-12-03 — Thumbnail báo "agy trả ERROR": tài khoản Antigravity bị khoá
 - Video `video_20261202_2203` (Thị trấn hò hét lệch nhịp) gen thumbnail lỗi "agy trả ERROR:" (rỗng).
 - Gọi agy tối giản: `PERMISSION_DENIED (403)` "This service has been disabled in this account for violation of Terms of Service", `retryable:false`. Lúc 00:22 agy vẫn vẽ được, đến 00:47 thì bị khoá. Đây không phải lỗi code; người dùng cần gửi kháng nghị với Google, hoặc chuyển thumbgen sang backend khác (bản CLIProxy cũ nằm trước commit 98de362).
