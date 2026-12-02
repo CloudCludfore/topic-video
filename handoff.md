@@ -5,6 +5,17 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-02 — Thử skill Blender: dựng lại Bá Thước và so sánh
+- Đã cài bộ skill `arjun988/blender-skills` vào `~/.claude/skills`. Skill `godot-export` của pack đổi tên thành `blender-godot-export` để không đè skill sẵn có; `.mcp.json` của pack không cài.
+- Dựng lại Bá Thước (con, series Nhà Tũn) theo skill character-artist, stylized-style và lookdev. Bản mới vẫn dùng `char()` nên ghép thẳng vào pipeline được.
+  - **Đầu:** to hơn ×1.28 và nghiêng kiểu tò mò.
+  - **Tóc:** chóp 4 cạnh hai tông (chân vàng đậm, đầu sáng) cộng một vệt highlight.
+  - **Thước:** to hơn, đầu bọc đồng, vạch đỏ mỗi 5 ô, đeo bằng dây da chéo ngực.
+  - **Đạo cụ:** kính lúp giơ ngang mắt, huy hiệu thám tử, vở bìa xanh kẹp nách.
+  - **Màu:** cổ áo trắng làm khung cho mặt, giày đỏ làm điểm nhấn.
+- Render so sánh bằng Blender headless trong studio 3 đèn, gồm mặt trước, góc 3/4, sau lưng và clay xám. Bản cũ có 39 mesh / 3.574 tam giác, bản mới 68 mesh / 5.558.
+- Script và ảnh chỉ nằm trong scratchpad của phiên (`.../scratchpad/bathuoc/compare.py`, `bathuoc_so_sanh.png`). **Chưa sửa** bible `refs/series/nha_tun.json` hay project nào; việc đó chờ người dùng duyệt.
+
 ## 2026-12-02 — Tag trên thẻ ý tưởng không tràn nữa
 - Thẻ gợi ý ý tưởng (bước Chọn ý tưởng) trước gộp dạng · kết · bối cảnh vào một badge `nowrap` nên tràn khỏi thẻ. Giờ mỗi nhãn là một chip riêng trong `.idea-tags` (flex-wrap), chip cũng được xuống dòng.
 - Kiểm bằng thẻ giả trên DOM (project mới đang sinh ý tưởng): không phần tử nào vượt mép thẻ.
