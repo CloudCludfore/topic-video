@@ -5,6 +5,27 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-03 — Model dự phòng của agent chạy bằng agy thay vì CLIProxy
+- `robo_runner/templates/run_agent.sh` có mark mới `AGY_FALLBACK`. Khi Kiro lỗi, hoặc khi start với `AGENT_START_FALLBACK=1`, các lần thử còn lại gọi Antigravity CLI. Dự phòng không còn đi qua CLIProxy và forwarder `/m/<model>`. Lệnh gọi:
+  ```
+  agy -p "<hướng dẫn + prompt>" --model $AGENT_FALLBACK_MODEL --mode accept-edits --add-dir <project> --settings '{"permission":{"allow":[...]}}' --output-format json --print-timeout ${AGENT_AGY_TIMEOUT:-2h}
+  ```
+  - Model mặc định vẫn là `gemini-4-neon-xhigh`.
+  - Không dùng cờ bỏ qua kiểm tra quyền. Danh sách allow chỉ gồm Blender 5.1 (đường dẫn đầy đủ và tên), `python`, và `read_file`/`write_file` trên thư mục project. Thêm quyền qua `AGENT_AGY_ALLOW`, tìm agy qua `AGY_BIN` hoặc `~/.gemini/bin/agy.exe`. Không có agy thì không chạy dự phòng.
+- **Kết quả:**
+  - JSON của agy được đổi về dạng của `claude -p` (`result`, `is_error`, `num_turns`, `via: "agy"`) và ghi vào `agents/<X>.json`, nên `_result` và UI đọc như cũ.
+  - Bản gốc nằm ở `<X>_tryN.agy.json`, stderr ghi thêm vào `<X>.err`.
+  - Nếu agy trả `retryable:false` (ví dụ 403 ToS) thì dừng ngay với `try N: fatal`.
+- `agents.py`:
+  - `RUNNER_MARK` đổi sang `AGY_FALLBACK`.
+  - Hash của bản KIRO_WATCH được thêm vào `OLD_RUNNERS`, nên các project đang dùng bản cũ được vá khi chạy agent kế tiếp; bản cũ lưu ở `.bak`.
+  - Runner cần restart để nhận thay đổi. Lúc commit đang có job test của video_20261202_2131 chạy nên chưa restart.
+- **Test:** chạy `run_agent.sh` thật bằng Git Bash, dùng `claude` và `agy` giả. Kiểm tra: chuyển sang agy sau API Error, tham số và quyền, map kết quả, dừng khi gặp fatal, khởi động thẳng bằng dự phòng. Tổng 437 kiểm tra OK.
+- **Chưa kiểm chứng với agy thật:** tài khoản Antigravity đang bị khoá (403 ToS), còn `--mode auto` không có với tài khoản này. Còn hai điểm chưa rõ:
+  - cú pháp khớp của `command(...)`: dùng đường dẫn đầy đủ hay tên;
+  - ở chế độ accept-edits, agy có tự từ chối lệnh shell ngoài danh sách không.
+  - Khi tài khoản mở lại, cần thử một agent cảnh với `AGENT_START_FALLBACK=1`.
+
 ## 2026-12-03 — Nút "Chạy lại bước này" (và Hủy/Tiếp tục/Bỏ qua) không làm gì
 - Nguyên nhân: `flowAction(action, ask)` trong `app/static/robo.js` đặt tên tham số là `ask`, che mất hàm `ask()` (hộp xác nhận trong trang, có từ 8a49844). `ask(ask)` ném TypeError ngoài try nên bấm không có phản hồi. Đã đổi tên tham số thành `question`; cần tải lại trang để nhận JS mới.
 - Video "Vì sao đọc sách trên xe bị say" (video_20261202_2131): bước Cảnh lỗi do agent U chuyển sang model dự phòng Gemini và bị 403, vì tài khoản Google bị khoá. Lần thử 1 trên Kiro đã ghi đủ s66–s69, nên lúc chạy lại (gọi API) bước Cảnh được coi là xong và pipeline đi tiếp sang bước test. Lưu ý: khi Kiro lỗi, model dự phòng `gemini-4-neon-xhigh` vẫn đi qua tài khoản Google đang bị khoá.

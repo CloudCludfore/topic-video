@@ -29,10 +29,13 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
-RUNNER_MARK = "KIRO_WATCH"  # có trong run_agent.sh bản mới (effort + model dự phòng + Kiro đi qua bộ theo dõi lỗi)
-# sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a): được thay bằng bản mới
+# có trong run_agent.sh bản mới (effort + Kiro qua bộ theo dõi lỗi + model dự phòng Gemini chạy bằng agy)
+RUNNER_MARK = "AGY_FALLBACK"
+# sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a, bản KIRO_WATCH dự phòng qua CLIProxy):
+# được thay bằng bản mới
 OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e",
-               "3b5b34f2704dc8e76c77ec977e4770e6c632d83b321611eedb53e498b55159b8"}
+               "3b5b34f2704dc8e76c77ec977e4770e6c632d83b321611eedb53e498b55159b8",
+               "f00223530bae536605cd59c38f3ff0f3a051bb09c185956b0d14286110b46e73"}
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 

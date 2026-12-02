@@ -1042,7 +1042,72 @@ ok(_rw["model"] == "gemini-4-neon-xhigh" and [b["text"] for b in _rw["system"]] 
    f"phải bỏ block billing + định danh SDK, giữ phần còn lại: {_rw}")
 ok(json.loads(modelfwd.rewrite(b'{"model":"a","system":"You are a Claude agent, built on x"}', "b"))["system"]
    == "You are a Claude agent, built on x", "system dạng chuỗi phải giữ nguyên")
-ok("--system-prompt \"$FALLBACK_SYSTEM\"" in agents.runner_script(), "fallback phải thay system prompt mặc định")
+_rs = agents.runner_script()
+ok('"$AGY" -p "$FALLBACK_SYSTEM' in _rs and "/m/$FALLBACK" not in _rs and "dangerously" not in _rs,
+   "fallback phải chạy Gemini bằng agy (không qua CLIProxy /m/, không skip-permissions)")
+
+_FAKE_CLAUDE = """#!/bin/bash
+echo claude >> calls.log
+echo '{"result":"API Error: 503 no auth","is_error":true}'
+"""
+_FAKE_AGY = {
+    "ok": """echo 'status line'
+echo '{"status":"SUCCESS","response":"done s01","num_turns":7}'
+""",
+    "fatal": """echo '{"status":"ERROR","error":"PERMISSION_DENIED 403"}'
+echo 'AGY_ERROR: {"code":403, "retryable": false}' >&2
+exit 3
+""",
+    "retry": """echo '{"status":"ERROR","error":"503 capacity"}'
+"""}
+
+
+def run_sh(agy_mode, tries=3, start_fb=False):
+    """run_agent.sh chạy thật bằng Git Bash: claude giả (Kiro báo API Error), agy giả ghi lại tham số."""
+    w = TMP / f"rsh_{agy_mode}_{tries}_{int(start_fb)}"
+    (w / "agents").mkdir(parents=True)
+    (w / "agents" / "run_agent.sh").write_text(agents.runner_script(), encoding="utf-8", newline="")
+    (w / "bin").mkdir()
+    (w / "bin" / "claude").write_text(_FAKE_CLAUDE, encoding="utf-8", newline="")
+    (w / "bin" / "agy").write_text(
+        "#!/bin/bash\nprintf 'agy' >> calls.log; for a in \"$@\"; do printf ' [%s]' \"$a\" >> calls.log; done\n"
+        "echo >> calls.log\n" + _FAKE_AGY[agy_mode], encoding="utf-8", newline="")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_", "AGY_"))}
+    env.update(AGY_BIN=str(w / "bin" / "agy"), AGENT_FWD_PORT="1", PATH=str(w / "bin") + os.pathsep + env["PATH"])
+    if start_fb:
+        env["AGENT_START_FALLBACK"] = "1"
+    r = __import__("subprocess").run([agents.GIT_BASH, "agents/run_agent.sh", "agents/brief_S.md", "S", str(tries)],
+                                     cwd=w, env=env, capture_output=True, encoding="utf-8", timeout=120)
+    log = (w / "calls.log").read_text(encoding="utf-8") if (w / "calls.log").exists() else ""
+    return r, log, w
+
+
+if Path(agents.GIT_BASH).exists():
+    r, log, w = run_sh("ok")
+    ok(r.returncode == 0 and r.stdout.splitlines() == ["try 1: api", "model: gemini-4-neon-xhigh", "try 2: ok"],
+       f"Kiro lỗi thì lần 2 phải chạy agy và thành công: {r.returncode} {r.stdout} {r.stderr}")
+    _calls = log.splitlines()
+    ok(_calls[0] == "claude" and _calls[1].startswith("agy [-p] [You are an autonomous")
+       and "[--model] [gemini-4-neon-xhigh]" in log and "[--mode] [accept-edits]" in log
+       and "Read agents/brief_S.md" in log and "dangerously" not in log, f"lệnh agy sai: {log}")
+    _allow = json.loads(re.search(r"\[--settings\] \[(.*?)\] \[--output-format", log).group(1))["permission"]["allow"]
+    ok(any("Blender 5.1/blender.exe" in a for a in _allow) and "command(python)" in _allow
+       and not any("*" in a for a in _allow), f"quyền agy phải cho Blender/python, không có *: {_allow}")
+    _res = json.loads((w / "agents" / "S.json").read_text(encoding="utf-8"))
+    ok(_res["result"] == "done s01" and _res["is_error"] is False and _res["num_turns"] == 7 and _res["via"] == "agy",
+       f"kết quả agy phải đổi về dạng của claude -p: {_res}")
+    ok(agents._result(w / "agents", "S")["status"] == "ok", "agents._result phải đọc được kết quả agy")
+    r, log, w = run_sh("fatal")
+    ok(r.returncode == 1 and r.stdout.splitlines() == ["try 1: api", "model: gemini-4-neon-xhigh", "try 2: fatal"]
+       and log.count("agy") == 1, f"agy báo không thử lại được thì phải dừng ngay: {r.stdout} {log}")
+    _res = json.loads((w / "agents" / "S.json").read_text(encoding="utf-8"))
+    ok(_res["is_error"] and "API Error" in _res["result"] and "403" in _res["result"]
+       and agents._result(w / "agents", "S")["status"] == "error", f"lỗi agy phải hiện là lỗi: {_res}")
+    ok("retryable" in (w / "agents" / "S.err").read_text(encoding="utf-8"), "stderr của agy phải vào S.err")
+    r, log, w = run_sh("retry", tries=3, start_fb=True)
+    ok(r.stdout.splitlines() == ["model: gemini-4-neon-xhigh", "try 1: api", "try 2: api", "try 3: api"]
+       and "claude" not in log and log.count("agy [") == 3 and log.split("agy [-p]")[2].count("You are resuming") == 1,
+       f"khởi động thẳng bằng dự phòng thì chỉ chạy agy, lần sau tiếp tục: {r.stdout} {log}")
 
 
 # /k/<khoá>: Kiro đi qua bộ theo dõi lỗi, body giữ nguyên; hỏng hội thoại / hết tài khoản thì trả 400 ngay
