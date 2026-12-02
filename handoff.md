@@ -5,6 +5,21 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-03 — Bước agent tự chờ khi đã đủ 6 agent
+- **Lỗi:** video "Thị trấn hò hét lệch nhịp" (`video_20261202_2203`) hỏng ở bước SOUND với lỗi "Đã có 6 agent đang chạy (tối đa 6)", vì agent cảnh của `video_20261202_2131` chiếm hết chỗ. Bấm Chạy lại lúc đó cũng hỏng theo lý do này.
+- Đã bấm retry hộ khi còn 4 agent, SOUND đã chạy.
+- **Sửa:**
+  - `agents.start_agent` ném `jobs.Full` (lớp con của `Busy`) khi hết chỗ.
+  - `pipeline._launch` bắt `Full`:
+    - để bước ở `running` với `steps[step].wait` cùng message "đang chờ chỗ trống agent";
+    - hẹn `_tick` (WAIT_RETRY 30 s), lượt đó gọi lại `_launch`.
+  - `_reconcile` hẹn lại timer sau khi runner khởi động lại, thay vì coi đó là mất job.
+  - `_set` xoá `wait`.
+  - `_tick` gỡ timer của chính nó, để hẹn được lượt tiếp.
+- Áp dụng cho WRITER, DIRECTOR, SOUND, PUBLISHER. Agent cảnh vẫn dùng hàng đợi `_fill` sẵn có.
+- **Đã kiểm:** test thêm phần SOUND khi đủ agent. Kết quả `test_pipeline.py` OK 428 kiểm tra.
+- **Lưu ý:** runner đang chạy code cũ. Code mới chỉ áp dụng sau khi khởi động lại runner, và chỉ khởi động lại khi không có job nào chạy.
+
 ## 2026-12-03 — Thumbnail AI chuyển từ CLIProxy sang Antigravity CLI (agy)
 - Đã gỡ Gemini CLI (`npm uninstall -g @google/gemini-cli`), vì tài khoản cá nhân không còn đăng nhập được Gemini Code Assist. Antigravity CLI 1.5.19 (`~/.gemini/bin/agy.exe`) đã đăng nhập sẵn.
 - `robo_runner/thumbgen.py` được viết lại: gọi `agy -p ... --output-format json --json-schema {image_path, prompt}` đúng một lần.

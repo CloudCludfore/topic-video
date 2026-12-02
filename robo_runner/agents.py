@@ -16,7 +16,7 @@ from pathlib import Path
 
 import jobs
 import modelfwd
-from jobs import Busy, Job
+from jobs import Busy, Full, Job
 from projects import ROBO_ROOT, ProjectError, project_dir
 
 GIT_BASH = os.getenv("GIT_BASH_EXE", r"C:\Program Files\Git\bin\bash.exe")
@@ -238,7 +238,7 @@ def start_agent(project: str, name: str, tries: int, after=None, effort: str | N
         if any(j.project == project and j.params["name"] == name for j in running):
             raise Busy(f"Agent {name} đang chạy")
         if len(running) >= MAX_AGENTS:
-            raise Busy(f"Đã có {len(running)} agent đang chạy (tối đa {MAX_AGENTS})")
+            raise Full(f"Đã có {len(running)} agent đang chạy (tối đa {MAX_AGENTS})")
         if j := jobs._running(lambda j: j.project == project and j.kind in ("full", "compose")):
             raise Busy(f"Project đang {j.kind}; chờ xong rồi mới chạy agent")
         for j in running:

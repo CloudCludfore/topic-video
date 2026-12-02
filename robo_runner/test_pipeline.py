@@ -613,6 +613,31 @@ finish(LAUNCHED[-1])
 s = P()
 err = s["steps"]["sound"]["error"] or ""
 ok(s["status"] == "failed" and "make_audio.py" in err and "KEY" in err, f"SOUND thiếu file không lỗi: {err}")
+
+# chạy lại khi project khác chiếm hết chỗ agent: bước chờ (không lỗi), tự chạy khi có chỗ
+def full_agent(project, name, tries, after=None, effort=None):
+    raise jobs.Full("Đã có 6 agent đang chạy (tối đa 6)")
+
+
+agents.start_agent = full_agent
+n_launch = len(LAUNCHED)
+pipeline.retry("thu")
+s = pipeline.view("thu")["pipeline"]
+ok(s["step"] == "sound" and s["status"] == "running" and s["steps"]["sound"].get("wait")
+   and "chờ chỗ trống" in s["message"] and len(LAUNCHED) == n_launch, f"đủ agent phải chờ, không lỗi: {s}")
+t = pipeline._TIMERS.get("thu")
+ok(t is not None and t.is_alive(), "chờ chỗ mà không hẹn thử lại")
+t.cancel()
+pipeline._tick("thu")  # vẫn đủ chỗ -> vẫn chờ
+ok(P()["steps"]["sound"].get("wait") and P()["status"] == "running", "tick khi vẫn đủ agent phải tiếp tục chờ")
+pipeline._TIMERS["thu"].cancel()
+agents.start_agent = fake_agent
+pipeline._tick("thu")
+s = P()
+ok(s["status"] == "running" and not s["steps"]["sound"].get("wait") and len(LAUNCHED) == n_launch + 1
+   and LAUNCHED[-1].params["name"] == "SOUND" and s["steps"]["sound"]["job"] == LAUNCHED[-1].id,
+   f"có chỗ phải tự chạy SOUND: {s}")
+finish(LAUNCHED[-1])  # vẫn chưa ghi file -> failed như trước
 pipeline.retry("thu")
 (d / "audio" / "make_audio.py").write_text("# synth\n", encoding="utf-8")
 cap = (d / "make_captions.py").read_text(encoding="utf-8")

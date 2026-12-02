@@ -28,7 +28,7 @@ import scripttext
 import series
 import studio
 import tts
-from jobs import Busy, Job
+from jobs import Busy, Full, Job
 from projects import PROJECT_RE, ROBO_ROOT, ProjectError, duration, project_dir, shots, state_dir
 from sheet import make_sheet
 
@@ -175,6 +175,7 @@ def _set(s: dict, step: str, status: str, error: str | None = None, job: str | N
     st = s["steps"][step]
     st["status"] = status
     st["error"] = error
+    st.pop("wait", None)
     if status == "running":
         st["started"], st["ended"], st["job"] = time.time(), None, job
     elif status in ("ok", "failed", "skipped", "cancelled"):
@@ -978,11 +979,21 @@ def _wake_later(project: str) -> None:
 
 
 def _tick(project: str) -> None:
+    if _TIMERS.get(project) is threading.current_thread():
+        _TIMERS.pop(project)  # cho phép _wake_later hẹn lượt mới ngay trong lượt này
     with _LOCK:
         s = _load(project)
-        if s and s["step"] == "scenes" and s["steps"]["scenes"]["status"] == "running":
+        if not s or s["status"] != "running":
+            return
+        if s["step"] == "scenes" and s["steps"]["scenes"]["status"] == "running":
             _fill(project, s)
             _save(project, s)
+        elif s["steps"][s["step"]].get("wait"):  # bước agent đang chờ chỗ trống: thử chạy lại
+            try:
+                _launch(project, s, s["step"])
+            except (Busy, ProjectError, OSError):
+                return
+            _auto_gate(project, s)
 
 
 def _run_scenes(project: str, s: dict) -> None:
@@ -1416,6 +1427,14 @@ def _launch(project: str, s: dict, step: str) -> None:
     """Chạy job của một bước; lỗi khởi động (Busy, thiếu file…) ghi vào bước rồi ném lại cho API."""
     try:
         RUNNERS[step](project, s)
+    except Full as e:
+        # agent của project khác chiếm hết chỗ: không coi là lỗi, chờ rồi tự chạy (_tick)
+        _set(s, step, "running")
+        s["steps"][step]["wait"] = str(e)
+        s["message"] = f"Bước {step} đang chờ chỗ trống agent ({e}); tự chạy khi có chỗ"
+        _save(project, s)
+        _wake_later(project)
+        return
     except (Busy, ProjectError, OSError) as e:
         _set(s, step, "failed", error=str(e))
         s["message"] = f"Không chạy được bước {step}: {e}"
@@ -1666,6 +1685,8 @@ def _reconcile(project: str, s: dict) -> dict:
                 changed = True
         if changed:
             _scenes_status(project, s)
+    elif st.get("status") == "running" and st.get("wait"):
+        _wake_later(project)  # timer mất khi runner khởi động lại
     elif st.get("status") == "running":
         if not _alive(jobs.JOBS.get(st.get("job") or "")):
             _set(s, s["step"], "failed", error="Mất job (runner khởi động lại hoặc lỗi callback)")

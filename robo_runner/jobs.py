@@ -32,6 +32,10 @@ class Busy(RuntimeError):
     pass
 
 
+class Full(Busy):
+    """Đã đủ số agent chạy cùng lúc: chờ có chỗ rồi chạy (không phải lỗi thật)."""
+
+
 @dataclass
 class Job:
     id: str
