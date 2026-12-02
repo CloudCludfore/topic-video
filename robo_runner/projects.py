@@ -108,6 +108,25 @@ def save_test_status(name: str, status: dict) -> None:
     (state_dir(name) / "test_status.json").write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _project_thumb(d: Path) -> dict | None:
+    """Ảnh đại diện nhẹ cho danh sách project: ưu tiên thumbnail -> ref_1 -> test_s01 -> sheet."""
+    st = state_dir(d.name)
+    for root, p in (
+        ("robo", d / "thumb" / "thumbnail.png"),
+        ("robo", d / "thumb" / "ref_1.jpg"),
+        ("state", st / "test" / "test_s01.png"),
+        ("robo", d / "review" / "test_s01.png"),
+        ("state", st / "sheet.jpg"),
+    ):
+        try:
+            mt = p.stat().st_mtime
+        except OSError:
+            continue
+        base = st if root == "state" else d
+        return {"root": root, "path": p.relative_to(base).as_posix(), "mtime": mt}
+    return None
+
+
 def summary(d: Path) -> dict:
     mp4 = d / f"{d.name}.mp4"
     return {
@@ -120,6 +139,7 @@ def summary(d: Path) -> dict:
         "has_mp4": mp4.exists(),
         "mtime": max((p.stat().st_mtime for p in (d / "shots").glob("s*.py")), default=d.stat().st_mtime),
         "title": _meta_title(d.name),
+        "thumb": _project_thumb(d),
     }
 
 

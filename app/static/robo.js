@@ -1,4 +1,4 @@
-// Màn hình Roblox Studio (#/robo, #/robo/<project>): chấm hình, render full, ghép video cho robo-videos.
+// Màn hình Robo Videos (#/robo, #/robo/<project>): chấm hình, render full, ghép video cho robo-videos.
 // Mọi lệnh đi qua /api/robo -> runner trên Windows host.
 (() => {
   const API = "/api/robo";
@@ -8,7 +8,9 @@
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
                agents: null, agentSel: "", alog: null, agentTimer: 0, agentListAt: 0, tries: {},
-               files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0 };
+               files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0,
+               projects: [], pQuery: "", inspMode: "auto",
+               sideCollapsed: (() => { try { return localStorage.getItem("robo_side_collapsed") === "1"; } catch { return false; } })() };
   const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", voice: "Trúc Ly" }, pickIdx: null, pickText: "" });
   let root;
 
@@ -63,20 +65,52 @@
     m.classList.toggle("err", isErr);
   }
 
-  // ---------- khung chính ----------
+  // ---------- khung chính (NLE 3-Pane) ----------
+  function toggleSidebar(force) {
+    st.sideCollapsed = typeof force === "boolean" ? force : !st.sideCollapsed;
+    try { localStorage.setItem("robo_side_collapsed", st.sideCollapsed ? "1" : "0"); } catch { /* ignore */ }
+    const lay = q(".robo-layout");
+    if (lay) lay.classList.toggle("side-collapsed", st.sideCollapsed);
+    const btn = q("#robo-side-toggle");
+    if (btn) {
+      btn.textContent = st.sideCollapsed ? "▶ Project" : "◀";
+      btn.title = st.sideCollapsed ? "Mở danh sách project" : "Thu gọn danh sách project";
+      btn.setAttribute("aria-expanded", String(!st.sideCollapsed));
+    }
+  }
+
+  function hideInspector() {
+    const insp = q("#robo-inspector");
+    if (insp) { insp.hidden = true; insp.replaceChildren(); }
+    q(".robo-layout")?.classList.remove("has-inspector");
+  }
+
   function skeleton() {
     root.replaceChildren(
       el("div", { class: "robo-head" },
-        el("h2", { id: "robo-heading" }, "Roblox Studio"),
+        el("div", { class: "robo-head-left" },
+          el("button", { type: "button", id: "robo-side-toggle", class: "small secondary robo-side-btn",
+            title: st.sideCollapsed ? "Mở danh sách project" : "Thu gọn danh sách project",
+            "aria-expanded": String(!st.sideCollapsed),
+            on: { click: () => toggleSidebar() } }, st.sideCollapsed ? "▶ Project" : "◀"),
+          el("h2", { id: "robo-heading" }, "Robo Videos")),
         el("p", { class: "robo-health", id: "robo-health", role: "status" }, "Đang kiểm tra runner...")),
-      el("div", { class: "robo-layout" },
+      el("div", { class: `robo-layout${st.sideCollapsed ? " side-collapsed" : ""}` },
         el("nav", { class: "robo-projects", "aria-label": "Project" },
-          el("h3", {}, "Project"),
-          el("button", { type: "button", class: "small", on: { click: newProject } }, "+ Video mới"),
-          el("button", { type: "button", class: "small secondary", on: { click: openSeries } }, "Series"),
+          el("div", { class: "robo-proj-head" },
+            el("h3", {}, "Project"),
+            el("button", { type: "button", class: "small secondary robo-proj-hide", title: "Thu gọn",
+              on: { click: () => toggleSidebar(true) } }, "◀")),
+          el("div", { class: "robo-proj-actions" },
+            el("button", { type: "button", class: "small", on: { click: newProject } }, "+ Video mới"),
+            el("button", { type: "button", class: "small secondary", on: { click: openSeries } }, "Series")),
+          el("input", { type: "search", id: "robo-psearch", class: "robo-psearch", placeholder: "Tìm project...",
+            value: st.pQuery, "aria-label": "Tìm project",
+            on: { input: (e) => { st.pQuery = e.target.value; renderProjectList(); } } }),
           el("ul", { id: "robo-plist" })),
         el("div", { class: "robo-main", id: "robo-main" },
-          el("p", { class: "hint" }, "Chọn một project bên trái."))));
+          el("p", { class: "hint" }, "Chọn một project bên trái.")),
+        el("aside", { class: "robo-inspector", id: "robo-inspector", hidden: true, "aria-label": "Live Inspector" })));
   }
 
   async function loadHealth() {
@@ -109,17 +143,53 @@
     if (!st.job) attachRunningJob();
   }
 
+  function projThumb(p) {
+    const cands = p.thumb
+      ? [`${API}/file/${p.thumb.root}/${p.name}/${p.thumb.path}?t=${p.thumb.mtime || ""}`]
+      : [
+          `${API}/file/robo/${p.name}/thumb/thumbnail.png`,
+          `${API}/file/robo/${p.name}/thumb/ref_1.jpg`,
+          `${API}/file/state/${p.name}/test/test_s01.png`,
+          `${API}/file/robo/${p.name}/review/test_s01.png`,
+          `${API}/file/state/${p.name}/sheet.jpg`,
+        ];
+    const wrap = el("div", { class: "proj-thumb" },
+      el("span", { class: `p-dot ${p.has_mp4 ? "ok" : p.shots ? "warn" : ""}`, title: p.has_mp4 ? "Đã có MP4" : p.shots ? "Đang dựng" : "Mới tạo" }));
+    let idx = 0;
+    const img = el("img", { src: cands[0], alt: "", loading: "lazy" });
+    img.addEventListener("error", () => {
+      idx += 1;
+      if (idx < cands.length) img.src = cands[idx];
+      else { img.remove(); wrap.classList.add("empty"); wrap.append(el("span", { class: "proj-thumb-ph" }, "▶")); }
+    });
+    wrap.prepend(img);
+    return wrap;
+  }
+
+  function renderProjectList() {
+    const ul = q("#robo-plist");
+    if (!ul) return;
+    const kw = (st.pQuery || "").trim().toLowerCase();
+    const items = kw ? st.projects.filter((p) => (p.title || "").toLowerCase().includes(kw) || p.name.toLowerCase().includes(kw)) : st.projects;
+    if (!items.length) {
+      ul.replaceChildren(el("li", { class: "hint" }, st.projects.length ? "Không tìm thấy project phù hợp." : "Không có project nào có build2.py"));
+      return;
+    }
+    ul.replaceChildren(...items.map((p) => el("li", {},
+      el("a", { href: `#/robo/${p.name}`, "aria-current": p.name === st.project ? "page" : false },
+        projThumb(p),
+        el("div", { class: "proj-meta" },
+          el("strong", {}, p.title || p.name),
+          el("small", {}, `${p.shots} shot · ${p.duration ?? "?"}s${p.has_mp4 ? " · MP4" : ""}`))),
+      el("button", { type: "button", class: "robo-del", title: `Xoá ${p.name}`, "aria-label": `Xoá ${p.title || p.name}`,
+        on: { click: () => deleteProject(p) } }, "🗑"))));
+  }
+
   async function loadProjects() {
     const ul = q("#robo-plist");
     try {
-      const items = await api("/projects");
-      ul.replaceChildren(...items.map((p) => el("li", {},
-        el("a", { href: `#/robo/${p.name}`, "aria-current": p.name === st.project ? "page" : false },
-          el("strong", {}, p.title || p.name),
-          el("small", {}, `${p.title ? `${p.name} · ` : ""}${p.shots} shot · ${p.duration ?? "?"} s · ${p.frames}/${p.total_frames ?? "?"} khung${p.has_mp4 ? " · có mp4" : ""}`)),
-        el("button", { type: "button", class: "robo-del", title: `Xoá ${p.name}`, "aria-label": `Xoá ${p.title || p.name}`,
-          on: { click: () => deleteProject(p) } }, "🗑"))));
-      if (!items.length) ul.replaceChildren(el("li", { class: "hint" }, "Không có project nào có build2.py"));
+      st.projects = await api("/projects");
+      renderProjectList();
     } catch (e) {
       st.down = true;
       ul.replaceChildren(el("li", { class: "err" }, e.message));
@@ -151,24 +221,83 @@
     }
   }
 
+  function renderInspector() {
+    const insp = q("#robo-inspector"), i = st.info;
+    if (!insp || !i) return;
+    insp.hidden = false;
+    q(".robo-layout")?.classList.add("has-inspector");
+
+    const sources = [];
+    if (i.mp4) sources.push({ id: "mp4", label: "MP4", kind: "video", src: `${API}/file/robo/${st.project}/${i.name}.mp4?t=${i.mp4}` });
+    if (i.preview_mp4) sources.push({ id: "preview", label: "Preview", kind: "video", src: `${API}/file/state/${st.project}/preview.mp4?t=${i.preview_mp4}` });
+    const firstShot = (i.shot_list || []).find((s) => s.image);
+    if (i.latest_preview_frame) sources.push({ id: "frame", label: "Frame", kind: "img", src: fileUrl("state", `frames_preview/${i.latest_preview_frame}`, st.detailAt) });
+    else if (i.latest_frame) sources.push({ id: "frame", label: "Frame", kind: "img", src: fileUrl("robo", `frames/${i.latest_frame}`, st.detailAt) });
+    else if (firstShot) sources.push({ id: "shot", label: firstShot.shot, kind: "img", src: fileUrl(firstShot.image.root, firstShot.image.path, firstShot.image.mtime) });
+    if (i.sheet) sources.push({ id: "sheet", label: "Sheet", kind: "sheet", src: `${API}/file/state/${st.project}/sheet.jpg?t=${i.sheet}` });
+
+    const cur = sources.find((s) => s.id === st.inspMode) || sources[0] || null;
+    const rv = i.studio?.review || {};
+    const nOk = (i.shot_list || []).filter((s) => rv[s.shot]?.ok === true).length;
+    const hasFrames = i.frames || i.preview_frames;
+
+    const stage = cur
+      ? cur.kind === "video"
+        ? el("video", { class: "insp-media", src: cur.src, controls: true, preload: "metadata" })
+        : el("a", { href: cur.src, target: "_blank", class: "insp-media-link", title: "Mở ảnh kích thước đầy đủ" },
+            el("img", { class: `insp-media${cur.kind === "sheet" ? " is-sheet" : ""}`, src: cur.src, alt: `Preview ${i.name}` }))
+      : el("div", { class: "insp-empty" }, el("span", {}, "NO SIGNAL"), el("small", {}, "Chưa có video hoặc khung hình"));
+
+    insp.replaceChildren(
+      el("div", { class: "insp-head" },
+        el("span", { class: "insp-kicker" }, "LIVE INSPECTOR"),
+        sources.length > 1
+          ? el("div", { class: "insp-modes" }, sources.map((s) =>
+              el("button", { type: "button", class: `insp-mode${cur?.id === s.id ? " on" : ""}`,
+                on: { click: () => { st.inspMode = s.id; renderInspector(); renderJob(); } } }, s.label)))
+          : cur?.kind === "video"
+            ? el("a", { class: "insp-dl", href: cur.src, download: "" }, "Tải MP4")
+            : null),
+      el("div", { class: "insp-stage" }, stage),
+      el("div", { class: "insp-kpis" },
+        el("div", { class: `insp-kpi${i.shots && nOk === i.shots ? " kpi-ok" : ""}` },
+          el("strong", {}, String(i.shots ?? 0)),
+          el("span", {}, "SHOTS"),
+          el("small", {}, nOk ? `${nOk}/${i.shots} OK` : `${i.total_frames ?? "?"} fr`)),
+        el("div", { class: "insp-kpi kpi-info" },
+          el("strong", {}, i.duration != null ? `${i.duration}s` : "–"),
+          el("span", {}, "THỜI LƯỢNG"),
+          el("small", {}, hasFrames ? `${hasFrames}/${i.total_frames ?? "?"} fr` : (i.frames_small ? "đã dọn PNG" : "chưa render"))),
+        el("div", { class: `insp-kpi${i.audio ? " kpi-ok" : ""}` },
+          el("strong", {}, i.audio ? "MIX ✓" : "CHƯA"),
+          el("span", {}, "ÂM THANH"),
+          el("small", {}, `Phụ đề: ${i.captions ? "có" : "chưa"}`)),
+        el("div", { class: `insp-kpi${i.mp4 ? " kpi-ok" : i.preview_mp4 ? " kpi-warn" : ""}` },
+          el("strong", {}, i.mp4 ? "MP4 ✓" : i.preview_mp4 ? "PREVIEW" : "CHƯA"),
+          el("span", {}, "ĐẦU RA"),
+          el("small", {}, i.mp4 ? "sẵn sàng đăng" : "chưa ghép"))),
+      jobBox(),
+      el("div", { class: "insp-idle", id: "insp-idle" },
+        el("span", { class: "dot ok" }), " Sẵn sàng · Không có job đang chạy"));
+  }
+
   function renderProject() {
     const i = st.info;
     const main = q("#robo-main");
-    const tabs = el("div", { class: "robo-tabs", role: "tablist" }, TABS.map(([id, label]) =>
+    const tabs = el("div", { class: "robo-tabs", role: "tablist" }, TABS.map(([id, label], idx) =>
       el("button", { type: "button", role: "tab", class: "secondary", "aria-selected": String(st.tab === id),
-        on: { click: () => { st.tab = id; renderProject(); } } }, label)));
+        on: { click: () => { st.tab = id; renderProject(); } } },
+        el("span", { class: "tab-num" }, String(idx + 1).padStart(2, "0")),
+        el("span", { class: "tab-lbl" }, label))));
     main.replaceChildren(
-      el("h3", { class: "robo-title" }, i.title || i.name, i.title ? el("small", { class: "hint" }, ` · ${i.name}`) : null),
-      el("p", { class: "hint" }, `${i.shots} shot · ${i.duration ?? "?"} s · khung thật (frames/) ${i.frames}/${i.total_frames ?? "?"}`
-        + (!i.frames && i.frames_small ? " (đã dọn PNG sau khi ghép mp4, còn ảnh nhỏ cho tab Đăng; muốn ghép lại thì render full lại)" : ""),
-        ` · bản xem thử ${i.preview_frames}/${i.total_frames ?? "?"} · âm thanh: ${i.audio ?? "chưa có"}`,
-        ` · phụ đề: ${i.captions ? "có" : "chưa có"}`),
-      apprLine(),
-      jobBox(),
-      el("p", { id: "robo-msg", class: "hint", role: "status" }),
       tabs,
+      el("div", { class: "robo-proj-bar" },
+        el("h3", { class: "robo-title" }, i.title || i.name, i.title ? el("small", { class: "hint" }, ` · ${i.name}`) : null),
+        apprLine()),
+      el("p", { id: "robo-msg", class: "hint", role: "status" }),
       el("div", { role: "tabpanel", class: "robo-panel" },
         st.tab === "flow" ? flowTab() : st.tab === "script" ? scriptTab() : st.tab === "shots" ? shotsTab() : st.tab === "agents" ? agentsTab() : st.tab === "full" ? fullTab() : st.tab === "audio" ? audioTab() : st.tab === "publish" ? publishTab() : composeTab()));
+    renderInspector();
     renderJob();
     if (st.tab === "agents") scheduleAgents(0); else clearTimeout(st.agentTimer);
     if (st.tab === "flow") scheduleFlow(0); else clearTimeout(st.flowTimer);
@@ -970,6 +1099,7 @@
   }
 
   async function paintSeries(name) {
+    hideInspector();
     const main = q("#robo-main");
     if (!main) return;
     let list;
@@ -1077,6 +1207,7 @@
   }
 
   function paintCreate() {
+    hideInspector();
     q("#robo-main")?.replaceChildren(
       el("h3", { class: "robo-title" }, "Video mới"),
       el("p", { class: "hint" }, "Để trống ô từ khoá rồi bấm AutoGen: AI tự nghĩ 5 ý tưởng, mỗi ý một hình thức kể khác nhau ",
@@ -1629,7 +1760,8 @@
   }
 
   function renderJob() {
-    const j = st.job, box = q("#robo-job");
+    const j = st.job, box = q("#robo-job"), idle = q("#insp-idle");
+    if (idle) idle.hidden = !!j;
     if (!box) return;
     box.hidden = !j;
     if (!j) return;
@@ -1720,12 +1852,13 @@
     st.project = project;
     await loadProjects();
     if (!project) {
+      hideInspector();
       if (st.pendingNew) { st.pendingNew = false; paintCreate(); }
       else if (st.pendingSeries) { st.pendingSeries = false; paintSeries(); }
       else q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái."));
       return;
     }
-    if (changed) { st.job = null; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null;
+    if (changed) { st.job = null; st.inspMode = "auto"; st.selected.clear(); clearTimeout(st.pollTimer); st.agents = null; st.agentSel = ""; st.alog = null;
       st.files = {}; st.briefEdit = ""; st.flow = newFlow(); clearTimeout(st.flowTimer); }
     await loadDetail();
     if (changed) attachRunningJob();

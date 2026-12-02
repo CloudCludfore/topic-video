@@ -5,6 +5,12 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-02 — Giao diện studio đỏ/đen của Gemini + sửa nhỏ
+- Gemini làm lại giao diện (`index.html`, `robo.css`, `robo.js`): danh sách project có ảnh đại diện và ô tìm, nút thu gọn cột trái, 8 tab đánh số 01–08, khung "Live Inspector" bên phải (MP4/Preview/Frame/Sheet + 4 ô KPI + trạng thái job).
+- `robo_runner/projects.py`: `_project_thumb()` chỉ stat file ảnh có sẵn, `summary()` trả thêm `thumb`. Phải restart runner mới có ảnh (trước đó 404).
+- Claude sửa thêm: thanh tab chuyển 4 cột theo container query khi khung giữa hẹp (hết cắt chữ ở 1440px); mobile đưa Inspector lên trên nội dung và kéo giãn đủ rộng; chữ tab nhỏ lại trên màn rất hẹp.
+- Đã kiểm: 424 test OK, `node --check`, desktop 1440 và mobile 375 không tràn ngang.
+
 ## 2026-12-01 — Nút dùng màu trơn
 - Người dùng thấy nút gradient quá sặc sỡ. Đã đổi nút chính trong `index.html` sang màu xanh chàm đặc `#4f5bd5` (hover `#5a66e0`, nhấn `#4651c4`) và bỏ quầng sáng tím.
 - Quy tắc hover/active bọc trong `:where()` để không đè lên các nút có màu riêng như nút xoá, duyệt/loại, tab.
