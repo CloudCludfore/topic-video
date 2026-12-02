@@ -5,6 +5,10 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-02 — Tag trên thẻ ý tưởng không tràn nữa
+- Thẻ gợi ý ý tưởng (bước Chọn ý tưởng) trước gộp dạng · kết · bối cảnh vào một badge `nowrap` nên tràn khỏi thẻ. Giờ mỗi nhãn là một chip riêng trong `.idea-tags` (flex-wrap), chip cũng được xuống dòng.
+- Kiểm bằng thẻ giả trên DOM (project mới đang sinh ý tưởng): không phần tử nào vượt mép thẻ.
+
 ## 2026-12-02 — Giao diện studio đỏ/đen của Gemini + sửa nhỏ
 - Gemini làm lại giao diện (`index.html`, `robo.css`, `robo.js`): danh sách project có ảnh đại diện và ô tìm, nút thu gọn cột trái, 8 tab đánh số 01–08, khung "Live Inspector" bên phải (MP4/Preview/Frame/Sheet + 4 ô KPI + trạng thái job).
 - `robo_runner/projects.py`: `_project_thumb()` chỉ stat file ảnh có sẵn, `summary()` trả thêm `thumb`. Phải restart runner mới có ảnh (trước đó 404).

@@ -969,7 +969,9 @@
       el("h4", {}, "Chọn một ý tưởng"),
       el("ol", { class: "idea-list" }, p.ideas.map((x, i) => el("li", { class: f.pickIdx === i ? "sel" : "" },
         el("strong", {}, x.title), " ",
-        x.form ? el("small", { class: "badge" }, `${FORM_LABEL[x.form] || x.form} · ${ENDING_LABEL[x.ending] || x.ending || ""}${x.setting ? " · " + (SETTING_LABEL[x.setting] || x.setting) : ""}`) : null,
+        x.form ? el("div", { class: "idea-tags" },
+          [FORM_LABEL[x.form] || x.form, ENDING_LABEL[x.ending] || x.ending, x.setting && (SETTING_LABEL[x.setting] || x.setting)]
+            .filter(Boolean).map((t) => el("small", { class: "badge" }, t))) : null,
         el("p", {}, el("em", {}, x.premise)), el("p", {}, x.pitch),
         (x.warn || []).length ? el("ul", { class: "err" }, x.warn.map((w) => el("li", {}, w))) : null,
         el("button", { type: "button", class: `small ${f.pickIdx === i ? "" : "secondary"}`, "aria-pressed": String(f.pickIdx === i),

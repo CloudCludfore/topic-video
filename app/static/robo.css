@@ -1207,6 +1207,9 @@ pre.agent-log { max-height: 420px; }
   box-shadow: 0 10px 28px -14px rgba(255, 176, 0, .48), inset 0 1px rgba(255, 255, 255, .06);
 }
 .idea-list p { margin: 4px 0; font-size: .88rem; }
+.idea-list li { min-width: 0; overflow-wrap: anywhere; }
+.idea-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 6px; }
+.idea-tags .badge { white-space: normal; max-width: 100%; line-height: 1.25; }
 
 .flow-scenes { margin: 14px 0; }
 .flow-scenes h4 { margin: 0 0 8px; }
