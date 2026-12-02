@@ -5,6 +5,17 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-02 — Look mới của Bá Thước vào bible Nhà Tũn
+- Người dùng duyệt look mới. Trong `ROBO_ROOT/refs/series/nha_tun.json`, mục `tun` đổi `char` và `look`, các mục khác giữ nguyên.
+  - **`char`:** quần 34509e, cổ áo trắng eef2f8, thắt lưng da, giày đỏ, bỏ túi áo.
+  - **`look`:** đầu ×1.28, tóc 10 chóp 4 cạnh hai tông, thước bọc đồng có vạch đỏ và dây da chéo ngực, huy hiệu sao, kính lúp, vở xanh.
+- Bản cũ được giữ ở `nha_tun.json.bak_20261202`. Đuôi file không phải `.json` nên `list_series` không đọc nó.
+- Builder tham khảo `_ba_v2()` nằm ở `refs/series/builders/ba_thuoc.py`, ảnh so sánh ở `ba_thuoc_so_sanh.png`. Nhân vật dùng `char()` của lib nên shot dùng được; `props=False` cho tay thả tự nhiên.
+- **Đã kiểm:**
+  - bible qua `series.validate` (6 nhân vật);
+  - chuỗi `char` của bible chạy được trong Blender headless.
+- `robo_runner/series_seed/nha_tun.json` là bản seed cũ hơn (vẫn tên "Nhà Tũn"), nên không sửa.
+
 ## 2026-12-02 — Thử skill Blender: dựng lại Bá Thước và so sánh
 - Đã cài bộ skill `arjun988/blender-skills` vào `~/.claude/skills`. Skill `godot-export` của pack đổi tên thành `blender-godot-export` để không đè skill sẵn có; `.mcp.json` của pack không cài.
 - Dựng lại Bá Thước (con, series Nhà Tũn) theo skill character-artist, stylized-style và lookdev. Bản mới vẫn dùng `char()` nên ghép thẳng vào pipeline được.
