@@ -607,7 +607,7 @@ def _long_block(project: str, who: str) -> str:
             "- An idea must be able to carry the full length: a clear problem, escalating complications, a payoff.\n")
     if who == DIRECTOR:
         return head + (
-            "- lib.render_setup already renders 1280x720. Compose for a WIDE frame: characters side by side, wider "
+            "- The renderer already outputs 1280x720. Compose for a WIDE frame: characters side by side, wider "
             "establishing shots, fewer extreme close-ups; keep important action inside the centre 80 %. Camera "
             "framing notes in the shotlist must say horizontal.\n"
             "- Shots are longer (~3.5 s each). Group consecutive shots by chapter (follow the script's transition "
