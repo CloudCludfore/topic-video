@@ -5,6 +5,42 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — three.js thành engine thứ hai của pipeline robo (nhánh `feature/threejs-poc`)
+
+- **Commit:**
+  - 3bb0325: lib `@robo3d`, Engine, renderer;
+  - 24f8da8: runner;
+  - 89eeca1: UI.
+- **Chọn engine:** form "Video mới" có thêm "Engine: Blender / three.js". Giá trị lưu ở `story.json` (`"engine": "three"`) và `pipeline.input.engine`; API `/pipeline/start` nhận `engine`. Dùng được cho cả Shorts lẫn tập dài 16:9.
+- **Thư viện `remotion/src/three/lib` (import qua `@robo3d`):**
+  - `kit`, `Roblox`;
+  - `actor`: `<Actor look at rotz sit pose face acc>` kèm phụ kiện cape, longHair, bow, braid, skirt, ruler, kính, mũ…;
+  - `props`, `sets`: Room, Table, Stool, Chair, Sofa, Bed, Door, Tree, StreetLamp, Sky, Ground, đèn ngày/đêm;
+  - `shot`: kiểu Shot/Cam.
+- **`Engine.tsx`:** một canvas cho cả video. FOV khớp Blender cho mọi khung: 2·atan(18·H/W/lens). Shot lỗi chỉ hiện nền đỏ và log `!!! FAILED sNN`, không làm hỏng các shot khác.
+- **`remotion/scripts/robo_render.mjs <project> test|anim <res> [shots] --out <dir>`:**
+  - chép `three/*.tsx` (gồm `cast.tsx`) vào `src/three/robo/<project>/` (gitignore);
+  - typecheck từng shot;
+  - bundle một lần rồi `renderStill` / `renderFrames` bằng GPU (angle);
+  - ghi `frames/0001.png…` đúng quy ước Blender; dòng log giống Blender nên `jobs.py` đọc tiến độ như cũ.
+- **Runner:**
+  - `projects.engine` / `shot_file` / `shots`;
+  - `jobs` gọi node khi engine là three;
+  - `direction_problems` đòi `three/cast.tsx` và tiêu đề brief `three/sNN.tsx`;
+  - DIRECTOR dùng `templates/director_three.md`, mẫu trong `templates/three/`, catalogue `agents/API3D.md` sinh bằng `three_api.py`;
+  - `make_wide` của three chỉ sửa `make_captions.py`.
+- **Agent:** `run_agent.sh` cho phép `node` (mark `NODE_ALLOW`; bản `AGY_FALLBACK` cũ được tự nâng cấp).
+- **Bible:** `nha_tun.json` có thêm trường `three` cho 6 vai; bản sao lưu là `nha_tun.json.bak_20261207`.
+- **Test:** 462 kiểm tra đạt. Đã restart runner (lúc đó không có job nào).
+- **Chạy thật Short `video_20261207_0113`** (Bá Thước #3, "lời hứa hoá bóng bay", 39,5 s, auto) mất khoảng 50 phút tổng:
+  - DIRECTOR 18 phút;
+  - **agent cảnh 22 phút** (Blender tập #1: 1 giờ 26 phút);
+  - test 18/18 đạt trong 42 s;
+  - **render full 84 s**;
+  - publish xong (không upload YouTube).
+- **Skill:** đã cài 13 skill three.js (cloudai-x/threejs-skills, MIT) vào `~/.claude/skills`. Đã rà trước: chỉ là tài liệu. Agent `claude -p` dùng được.
+- **Tập dài 16:9 three.js** `video_20261207_0203` (180 s, series #4): đang chạy auto lúc ghi mục này.
+
 ## 2026-12-07 — Short đầy đủ bằng three.js: dựng lại "Chuyện nhà Bá Thước #1" (nhánh `feature/threejs-poc`)
 
 - **Nguồn:** `robo-videos/video_20261129_1121` (48,9 s, 23 shot), chỉ đọc. Giữ nguyên kịch bản, âm thanh `audio/mix.m4a` (VieNeu + nhạc + sfx) và phụ đề `captions.ass`; dựng lại toàn bộ hình theo `shotlist.md`.
