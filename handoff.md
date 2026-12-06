@@ -5,6 +5,19 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-06 — Dọn cache Hugging Face trùng ở D:\hf-cache
+
+- `HF_HOME=D:\hf-cache` là biến môi trường hệ thống, không có trong `.env`.
+- Cache đang dùng:
+  - `music_engine/hf-cache` (stable-audio-open-1.0, khoảng 9,5 GB) cho container `topic-video-music`;
+  - model VieNeu nằm trong docker volume `yt-translate_vieneu-models`.
+- Theo yêu cầu người dùng, đã xoá 3 model VieNeu trùng trong `D:\hf-cache\hub`: VieNeu-TTS, neucodec, w2v-bert-2.0 (khoảng 4,3 GB). Cả 3 tải lại được.
+- Còn lại khoảng 4,3 GB, chưa tìm thấy code nào dùng:
+  - faster-whisper-large-v3 / small (bản small tải ngày 24/11, chưa rõ do đâu);
+  - `blobs` lẻ;
+  - thư mục rỗng của stable-audio và clip-vit.
+- Sau khi xoá, container `yt-translate-vieneu` vẫn healthy.
+
 ## 2026-12-03 — Model dự phòng của agent chạy bằng agy thay vì CLIProxy
 - `robo_runner/templates/run_agent.sh` có mark mới `AGY_FALLBACK`. Khi Kiro lỗi, hoặc khi start với `AGENT_START_FALLBACK=1`, các lần thử còn lại gọi Antigravity CLI. Dự phòng không còn đi qua CLIProxy và forwarder `/m/<model>`. Lệnh gọi:
   ```
