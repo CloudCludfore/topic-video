@@ -1,9 +1,12 @@
 // Nhân vật kiểu Roblox R6 bằng three.js: các khối hộp lồng trong group, "rig" = xoay group quanh khớp.
-// Hệ trục: nhân vật nhìn về +Z, trên là +Y, tay trái nhân vật ở +X. Đơn vị gốc: chân 2, thân 2, đầu ~1.25.
+// Hệ trục: nhân vật nhìn về +Z, trên là +Y, tay trái nhân vật ở +X. Đơn vị gốc: chân 2, thân 2, đầu ~1.2 (cao ~5.3).
+// Khớp: hông (0,2,0), vai (±1.5,3.95,0), cổ (0,4,0). Bàn tay ở toạ độ cục bộ (0,-2,0) của group tay.
+import type { ReactNode } from "react";
 import * as THREE from "three";
-import { Box, R, type V3, plastic, useCanvasTexture } from "./kit";
+import { Box, R, type V3, plastic } from "./kit";
 
-export type Face = "happy" | "laugh" | "surprised";
+export type Face = "happy" | "laugh" | "smile" | "surprised" | "shock" | "sleep" | "stern";
+export type Hair = "spiky" | "bob" | "short" | "gray" | "pigtails" | "cap" | "none";
 
 export type Look = {
   skin: string;
@@ -13,15 +16,16 @@ export type Look = {
   shoes: string;
   trim?: string; // cổ áo
   belt?: string;
-  hair: "spiky" | "bob";
+  hair: Hair;
   hairColor: string;
   hairLight?: string;
   headScale?: number;
   face: Face;
   badge?: boolean;
+  bags?: boolean; // quầng thâm mắt
 };
 
-/** Góc khớp (radian). armX âm = giơ tay ra trước/lên; armZ dương = dang sang ngang (tay trái). */
+/** Góc khớp (radian). armX âm = giơ tay ra trước/lên; armZ dương = dang tay trái ra ngoài. legX âm = đá chân ra trước. */
 export type Pose = {
   armL?: V3;
   armR?: V3;
@@ -31,77 +35,158 @@ export type Pose = {
   torso?: V3; // nghiêng cả thân trên quanh hông
 };
 
-const FaceDecal = ({ face, size }: { face: Face; size: number }) => {
-  const tex = useCanvasTexture(256, 256, (c) => {
-    c.clearRect(0, 0, 256, 256);
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.strokeStyle = "#1d1d22";
-    c.fillStyle = "#1d1d22";
-    if (face === "surprised") {
-      for (const x of [86, 170]) {
-        c.beginPath();
-        c.ellipse(x, 104, 17, 22, 0, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = "#ffffff";
-        c.beginPath();
-        c.arc(x - 5, 96, 6, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = "#1d1d22";
-      }
+// ---------- mặt: decal vẽ canvas, cache theo (biểu cảm, quầng thâm) ----------
+const faceCache = new Map<string, THREE.CanvasTexture>();
+const faceTexture = (face: Face, bags: boolean) => {
+  const key = `${face}|${bags}`;
+  const hit = faceCache.get(key);
+  if (hit) return hit;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 256;
+  const c = cv.getContext("2d")!;
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  const ink = "#1d1d22";
+  c.strokeStyle = ink;
+  c.fillStyle = ink;
+  const eyesOval = (ry = 20) => {
+    for (const x of [86, 170]) {
+      c.fillStyle = ink;
+      c.beginPath();
+      c.ellipse(x, 108, 15, ry, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#ffffff";
+      c.beginPath();
+      c.arc(x - 5, 100, 5, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = ink;
+  };
+  const eyesArc = (down: boolean) => {
+    c.lineWidth = 11;
+    for (const x of [86, 170]) {
+      c.beginPath();
+      if (down) c.arc(x, 100, 20, Math.PI * 0.15, Math.PI * 0.85);
+      else c.arc(x, 114, 21, Math.PI * 1.12, Math.PI * 1.88);
+      c.stroke();
+    }
+  };
+  const cheeks = () => {
+    c.fillStyle = "rgba(255,120,140,0.42)";
+    for (const x of [60, 196]) {
+      c.beginPath();
+      c.ellipse(x, 148, 18, 10, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = ink;
+  };
+  const openSmile = (open: number) => {
+    c.fillStyle = ink;
+    c.beginPath();
+    c.moveTo(84, 160);
+    c.quadraticCurveTo(128, 160 + open * 2, 172, 160);
+    c.closePath();
+    c.fill();
+    c.fillStyle = "#e8546a";
+    c.beginPath();
+    c.ellipse(128, 160 + open * 0.72, 22, open * 0.3, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = ink;
+  };
+  if (bags) {
+    c.fillStyle = "rgba(74,42,90,0.75)";
+    for (const x of [86, 170]) {
+      c.beginPath();
+      c.ellipse(x, 140, 22, 7, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = ink;
+  }
+  switch (face) {
+    case "happy":
+      eyesArc(false);
+      cheeks();
+      openSmile(30);
+      break;
+    case "laugh":
+      eyesArc(false);
+      cheeks();
+      openSmile(46);
+      break;
+    case "smile":
+      eyesOval(18);
+      cheeks();
+      c.lineWidth = 10;
+      c.beginPath();
+      c.arc(128, 150, 36, Math.PI * 0.18, Math.PI * 0.82);
+      c.stroke();
+      break;
+    case "surprised":
+    case "shock": {
+      eyesOval(face === "shock" ? 24 : 21);
       c.lineWidth = 9;
       for (const x of [86, 170]) {
         c.beginPath();
-        c.moveTo(x - 20, 62);
-        c.quadraticCurveTo(x, 44, x + 20, 62);
+        c.moveTo(x - 20, 64);
+        c.quadraticCurveTo(x, 44, x + 20, 64);
         c.stroke();
       }
       c.beginPath();
-      c.ellipse(128, 182, 22, 28, 0, 0, Math.PI * 2);
+      c.ellipse(128, 184, face === "shock" ? 24 : 20, face === "shock" ? 32 : 26, 0, 0, Math.PI * 2);
       c.fill();
       c.fillStyle = "#e8546a";
       c.beginPath();
-      c.ellipse(128, 194, 13, 11, 0, 0, Math.PI * 2);
+      c.ellipse(128, 198, 13, 10, 0, 0, Math.PI * 2);
       c.fill();
-    } else {
-      // mắt cong (cười híp)
-      c.lineWidth = 12;
-      for (const x of [86, 170]) {
-        c.beginPath();
-        c.arc(x, 112, 22, Math.PI * 1.12, Math.PI * 1.88);
-        c.stroke();
-      }
-      // má hồng
-      c.fillStyle = "rgba(255,120,140,0.45)";
-      for (const x of [62, 194]) {
-        c.beginPath();
-        c.ellipse(x, 146, 18, 11, 0, 0, Math.PI * 2);
-        c.fill();
-      }
-      // miệng mở cười
-      c.fillStyle = "#1d1d22";
-      const open = face === "laugh" ? 46 : 30;
-      c.beginPath();
-      c.moveTo(84, 160);
-      c.quadraticCurveTo(128, 160 + open * 2, 172, 160);
-      c.closePath();
-      c.fill();
-      c.fillStyle = "#e8546a";
-      c.beginPath();
-      c.ellipse(128, 160 + open * 0.72, 22, open * 0.3, 0, 0, Math.PI * 2);
-      c.fill();
+      break;
     }
-  });
-  return (
-    <mesh position={[0, 0, 0]} renderOrder={1}>
-      <planeGeometry args={[size, size]} />
-      <meshStandardMaterial map={tex} transparent roughness={0.6} polygonOffset polygonOffsetFactor={-2} depthWrite={false} />
-    </mesh>
-  );
+    case "sleep":
+      eyesArc(true);
+      c.lineWidth = 9;
+      c.beginPath();
+      c.moveTo(108, 176);
+      c.quadraticCurveTo(128, 168, 148, 176);
+      c.stroke();
+      break;
+    case "stern":
+      eyesOval(16);
+      c.lineWidth = 14;
+      c.beginPath();
+      c.moveTo(60, 66);
+      c.lineTo(108, 84);
+      c.moveTo(196, 66);
+      c.lineTo(148, 84);
+      c.stroke();
+      c.lineWidth = 10;
+      c.beginPath();
+      c.moveTo(100, 176);
+      c.lineTo(156, 172);
+      c.stroke();
+      break;
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  faceCache.set(key, t);
+  return t;
 };
 
+const FaceDecal = ({ face, bags, size }: { face: Face; bags: boolean; size: number }) => (
+  <mesh renderOrder={1}>
+    <planeGeometry args={[size, size]} />
+    <meshStandardMaterial
+      map={faceTexture(face, bags)}
+      transparent
+      roughness={0.6}
+      polygonOffset
+      polygonOffsetFactor={-2}
+      depthWrite={false}
+    />
+  </mesh>
+);
+
+// ---------- tóc ----------
 const SpikyHair = ({ base, light }: { base: string; light: string }) => {
-  // (vị trí gốc trên đầu, nghiêng X, nghiêng Z, bán kính, cao) — toả ra như chóp tóc Bá Thước
   const spikes: [V3, number, number, number, number][] = [
     [[-0.3, 0.62, 0.22], R(28), R(24), 0.2, 0.55],
     [[0.0, 0.66, 0.26], R(32), 0, 0.22, 0.62],
@@ -140,40 +225,106 @@ const SpikyHair = ({ base, light }: { base: string; light: string }) => {
   );
 };
 
-const BobHair = ({ color }: { color: string }) => {
+const CapHair = ({ color, back = 0.5, sides = true }: { color: string; back?: number; sides?: boolean }) => {
   const m = plastic(color, 0.6);
   return (
     <group>
-      <Box size={[1.4, 0.36, 1.4]} pos={[0, 0.58, -0.02]} mat={m} r={0.16} />
-      <Box size={[0.22, 1.05, 1.3]} pos={[-0.66, 0.08, -0.04]} mat={m} r={0.08} />
-      <Box size={[0.22, 1.05, 1.3]} pos={[0.66, 0.08, -0.04]} mat={m} r={0.08} />
-      <Box size={[1.4, 1.1, 0.26]} pos={[0, 0.08, -0.62]} mat={m} r={0.1} />
-      <Box size={[1.2, 0.24, 0.2]} pos={[0, 0.42, 0.6]} mat={m} r={0.08} rot={[0, 0, R(-6)]} />
-      {/* búi tóc */}
-      <mesh position={[0, 0.72, -0.55]} material={m} castShadow>
-        <sphereGeometry args={[0.36, 16, 12]} />
-      </mesh>
+      <Box size={[1.34, 0.3, 1.34]} pos={[0, 0.6, -0.01]} mat={m} r={0.12} />
+      <Box size={[1.34, back + 0.3, 0.26]} pos={[0, 0.5 - back / 2, -0.58]} mat={m} r={0.08} />
+      {sides && (
+        <>
+          <Box size={[0.16, 0.5, 1.1]} pos={[-0.64, 0.38, -0.08]} mat={m} r={0.06} />
+          <Box size={[0.16, 0.5, 1.1]} pos={[0.64, 0.38, -0.08]} mat={m} r={0.06} />
+        </>
+      )}
     </group>
   );
 };
 
-export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1 }: {
+const HairBlock = ({ look }: { look: Look }) => {
+  const m = plastic(look.hairColor, 0.6);
+  switch (look.hair) {
+    case "spiky":
+      return <SpikyHair base={look.hairColor} light={look.hairLight ?? "#fff1a8"} />;
+    case "bob":
+      return (
+        <group>
+          <Box size={[1.4, 0.36, 1.4]} pos={[0, 0.58, -0.02]} mat={m} r={0.16} />
+          <Box size={[0.22, 1.05, 1.3]} pos={[-0.66, 0.08, -0.04]} mat={m} r={0.08} />
+          <Box size={[0.22, 1.05, 1.3]} pos={[0.66, 0.08, -0.04]} mat={m} r={0.08} />
+          <Box size={[1.4, 1.1, 0.26]} pos={[0, 0.08, -0.62]} mat={m} r={0.1} />
+          <Box size={[1.2, 0.24, 0.2]} pos={[0, 0.42, 0.6]} mat={m} r={0.08} rot={[0, 0, R(-6)]} />
+          <mesh position={[0, 0.72, -0.55]} material={m} castShadow>
+            <sphereGeometry args={[0.36, 16, 12]} />
+          </mesh>
+        </group>
+      );
+    case "short":
+      return <CapHair color={look.hairColor} back={0.6} />;
+    case "gray":
+      return (
+        <group>
+          <CapHair color={look.hairColor} back={0.9} />
+          <Box size={[1.1, 0.2, 0.3]} pos={[0, 0.66, 0.5]} mat={m} r={0.08} rot={[R(-14), 0, 0]} />
+        </group>
+      );
+    case "pigtails":
+      return (
+        <group>
+          <CapHair color={look.hairColor} back={0.5} />
+          {[-1, 1].map((s) => (
+            <group key={s} position={[s * 0.78, 0.25, -0.15]} rotation={[0, 0, s * R(-28)]}>
+              <mesh material={m} castShadow position={[0, -0.35, 0]}>
+                <cylinderGeometry args={[0.2, 0.12, 0.9, 12]} />
+              </mesh>
+              <mesh position={[0, 0.12, 0]} castShadow>
+                <sphereGeometry args={[0.14, 12, 8]} />
+                <meshStandardMaterial color="#ff4d8b" roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    case "cap":
+      return (
+        <group>
+          <mesh position={[0, 0.52, 0]} castShadow material={m}>
+            <sphereGeometry args={[0.7, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          </mesh>
+          <Box size={[1.0, 0.07, 0.6]} pos={[0, 0.52, 0.8]} mat={m} r={0.03} />
+        </group>
+      );
+    default:
+      return null;
+  }
+};
+
+export type CharProps = {
   look: Look;
   pose?: Pose;
   pos?: V3;
   rotY?: number;
   scale?: number;
-}) => {
+  face?: Face; // đổi biểu cảm theo khung
+  head?: ReactNode; // gắn vào đầu (toạ độ cục bộ: tâm đầu)
+  body?: ReactNode; // gắn vào thân trên (toạ độ như thân: hông ở y=2, vai y≈4)
+  hip?: ReactNode; // gắn vào hông (không theo torso)
+  handR?: ReactNode; // gắn vào bàn tay phải (gốc toạ độ = bàn tay)
+  handL?: ReactNode;
+};
+
+export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, head, body, hip, handR, handL }: CharProps) => {
   const skin = plastic(look.skin, 0.42);
   const shirt = plastic(look.shirt, 0.55);
   const sleeve = plastic(look.sleeve ?? look.shirt, 0.55);
   const pants = plastic(look.pants, 0.55);
   const shoes = plastic(look.shoes, 0.45);
   const hs = look.headScale ?? 1;
-  const arm = (side: 1 | -1, rot: V3 = [0, 0, 0]) => (
+  const arm = (side: 1 | -1, rot: V3 = [0, 0, 0], hand?: ReactNode) => (
     <group position={[side * 1.5, 3.95, 0]} rotation={rot}>
       <Box size={[0.98, 0.72, 0.98]} pos={[0, -0.36, 0]} mat={sleeve} r={0.07} />
       <Box size={[0.94, 1.32, 0.94]} pos={[0, -1.32, 0]} mat={skin} r={0.1} />
+      {hand && <group position={[0, -2, 0]}>{hand}</group>}
     </group>
   );
   const leg = (side: 1 | -1, rot: V3 = [0, 0, 0]) => (
@@ -187,7 +338,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
     <group position={pos} rotation={[0, rotY, 0]} scale={scale}>
       {leg(1, pose.legL)}
       {leg(-1, pose.legR)}
-      {/* thân trên xoay quanh hông */}
+      {hip}
       <group position={[0, 2, 0]} rotation={pose.torso ?? [0, 0, 0]}>
         <group position={[0, -2, 0]}>
           <Box size={[2, 2, 1]} pos={[0, 3, 0]} mat={shirt} r={0.08} />
@@ -209,22 +360,19 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
               <meshStandardMaterial color="#ffc62a" metalness={0.5} roughness={0.3} />
             </mesh>
           )}
-          {arm(1, pose.armL)}
-          {arm(-1, pose.armR)}
-          {/* đầu xoay quanh cổ */}
+          {body}
+          {arm(1, pose.armL, handL)}
+          {arm(-1, pose.armR, handR)}
           <group position={[0, 4, 0]} rotation={pose.head ?? [0, 0, 0]}>
             <group scale={hs}>
               <Box size={[0.5, 0.2, 0.5]} pos={[0, 0.08, 0]} mat={skin} r={0.04} />
               <group position={[0, 0.66, 0]}>
                 <Box size={[1.22, 1.18, 1.18]} mat={skin} r={0.22} />
                 <group position={[0, -0.04, 0.595]}>
-                  <FaceDecal face={look.face} size={1.05} />
+                  <FaceDecal face={face ?? look.face} bags={!!look.bags} size={1.05} />
                 </group>
-                {look.hair === "spiky" ? (
-                  <SpikyHair base={look.hairColor} light={look.hairLight ?? "#fff1a8"} />
-                ) : (
-                  <BobHair color={look.hairColor} />
-                )}
+                <HairBlock look={look} />
+                {head}
               </group>
             </group>
           </group>

@@ -5,6 +5,36 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Short đầy đủ bằng three.js: dựng lại "Chuyện nhà Bá Thước #1" (nhánh `feature/threejs-poc`)
+
+- **Nguồn:** `robo-videos/video_20261129_1121` (48,9 s, 23 shot), chỉ đọc. Giữ nguyên kịch bản, âm thanh `audio/mix.m4a` (VieNeu + nhạc + sfx) và phụ đề `captions.ass`; dựng lại toàn bộ hình theo `shotlist.md`.
+- **Code:** `remotion/src/three/short/`. Composition `ThreeShort` (1467 khung) đăng ký trong entry riêng `src/three/index.ts`.
+  - `cast.tsx`: Bố (tóc bạc dài, áo choàng sao), Mẹ (nơ, bím, váy), Bá Thước (thước sau lưng), cô giáo (quầng thâm), Bi, ông Bảy, học sinh phụ. Hệ số chiều cao 0.92 để khớp R6 của Blender.
+  - `sets.tsx`: 4 bối cảnh nhà / bếp / lớp / ngõ, mỗi bối cảnh có đèn ngày và đêm riêng.
+  - `props.tsx`: bút chì khổng lồ, tờ đề, sơ đồ cột, chữ bật, lấp lánh, zzz, mưa, sao, vụn tẩy.
+  - `shots.tsx`: 23 shot. Toạ độ và camera chép thẳng từ shotlist (Blender), đổi trục bằng `B()`.
+  - `Short.tsx`: một ThreeCanvas cho cả video, đổi cảnh theo khung. Phụ đề HTML có font, cỡ chữ, viền, vị trí và màu đỏ giống ASS.
+- **FOV:** với khung dọc 720×1280, Blender (sensor 36 mm, fit AUTO) khớp với cảm biến đặt theo chiều ngang. Công thức: fov dọc = 2·atan(18·1280/720 / lens). Tính theo cạnh dọc thì hình bị zoom gấp 1,78 lần.
+- **Dữ liệu chạy:** nằm ở `output/three_short/public/` (gitignore).
+  - `mix.m4a` chép từ project.
+  - `caps.json` tạo từ captions.ass bằng một script Python nhỏ (đọc dòng Dialogue, tách màu `\c&H..&`).
+  - Lệnh render: `npx remotion render src/three/index.ts ThreeShort ../output/three_short/three_short.mp4 --gl=angle --public-dir=../output/three_short/public`.
+- **Kết quả:**
+  - `output/three_short/three_short.mp4` (720×1280, 48,9 s, 21,6 MB);
+  - `so_sanh_blender_vs_three.mp4`: Blender bên trái, three.js bên phải.
+- **Thời gian render (RTX 3080, angle):**
+  - full **89 s**;
+  - nháp nửa độ phân giải 75 s;
+  - Blender full của tập này khoảng 24 phút trở lên. Riêng bước scenes do agent làm đã mất 1 giờ 26 phút.
+- **Hạn chế:**
+  - chuyển động đơn giản hơn bản Blender: ít diễn xuất tay, chưa có DOF, chưa có hậu kỳ hay AO;
+  - một số shot cận bị nhân vật che (s13, s17);
+  - ánh sáng phẳng hơn Cycles.
+- **Chưa làm:**
+  - brief cho agent viết shot three.js;
+  - nối vào robo_runner (form chọn engine, bước render và compose);
+  - thư viện nhân vật dùng chung với bible.
+
 ## 2026-12-06 — Bài thử dựng cảnh bằng three.js thay Blender (nhánh `feature/threejs-poc`)
 
 - Trước khi tạo nhánh đã kiểm tra: main sạch, mọi nhánh feature đều đã merge vào main.

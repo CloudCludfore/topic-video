@@ -79,7 +79,99 @@ export const useCanvasTexture = (w: number, h: number, draw: (c: CanvasRendering
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+/** Đổi toạ độ Blender (Z lên, -Y về phía camera) sang three.js (Y lên, +Z về phía camera). */
+export const B = (x: number, y: number, z: number): V3 => [x, z, -y];
+
+type TextOpts = {
+  w?: number;
+  h?: number;
+  bg?: string;
+  color?: string;
+  font?: string;
+  size?: number;
+  stroke?: string;
+  strokeW?: number;
+  align?: CanvasTextAlign;
+  lineH?: number;
+  rotate?: number;
+};
+const textCache = new Map<string, THREE.CanvasTexture>();
+/** Texture chữ (cache theo nội dung). Dùng font hệ thống "Segoe UI Black" giống phụ đề. */
+export const textTexture = (lines: string[], o: TextOpts = {}) => {
+  const key = JSON.stringify([lines, o]);
+  const hit = textCache.get(key);
+  if (hit) return hit;
+  const w = o.w ?? 512;
+  const h = o.h ?? 256;
+  const cv = document.createElement("canvas");
+  cv.width = w;
+  cv.height = h;
+  const c = cv.getContext("2d")!;
+  if (o.bg) {
+    c.fillStyle = o.bg;
+    c.fillRect(0, 0, w, h);
+  }
+  const size = o.size ?? 90;
+  c.font = o.font ?? `900 ${size}px "Segoe UI Black", "Segoe UI", Arial`;
+  c.textAlign = o.align ?? "center";
+  c.textBaseline = "middle";
+  const lh = o.lineH ?? size * 1.15;
+  const y0 = h / 2 - ((lines.length - 1) * lh) / 2;
+  c.translate(w / 2, 0);
+  if (o.rotate) {
+    c.translate(0, h / 2);
+    c.rotate(o.rotate);
+    c.translate(0, -h / 2);
+  }
+  lines.forEach((ln, i) => {
+    if (o.stroke) {
+      c.lineJoin = "round";
+      c.strokeStyle = o.stroke;
+      c.lineWidth = o.strokeW ?? 14;
+      c.strokeText(ln, 0, y0 + i * lh);
+    }
+    c.fillStyle = o.color ?? "#1d1d22";
+    c.fillText(ln, 0, y0 + i * lh);
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  textCache.set(key, t);
+  return t;
+};
+
+/** Mặt phẳng có chữ. basic=true: không chịu ánh sáng (biển hiệu, chữ nổi). */
+export const Label = ({
+  lines,
+  size,
+  pos = [0, 0, 0],
+  rot = [0, 0, 0],
+  opts,
+  basic,
+  scale = 1,
+}: {
+  lines: string[];
+  size: [number, number];
+  pos?: V3;
+  rot?: V3;
+  opts?: TextOpts;
+  basic?: boolean;
+  scale?: number;
+}) => {
+  const tex = textTexture(lines, { w: 512, h: Math.round((512 * size[1]) / size[0]), ...opts });
+  return (
+    <mesh position={pos} rotation={rot} scale={scale} renderOrder={2}>
+      <planeGeometry args={size} />
+      {basic ? (
+        <meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} />
+      ) : (
+        <meshStandardMaterial map={tex} transparent roughness={0.7} polygonOffset polygonOffsetFactor={-2} />
+      )}
+    </mesh>
+  );
+};
+
+export const clamp01 =(x: number) => Math.min(1, Math.max(0, x));
 export const smooth = (x: number) => {
   const t = clamp01(x);
   return t * t * (3 - 2 * t);
