@@ -39,7 +39,14 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
   - **render full 84 s**;
   - publish xong (không upload YouTube).
 - **Skill:** đã cài 13 skill three.js (cloudai-x/threejs-skills, MIT) vào `~/.claude/skills`. Đã rà trước: chỉ là tài liệu. Agent `claude -p` dùng được.
-- **Tập dài 16:9 three.js** `video_20261207_0203` (180 s, series #4): đang chạy auto lúc ghi mục này.
+- **Tập dài 16:9 three.js** `video_20261207_0203` (Bá Thước #4, 178,5 s, 1280×720, auto) chạy xong trong khoảng 72 phút:
+  - DIRECTOR 23 phút, 51 shot;
+  - agent cảnh 37 phút (18 brief, hàng đợi 6 agent);
+  - test 51/51 đạt trong 47 s;
+  - **render full 5356 khung trong 156 s** (Blender ước khoảng 2,5 giờ);
+  - ghép 45 s; phụ đề ngang đúng vị trí;
+  - publish xong (không upload YouTube).
+- Câu dặn tập dài cho DIRECTOR không còn nhắc lib.py của Blender (0c11677). Câu mới có hiệu lực từ lần restart runner sau.
 
 ## 2026-12-07 — Short đầy đủ bằng three.js: dựng lại "Chuyện nhà Bá Thước #1" (nhánh `feature/threejs-poc`)
 
