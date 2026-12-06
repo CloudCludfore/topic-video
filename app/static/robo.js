@@ -11,7 +11,7 @@
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0,
                projects: [], pQuery: "", inspMode: "auto",
                sideCollapsed: (() => { try { return localStorage.getItem("robo_side_collapsed") === "1"; } catch { return false; } })() };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", voice: "Trúc Ly" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", engine: "blender", voice: "Trúc Ly" }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -806,6 +806,8 @@
       el("div", { class: "actions" },
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
         p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
+        p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx)" }, "three.js") : null,
+        p.input?.length === "long" ? el("span", { class: "badge", title: "Tập dài khung ngang 1280×720" }, "16:9") : null,
         p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
           p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
         p.status === "running" && idx(p.step) > idx("approve_shots") ? (p.pause
@@ -870,7 +872,8 @@
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
       vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
-      series: d.series || "", length: d.length === "long" ? "long" : "short", voice: d.voice || VOICES[0][0] });
+      series: d.series || "", length: d.length === "long" ? "long" : "short", engine: d.engine === "three" ? "three" : "blender",
+      voice: d.voice || VOICES[0][0] });
   const LONG_SEC = [180, 300];
   // trả về thông báo lỗi độ dài, hoặc "" nếu hợp lệ
   const secError = (d, seconds) => d.length === "long"
@@ -898,6 +901,10 @@
           if (val === "short" && n > 180) d.seconds = 40;
           repaint();
         } } }), " ", label);
+    const isThree = d.engine === "three";
+    const engRadio = (val, label) => el("label", { class: "inline" },
+      el("input", { type: "radio", name: "flow-engine", value: val, checked: (d.engine || "blender") === val,
+        on: { change: () => { d.engine = val; repaint(); } } }), " ", label);
     const sec = el("input", { type: "number", min: isLong ? LONG_SEC[0] : 15, max: isLong ? LONG_SEC[1] : 300, step: 1, id: "flow-sec", value: d.seconds,
       on: { input: (e) => { d.seconds = e.target.value; } } });
     const note = el("textarea", { rows: 2, maxlength: 600, id: "flow-note",
@@ -926,8 +933,12 @@
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Dạng video" },
         lenRadio("short", "Shorts (dọc 9:16)"), lenRadio("long", "Tập dài 3–5 phút (ngang 16:9)")),
+      el("div", { class: "actions", role: "radiogroup", "aria-label": "Engine dựng hình" },
+        engRadio("blender", "Blender"), engRadio("three", "three.js (nhanh, thử nghiệm)")),
       isLong ? el("p", { class: "hint" }, "Tập dài: khung 1280×720, kịch bản 3 hồi chia chương, shot ~3,5 s, mô tả có mốc chương."
-        + " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).") : null,
+        + (isThree ? " Render three.js full khoảng 7–10 phút cho 4 phút." : " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).")) : null,
+      isThree ? el("p", { class: "hint" }, "three.js: agent viết shot TSX (three/sNN.tsx) bằng thư viện @robo3d, render bằng GPU qua Remotion"
+        + " — Short 40–50 s render khoảng 1,5 phút. Ánh sáng/diễn xuất đơn giản hơn Blender.") : null,
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
       el("label", { for: "flow-series" }, "Series (nhân vật, bối cảnh, gag cố định giữa các tập)"), series,
@@ -1314,7 +1325,7 @@
   }
 
   // ---------- brief (tab Agent) ----------
-  const BRIEF_NOTE = "Tiêu đề phải có \"(edit ONLY shots/sNN.py, …)\" để studio biết agent sửa file nào (khoá trùng file). " +
+  const BRIEF_NOTE = "Tiêu đề phải có \"(edit ONLY shots/sNN.py, …)\" (engine three.js: three/sNN.tsx) để studio biết agent sửa file nào (khoá trùng file). " +
     "Không sửa được brief khi agent đó đang chạy.";
 
   function briefEditorView() {
