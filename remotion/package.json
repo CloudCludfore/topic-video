@@ -7,16 +7,20 @@
     "render": "remotion render src/index.ts ClassicVideo"
   },
   "dependencies": {
+    "@react-three/fiber": "9.8.2",
     "@remotion/cli": "4.0.529",
     "@remotion/google-fonts": "4.0.529",
     "@remotion/paths": "4.0.529",
+    "@remotion/three": "4.0.529",
     "@remotion/transitions": "4.0.529",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "remotion": "4.0.529"
+    "remotion": "4.0.529",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
+    "@types/three": "0.187.0",
     "typescript": "5.9.3"
   }
 }

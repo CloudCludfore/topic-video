@@ -5,6 +5,31 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-06 — Bài thử dựng cảnh bằng three.js thay Blender (nhánh `feature/threejs-poc`)
+
+- Trước khi tạo nhánh đã kiểm tra: main sạch, mọi nhánh feature đều đã merge vào main.
+- Cài vào `remotion/`, ghim đúng phiên bản: `@remotion/three@4.0.529`, `three@0.187.0`, `@react-three/fiber@9.8.2`, `@types/three@0.187.0` (dev).
+  - Container app dùng volume node_modules riêng; khi nào dùng trong container thì cần `npm install` lại.
+- Code nằm trong `remotion/src/three/`, có entry riêng (`src/three/index.ts`), không đăng ký vào Root chính nên các style hiện có không bị ảnh hưởng:
+  - `kit.tsx`: hộp bo cạnh (RoundedBoxGeometry), vật liệu dùng chung, texture vẽ bằng canvas, PRNG có seed;
+  - `Roblox.tsx`: nhân vật R6. Khớp là group, mặt là decal canvas (happy/laugh/surprised), tóc spiky (Bá Thước) hoặc bob (Mẹ);
+  - `Room.tsx`: phòng khách gồm sàn gỗ procedural, cửa sổ, lịch "12", sofa, bàn, cây, thảm, vợt;
+  - `ThreePoc.tsx`: shot 5 s, 720×1280. Bá Thước nhảy 120 BPM, Mẹ giật mình, camera đẩy vào rồi lượn vòng. Mọi chuyển động tính từ `useCurrentFrame()`.
+- Render 150 khung bằng `npx remotion render src/three/index.ts ThreePoc <out> --gl=angle`:
+  - **GPU (angle, RTX 3080) mất 25 s**;
+  - **CPU (swangle) mất 57 s**.
+  - Blender full mất khoảng 24 phút cho Short 40 s (khoảng 3 phút cho 5 s).
+- Kết quả ở `output/three_poc/`: hai file mp4, các ảnh still và `strip.png`. Thư mục này bị gitignore.
+- Hạn chế đã thấy:
+  - sofa còn hơi sọc bóng (shadow acne);
+  - chưa có AO hay hậu kỳ;
+  - chất lượng ánh sáng kém Cycles nhưng ổn cho phong cách Roblox.
+- Chưa làm:
+  - port đủ `char()` của bible;
+  - phụ đề và giọng;
+  - brief cho agent;
+  - lựa chọn "three.js" trong form.
+
 ## 2026-12-06 — Dọn cache Hugging Face trùng ở D:\hf-cache
 
 - `HF_HOME=D:\hf-cache` là biến môi trường hệ thống, không có trong `.env`.
