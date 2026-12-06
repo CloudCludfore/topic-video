@@ -18,7 +18,8 @@
 # as Kiro breaks the conversation or the proxy keeps answering 503 "no auth available", so the CLI stops within
 # seconds (instead of retrying ~10 minutes) and the next try runs on the fallback model.
 # agy runs in accept-edits mode (never the flag that skips permission checks): file edits inside the project are accepted,
-# shell commands only when allowed below (Blender, python); everything else is denied.
+# shell commands only when allowed below (Blender, python, node); everything else is denied.
+# NODE_ALLOW: node is allowed so three.js scene agents can run the shot renderer (remotion/scripts/robo_render.mjs).
 cd "$(dirname "$0")/.." || exit 1
 BRIEF=$1; NAME=$2; TRIES=${3:-3}
 for v in $(env | cut -d= -f1 | grep -E '^(CLAUDE|ANTHROPIC)'); do unset $v; done   # inherited vars make claude -p hang
@@ -32,9 +33,11 @@ ON_FALLBACK=0
 EXTRA=()
 WIN_PWD=$(pwd -W 2>/dev/null || pwd)
 BLENDER_EXE="C:/Program Files/Blender Foundation/Blender 5.1/blender.exe"
-AGY_SETTINGS=$(WIN_PWD="$WIN_PWD" BLENDER_EXE="$BLENDER_EXE" python -c "import json,os
+NODE_EXE=$(command -v node 2>/dev/null); NODE_EXE=$(cygpath -m "$NODE_EXE" 2>/dev/null || echo "$NODE_EXE")
+AGY_SETTINGS=$(WIN_PWD="$WIN_PWD" BLENDER_EXE="$BLENDER_EXE" NODE_EXE="$NODE_EXE" python -c "import json,os
 allow = ['command(' + os.environ['BLENDER_EXE'] + ')', 'command(\"' + os.environ['BLENDER_EXE'] + '\")',
          'command(blender)', 'command(blender.exe)', 'command(python)', 'command(python.exe)',
+         'command(node)', 'command(node.exe)'] + (['command(' + os.environ['NODE_EXE'] + ')', 'command(\"' + os.environ['NODE_EXE'] + '\")'] if os.environ.get('NODE_EXE') else []) + [
          'read_file(' + os.environ['WIN_PWD'] + ')', 'write_file(' + os.environ['WIN_PWD'] + ')']
 allow += [r.strip() for r in os.environ.get('AGENT_AGY_ALLOW', '').split(',') if r.strip()]
 print(json.dumps({'permission': {'allow': allow}}))")
@@ -42,8 +45,8 @@ print(json.dumps({'permission': {'allow': allow}}))")
 FALLBACK_SYSTEM="You are an autonomous coding agent working in the current project folder.
 - Do the whole task yourself without asking questions; nobody will answer.
 - Read a file before editing it; prefer small edits to existing files.
-- Shell commands run in Git Bash on Windows: use POSIX syntax and forward slashes. Only Blender and python commands
-  are allowed; run them exactly as the task shows.
+- Shell commands run in Git Bash on Windows: use POSIX syntax and forward slashes. Only Blender, python and node
+  commands are allowed; run them exactly as the task shows.
 - Only touch the files the task allows. Never print or write API keys, tokens or the contents of .env files.
 - After each change, run what the task says to verify it (render, script, test) and fix what fails.
 - Keep replies short; when the task is complete, end with a one-paragraph summary of what changed."

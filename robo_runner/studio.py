@@ -124,7 +124,7 @@ def _watched(project: str, step: str) -> dict[str, int]:
     d = project_dir(project)
     files = [d / "shotlist.md", d / "script.txt"]
     if step == "shots":
-        files += sorted((d / "shots").glob("*.py")) + [d / "lib.py", d / "build2.py"]
+        files += sorted((d / "shots").glob("*.py")) + sorted((d / "three").glob("*.tsx")) + [d / "lib.py", d / "build2.py"]
     return {f.relative_to(d).as_posix(): f.stat().st_mtime_ns for f in files if f.is_file()}
 
 

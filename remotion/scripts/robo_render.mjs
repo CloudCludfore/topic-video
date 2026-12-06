@@ -57,6 +57,8 @@ const work = path.join(REMOTION, "src", "three", "robo", name);
 fs.rmSync(work, { recursive: true, force: true });
 fs.mkdirSync(work, { recursive: true });
 const times = {};
+const shared = ["cast.tsx"].filter((f) => fs.existsSync(path.join(srcDir, f))); // file dùng chung mà shot import
+for (const f of shared) fs.writeFileSync(path.join(work, f), fs.readFileSync(path.join(srcDir, f), "utf8"));
 for (const f of files) {
   const text = fs.readFileSync(path.join(srcDir, f), "utf8");
   fs.writeFileSync(path.join(work, f), text);
@@ -73,7 +75,7 @@ fs.writeFileSync(
         target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: false, skipLibCheck: true,
         noEmit: true, baseUrl: ".", paths: { "@robo3d": [rel(path.join(LIB, "index.ts"))] }, types: [],
       },
-      files: [...files, rel(path.join(REMOTION, "src", "three", "Engine.tsx"))],
+      files: [...shared, ...files, rel(path.join(REMOTION, "src", "three", "Engine.tsx"))],
     },
     null,
     1,
@@ -87,8 +89,13 @@ try {
 } catch (e) {
   const text = `${e.stdout ?? ""}${e.stderr ?? ""}`;
   for (const ln of text.split(/\r?\n/)) {
-    const m = /^(s\d{2})\.tsx\((\d+),(\d+)\): (error .*)$/.exec(ln.trim());
+    const m = /^(s\d{2}|cast)\.tsx\((\d+),(\d+)\): (error .*)$/.exec(ln.trim());
     if (m) (tsErrors[m[1]] ??= []).push(`${m[1]}.tsx:${m[2]}:${m[3]} ${m[4]}`);
+  }
+  if (tsErrors.cast) {
+    // cast.tsx hỏng thì mọi shot import nó đều hỏng theo: báo lỗi cast ở từng shot
+    for (const id of ids) (tsErrors[id] ??= []).unshift(...tsErrors.cast);
+    delete tsErrors.cast;
   }
   if (!Object.keys(tsErrors).length && text.trim()) say(`tsc: ${text.trim().split(/\r?\n/).slice(0, 10).join(" | ")}`);
 }

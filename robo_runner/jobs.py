@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from projects import (FPS, ProjectError, duration, frames_dir, load_test_status, project_dir,
+from projects import (FPS, ProjectError, duration, engine, frames_dir, load_test_status, project_dir,
                       save_test_status, shots, state_dir, total_frames)
 
 BLENDER = os.getenv("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe")
@@ -20,6 +20,9 @@ FFMPEG = os.getenv("FFMPEG_EXE") or shutil.which("ffmpeg") or "ffmpeg"
 MAX_LOG = 4000  # số dòng log giữ trong bộ nhớ cho mỗi job
 RENDER_PROCS = max(1, int(os.getenv("ROBO_RENDER_PROCS", "3")))  # số Blender render song song (render full)
 CHUNK_SCRIPT = Path(__file__).with_name("chunk_render.py")
+# Engine three.js: render bằng Node + Remotion (remotion/scripts/robo_render.mjs), in dòng log y như Blender
+NODE = os.getenv("NODE_EXE") or shutil.which("node") or "node"
+THREE_RENDER = Path(os.getenv("ROBO_THREE_RENDER") or Path(__file__).resolve().parent.parent / "remotion" / "scripts" / "robo_render.mjs")
 
 RENDERED_RE = re.compile(r"^rendered (s\d{2})\b")
 BUILT_RE = re.compile(r"^built (s\d{2})\b")
@@ -257,6 +260,17 @@ def _blender_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None
     return cmd
 
 
+def _three_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None = None) -> list[str]:
+    cmd = [NODE, str(THREE_RENDER), str(d), mode, str(res)]
+    if mode == "test":
+        cmd.append(",".join(only) if only else "all")
+    return cmd + ["--out", str(out)]
+
+
+def _render_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None = None) -> list[str]:
+    return _three_cmd(d, out, mode, res, only) if engine(d) == "three" else _blender_cmd(d, out, mode, res, only)
+
+
 def _check_blender_free() -> None:
     # Job đang finishing đã thoát Blender (on_end của nó có thể chính là bước gọi render tiếp) -> không tính là bận
     if j := next((j for j in JOBS.values() if j.status == "running" and not j.finishing
@@ -277,7 +291,7 @@ def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:
         job = Job(uuid.uuid4().hex[:10], project, "test", {"shots": only, "res": res},
                   total=len(only) or len(all_shots))
         job.on_end = on_end
-        return _start(job, _blender_cmd(d, out, "test", res, only), d, _blender_line)
+        return _start(job, _render_cmd(d, out, "test", res, only), d, _blender_line)
 
 
 def start_full(project: str, res: int, source: str, on_end=None) -> Job:
@@ -291,11 +305,11 @@ def start_full(project: str, res: int, source: str, on_end=None) -> Job:
         if j := _running(lambda j: j.project == project and j.kind == "compose"):
             raise Busy("Đang ghép video của project này")
         out.mkdir(parents=True, exist_ok=True)
-        n = min(RENDER_PROCS, total) if chunkable(d) else 1
+        n = min(RENDER_PROCS, total) if engine(d) == "blender" and chunkable(d) else 1
         job = Job(uuid.uuid4().hex[:10], project, "full", {"res": res, "source": source, "procs": n}, total=total)
         job.on_end = on_end
         if n == 1:
-            return _start(job, _blender_cmd(d, out, "anim", res), d, _blender_line)
+            return _start(job, _render_cmd(d, out, "anim", res), d, _blender_line)
         cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(CHUNK_SCRIPT),
                "--", str(out), "anim", str(res)]
         return _start_many(job, [(cmd, {"ROBO_BUILD2": str(d / "build2.py"), "ROBO_CHUNK": f"{k}/{n}"})

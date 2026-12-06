@@ -553,3 +553,129 @@ export const XomLights = () => (
     <pointLight position={B(1.8, -4.6, 2.6)} intensity={30} color="#ffd98a" distance={7} />
   </>
 );
+
+// ---------- đồ vật chung (dùng cho mọi bối cảnh; toạ độ Blender qua `at`, rotz độ) ----------
+type Place = { at: [number, number] | [number, number, number]; rotz?: number };
+const placed = ({ at, rotz = 0 }: Place) => ({ position: B(at[0], at[1], at[2] ?? 0), rotation: [0, R(rotz), 0] as V3 });
+
+/** Bàn gỗ: w×d, mặt bàn cao h. */
+export const Table = ({ w = 3, d = 1.6, h = 1.6, color = "#a0682f", ...p }: Place & { w?: number; d?: number; h?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <Box size={[w, 0.14, d]} pos={[0, h - 0.07, 0]} color={color} r={0.04} />
+    {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
+      <Box key={i} size={[0.14, h - 0.14, 0.14]} pos={[sx * (w / 2 - 0.15), (h - 0.14) / 2, sz * (d / 2 - 0.15)]} color={color} r={0.03} />
+    ))}
+  </group>
+);
+
+/** Ghế đẩu tròn, cao h. */
+export const Stool = ({ h = 0.8, r = 0.35, color = "#3fa0ff", ...p }: Place & { h?: number; r?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+      <cylinderGeometry args={[r, r, h, 18]} />
+      <meshStandardMaterial color={color} roughness={0.5} />
+    </mesh>
+  </group>
+);
+
+/** Ghế tựa: mặt ngồi cao h, lưng ghế phía +Y Blender khi rotz=0 (người ngồi nhìn -Y). */
+export const Chair = ({ h = 0.9, color = "#c08a4a", ...p }: Place & { h?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <Box size={[1.1, 0.12, 1.1]} pos={[0, h, 0]} color={color} r={0.03} />
+    <Box size={[1.1, 1.3, 0.12]} pos={[0, h + 0.7, -0.5]} color={color} r={0.03} />
+    {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
+      <Box key={i} size={[0.1, h, 0.1]} pos={[sx * 0.45, h / 2, sz * 0.45]} color={color} r={0.02} />
+    ))}
+  </group>
+);
+
+/** Sofa (nhìn về -Y khi rotz=0), dài w; mặt đệm cao ~1.0. */
+export const Sofa = ({ w = 4.5, color = "#e8323a", ...p }: Place & { w?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <Box size={[w, 0.9, 1.6]} pos={[0, 0.55, 0]} color={color} r={0.16} />
+    <Box size={[w, 1.5, 0.45]} pos={[0, 1.45, -0.6]} color={color} r={0.18} />
+    <Box size={[0.45, 1.3, 1.6]} pos={[-w / 2 - 0.05, 0.85, 0]} color={color} r={0.18} />
+    <Box size={[0.45, 1.3, 1.6]} pos={[w / 2 + 0.05, 0.85, 0]} color={color} r={0.18} />
+  </group>
+);
+
+/** Giường: đệm cao ~1.0, gối ở phía +Y Blender khi rotz=0. */
+export const Bed = ({ w = 3, l = 5, color = "#7fb3ff", ...p }: Place & { w?: number; l?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <Box size={[w, 0.6, l]} pos={[0, 0.3, 0]} color="#a0682f" r={0.05} />
+    <Box size={[w - 0.1, 0.35, l - 0.1]} pos={[0, 0.78, 0]} color="#ffffff" r={0.1} />
+    <Box size={[w - 0.1, 0.12, l * 0.62]} pos={[0, 1.0, l * 0.18]} color={color} r={0.05} />
+    <Box size={[w * 0.6, 0.3, 0.7]} pos={[0, 1.08, -l / 2 + 0.5]} color="#ffffff" r={0.12} />
+    <Box size={[w, 1.6, 0.2]} pos={[0, 0.8, -l / 2]} color="#8a5a28" r={0.05} />
+  </group>
+);
+
+/** Cửa ra vào (dựng sát tường; mặt cửa nhìn về -Y khi rotz=0). */
+export const Door = ({ w = 2.2, h = 4.5, color = "#8a5a34", ...p }: Place & { w?: number; h?: number; color?: string }) => (
+  <group {...placed(p)}>
+    <Box size={[w, h, 0.12]} pos={[0, h / 2, 0]} color={color} r={0.03} />
+    <mesh position={[w / 2 - 0.35, h * 0.48, 0.1]}>
+      <sphereGeometry args={[0.1, 10, 8]} />
+      <meshStandardMaterial color="#f2c230" metalness={0.6} roughness={0.3} />
+    </mesh>
+  </group>
+);
+
+/** Cây xanh low-poly (thân + tán), cao ~h. */
+export const Tree = ({ h = 6, leaf = "#4caf50", ...p }: Place & { h?: number; leaf?: string }) => (
+  <group {...placed(p)}>
+    <mesh position={[0, h * 0.25, 0]} castShadow>
+      <cylinderGeometry args={[0.25, 0.35, h * 0.5, 8]} />
+      <meshStandardMaterial color="#8a5a34" roughness={0.8} />
+    </mesh>
+    {[[0, 0.62, 0, 0.34], [-0.18, 0.78, 0.1, 0.26], [0.2, 0.8, -0.1, 0.24]].map(([x, y, z, r], i) => (
+      <mesh key={i} position={[x * h, y * h, z * h]} castShadow>
+        <icosahedronGeometry args={[r * h, 0]} />
+        <meshStandardMaterial color={leaf} roughness={0.7} flatShading />
+      </mesh>
+    ))}
+  </group>
+);
+
+/** Đèn đường (cột + bóng sáng); thêm pointLight riêng nếu cần chiếu sáng. */
+export const StreetLamp = ({ h = 5.2, ...p }: Place & { h?: number }) => (
+  <group {...placed(p)}>
+    <mesh position={[0, h / 2, 0]}>
+      <cylinderGeometry args={[0.07, 0.09, h, 8]} />
+      <meshStandardMaterial color="#4a4a52" />
+    </mesh>
+    <Box size={[0.9, 0.08, 0.08]} pos={[-0.4, h, 0]} color="#4a4a52" r={0} />
+    <mesh position={[-0.8, h - 0.15, 0]}>
+      <sphereGeometry args={[0.2, 12, 8]} />
+      <meshBasicMaterial color="#ffe6a0" toneMapped={false} />
+    </mesh>
+  </group>
+);
+
+/** Bầu trời (màu nền) — dùng cho cảnh ngoài trời. */
+export const Sky = ({ color = "#8fd0ff" }: { color?: string }) => <color attach="background" args={[color]} />;
+
+/** Mặt đất ngoài trời (cỏ / bê tông / cát) cỡ w×l, tâm tại `at`. */
+export const Ground = ({ w = 60, l = 60, color = "#7cc46a", at = [0, 0] as [number, number] }: { w?: number; l?: number; color?: string; at?: [number, number] }) => (
+  <mesh rotation={[-Math.PI / 2, 0, 0]} position={B(at[0], at[1], 0)} receiveShadow>
+    <planeGeometry args={[w, l]} />
+    <meshStandardMaterial color={color} roughness={0.9} />
+  </mesh>
+);
+
+const FloorTex = ({ kind, hx, hy, h, wall, ceiling, front }: { kind: string; hx: number; hy: number; h: number; wall: string; ceiling?: string; front?: boolean }) => {
+  const wood = usePlanks(7);
+  const tile = useChecker("#f6ead0", "#ecdcb8", 8, [Math.max(1, Math.round(hx / 2)), Math.max(1, Math.round(hy / 2))]);
+  const plain = useCanvasTexture(8, 8, (c) => {
+    c.fillStyle = kind.startsWith("#") ? kind : "#c8925a";
+    c.fillRect(0, 0, 8, 8);
+  });
+  const floor = kind === "wood" ? wood : kind === "tile" ? tile : plain;
+  return <RoomShell hx={hx} hy={hy} h={h} wall={wall} floor={floor} ceiling={ceiling} front={front} />;
+};
+
+/** Phòng kín dựng sẵn: sàn (floor = "wood" | "tile" | "#màu"), tường 3 phía (+ tường trước nếu front), trần.
+ *  Kích thước Blender: x từ -hx..hx, y từ -hy..hy, cao h. Camera nên đặt bên trong phòng. */
+export const Room = ({ hx = 9, hy = 8, h = 7.5, wall = "#fff0c8", floor = "wood", ceiling, front }: {
+  hx?: number; hy?: number; h?: number; wall?: string; floor?: string; ceiling?: string; front?: boolean;
+}) => <FloorTex kind={floor} hx={hx} hy={hy} h={h} wall={wall} ceiling={ceiling} front={front} />;

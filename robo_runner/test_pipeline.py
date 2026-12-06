@@ -43,6 +43,8 @@ import tts  # noqa: E402
 from jobs import Busy, Job  # noqa: E402
 from projects import ProjectError, list_projects, project_dir, state_dir  # noqa: E402
 
+REAL_START_TEST, REAL_START_FULL = jobs.start_test, jobs.start_full  # luồng chung thay bằng job giả; engine three test bản thật
+
 # Luồng chung dùng IDEAS cố định (5 hình thức đầu): tắt luật "hình thức lâu chưa dùng", phần riêng bên dưới test nó.
 REQUIRED_FORMS = pipeline.required_forms
 pipeline.required_forms = lambda project: []
@@ -1610,6 +1612,116 @@ ok(pipeline._long_block("thu", pipeline.PUBLISHER) == "", "Short không có bloc
 scaffold.create("lg2")  # lib.py mẫu không có dòng độ phân giải -> từ chối tập dài trước khi chạy agent
 raises(ProjectError, pipeline.start, "lg2", "suggest", "", "", 240, False, "", pipeline.DEFAULT_VOICE, "", "", "", "long")
 ok(series.hashtag({"title": "Chuyện nhà Bá Thước"}) == "#chuyennhabathuoc", "hashtag series bỏ dấu, viết liền")
+# ---------- engine three.js ----------
+import series as _series  # noqa: E402
+import three_api  # noqa: E402
+from projects import engine as _engine, shot_file as _shot_file, shots as _shots  # noqa: E402
+
+scaffold.create("th1")
+_d = project_dir("th1")
+ok(_engine(_d) == "blender" and _shot_file(_d, "s01") == _d / "shots" / "s01.py", "mặc định engine blender")
+raises(ProjectError, pipeline.start, "th1", "suggest", "", "", 40, False, "", pipeline.DEFAULT_VOICE, "", "", "", "short", "unity")
+pipeline._write_story("th1", engine="three")
+ok(_engine(_d) == "three" and pipeline.read_story(_d).get("engine") == "three", "story.json phải giữ engine three")
+ok(_shot_file(_d, "s01") == _d / "three" / "s01.tsx", "shot three là three/sNN.tsx")
+(_d / "three").mkdir(exist_ok=True)
+for _x in ("s02", "s01"):
+    (_d / "three" / f"{_x}.tsx").write_text("export default {}\n", encoding="utf-8")
+(_d / "three" / "cast.tsx").write_text("export {}\n", encoding="utf-8")
+ok(_shots(_d) == ["s01", "s02"], f"shots() của three chỉ lấy sNN.tsx: {_shots(_d)}")
+ok(agents.brief_files("Task A — build shots s01 s02 (create ONLY these three/sNN.tsx files)") == ["three/s01.tsx", "three/s02.tsx"],
+   "brief three phải ra three/sNN.tsx")
+# kiểm brief agent cảnh theo engine
+(_d / "shotlist.md").write_text("| 1 | a |\n| 2 | b |\n", encoding="utf-8")
+for _b in _d.glob("agents/brief_*.md"):  # Windows: glob không phân biệt hoa thường
+    _b.unlink()
+(_d / "agents" / "brief_common.md").write_text("# common\n", encoding="utf-8")
+(_d / "agents" / "brief_A.md").write_text("# Task A — build shots s01 s02 (create ONLY these three/sNN.tsx files)\n", encoding="utf-8")
+_p, _plan = pipeline.direction_problems("th1")
+ok(not _p and _plan == {"A": ["s01", "s02"]}, f"brief three hợp lệ: {_p} {_plan}")
+(_d / "agents" / "brief_A.md").write_text("# Task A — build shots s01 s02 (create ONLY these shots/sNN.py files)\n", encoding="utf-8")
+ok(any("không phải shot" in x for x in pipeline.direction_problems("th1")[0]), "project three không nhận shots/sNN.py")
+(_d / "agents" / "brief_A.md").write_text("# Task A — build shots s01 s02 (create ONLY these three/sNN.tsx files)\n", encoding="utf-8")
+(_d / "three" / "cast.tsx").unlink()
+ok(any("cast.tsx" in x for x in pipeline.direction_problems("th1")[0]), "thiếu three/cast.tsx phải báo")
+# DIRECTOR three: brief riêng, mẫu .tsx, API3D.md, không chép kit Blender
+for _f, _t in (("script.txt", "Câu một.\n"), ("words.json", "[]"), ("vieneu/starts.json", "[[0, 1]]")):
+    (_d / _f).parent.mkdir(parents=True, exist_ok=True)
+    (_d / _f).write_text(_t, encoding="utf-8")
+(_d / "agents" / "KITS.md").unlink(missing_ok=True)
+_s3 = pipeline._new("idea", "x", "", 40, eng="three")
+pipeline._run_direct("th1", _s3)
+_br = (_d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
+ok("three/cast.tsx" in _br and "robo_render" in _br and "720x1280" in _br and "$" not in _br.replace("$workdir", ""),
+   "brief DIRECTOR three phải có cast.tsx, lệnh render, khung 720x1280 và thay hết biến")
+ok("(edit ONLY shotlist.md three/cast.tsx agents/brief_common.md)" in _br.splitlines()[0], "tiêu đề DIRECTOR three sai")
+ok(agents.brief_files(_br.splitlines()[0]) == ["agents/brief_common.md", "shotlist.md", "three/cast.tsx"], "file DIRECTOR three sai")
+ok((_d / "agents" / "samples" / "s01.tsx").is_file() and (_d / "agents" / "samples" / "cast.tsx").is_file()
+   and not list((_d / "agents" / "samples").glob("shot_*.py")), "mẫu three phải là .tsx, không có shot Blender")
+ok((_d / "agents" / "API3D.md").read_text(encoding="utf-8").count("Actor") >= 2 and not (_d / "agents" / "KITS.md").exists(),
+   "phải có API3D.md, không có KITS.md")
+ok("Actor = (a: ActorProps)" in three_api.catalogue(), "catalogue phải có chữ ký Actor")
+# tập dài three: make_wide chỉ sửa make_captions.py, không đòi lib.py
+_lib0 = (_d / "lib.py").read_text(encoding="utf-8")
+(_d / "make_captions.py").write_text("'PlayResX: 540', 'PlayResY: 960'\nCap,Segoe UI Black,72,\npos(270,640)\n", encoding="utf-8")
+ok(pipeline.make_wide("th1") == ["make_captions.py"] and (_d / "lib.py").read_text(encoding="utf-8") == _lib0,
+   "make_wide three chỉ sửa make_captions.py")
+# series: DIRECTOR three nhận lời gọi <Actor> từ trường three
+_bb = {"title": "Nhà X", "premise": "p", "cast": [{"key": "bo", "name": "Bố", "role": "bố", "personality": "vui", "char": "char(name, loc, rotz)",
+       "look": "", "three": {"look": {"shirt": "#000000"}, "scale": 0.8, "acc": {"cape": {}}}}], "places": [{"key": "nha", "name": "Nhà", "desc": "d"}], "gags": []}
+_blk = _series.block(_bb, 2, "DIRECTOR", "three")
+ok('<Actor look={{"shirt": "#000000"}} scale={0.8} acc={{"cape": {}}}' in _blk and "three/cast.tsx" in _blk, f"block three sai: {_blk[:300]}")
+ok("char(name, loc, rotz)" in _series.block(_bb, 2, "DIRECTOR"), "block Blender giữ lời gọi char()")
+_bad = json.loads(json.dumps(_bb))
+_bad["cast"][0]["three"] = {"look": {}, "scale": 9}
+raises(ProjectError, _series.validate, _bad, "x")
+_bad["cast"][0]["three"] = {"look": {}, "pose": 1}
+raises(ProjectError, _series.validate, _bad, "x")
+ok(_series.validate(_bb, "x")["cast"][0]["three"]["scale"] == 0.8, "bible giữ trường three hợp lệ")
+# render test / full bằng renderer giả (đúng định dạng dòng log của robo_render.mjs)
+_fake_r = TMP / "fake_render.py"
+_fake_r.write_text('''import sys, pathlib
+args = sys.argv[1:]
+out = pathlib.Path(args[args.index("--out") + 1])
+out.mkdir(parents=True, exist_ok=True)
+proj, mode, res = args[0], args[1], args[2]
+(out / "args.txt").write_text(" ".join(args), encoding="utf-8")
+if mode == "test":
+    for s in args[3].split(","):
+        print("built " + s, flush=True)
+        if s == "s02":
+            print("!!! FAILED s02", flush=True)
+            print("  s02.tsx:3:1 error TS1005", flush=True)
+        else:
+            (out / f"test_{s}.png").write_bytes(b"png")
+            print("rendered " + s, flush=True)
+else:
+    for i in range(1, 5):
+        (out / f"{i:04d}.png").write_bytes(b"png")
+        print(f"Saved: '{out.as_posix()}/{i:04d}.png'", flush=True)
+    print("DONE", flush=True)
+''', encoding="utf-8")
+_node0, _rend0 = jobs.NODE, jobs.THREE_RENDER
+jobs.NODE, jobs.THREE_RENDER = sys.executable, _fake_r
+try:
+    (_d / "build2.py").write_text("DUR = 0.1\n", encoding="utf-8")
+    _tj = REAL_START_TEST("th1", ["s01", "s02"], 40)
+    _wait(_tj)
+    ok(_tj.status == "done" and _tj.rendered == ["s01"] and "s02" in _tj.failed and "TS1005" in _tj.failed["s02"],
+       f"test three: {_tj.status} {_tj.rendered} {_tj.failed}")
+    ok((state_dir("th1") / "test" / "test_s01.png").is_file(), "ảnh test three phải ở state/test/test_sNN.png")
+    _a = (state_dir("th1") / "test" / "args.txt").read_text(encoding="utf-8")
+    ok(_a.endswith("test 40 s01,s02 --out " + str(state_dir("th1") / "test")), f"lệnh test three sai: {_a}")
+    _fj = REAL_START_FULL("th1", 100, "frames")
+    _wait(_fj)
+    ok(_fj.status == "done" and _fj.done == 4 and _fj.params["procs"] == 1, f"full three: {_fj.status} {_fj.done} {_fj.params}")
+    ok(sorted(p.name for p in (_d / "frames").glob("*.png")) == ["0001.png", "0002.png", "0003.png", "0004.png"], "khung three phải 0001.png…")
+    ok("anim 100 --out" in (_d / "frames" / "args.txt").read_text(encoding="utf-8"), "lệnh full three sai")
+finally:
+    jobs.NODE, jobs.THREE_RENDER = _node0, _rend0
+_b0 = project_dir("thu")  # project Blender vẫn dùng lệnh Blender
+ok(jobs._render_cmd(_b0, TMP, "test", 40, ["s01"])[0] == jobs.BLENDER, "project Blender phải render bằng Blender")
+
 # ---------- xoá hẳn project ----------
 import remove  # noqa: E402
 from projects import ROBO_ROOT as _RR, STATE_ROOT as _SR  # noqa: E402

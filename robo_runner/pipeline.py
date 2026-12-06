@@ -27,9 +27,11 @@ import scaffold
 import scripttext
 import series
 import studio
+import three_api
 import tts
 from jobs import Busy, Full, Job
-from projects import PROJECT_RE, ROBO_ROOT, ProjectError, duration, project_dir, shots, state_dir
+from projects import (ENGINES, PROJECT_RE, ROBO_ROOT, ProjectError, duration, engine, project_dir, shot_file, shots,
+                      state_dir)
 from sheet import make_sheet
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -133,6 +135,7 @@ TEST_RES = 40
 WAIT_RETRY = 30  # giây: thử xếp lượt lại khi agent của project khác chiếm hết chỗ
 ROW_RE = re.compile(r"^\|\s*(\d{1,3})\s*\|", re.M)
 SHOT_FILE_RE = re.compile(r"shots/(s\d{2})\.py")
+SHOT_FILE_THREE_RE = re.compile(r"three/(s\d{2})\.tsx")
 
 _LOCK = threading.RLock()
 
@@ -161,10 +164,10 @@ def _save(project: str, s: dict) -> None:
 
 def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE,
          vibe: str = "", avoid: list[str] | None = None, series_name: str = "", episode: int = 0,
-         length: str = "short") -> dict:
+         length: str = "short", eng: str = "blender") -> dict:
     return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note,
                                     "vibe": vibe, "avoid": list(avoid or []),
-                                    "series": series_name, "episode": episode, "length": length},
+                                    "series": series_name, "episode": episode, "length": length, "engine": eng},
             "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
@@ -240,7 +243,7 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine") if isinstance(x.get(k), str)}
     if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
         out["episode"] = x["episode"]
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
@@ -540,7 +543,7 @@ def next_episode(project: str, name: str) -> int:
 
 def _series_block(project: str, who: str) -> str:
     x = series_of(project)
-    return series.block(x[0], x[1], who) if x else ""
+    return series.block(x[0], x[1], who, engine(project_dir(project))) if x else ""
 
 
 # ---------- tập dài (3–5 phút, khung ngang 16:9) ----------
@@ -568,6 +571,8 @@ def make_wide(project: str, strict: bool = True) -> list[str]:
     done = []
     lib = d / "lib.py"
     t = lib.read_text(encoding="utf-8") if lib.is_file() else ""
+    if engine(d) == "three":  # three.js tự đặt khung 1280x720 theo story.json; lib.py (Blender) không dùng
+        t = RES_WIDE
     if RES_VERT_RE.search(t):
         _write_text(lib, RES_VERT_RE.sub(RES_WIDE, t))
         done.append("lib.py")
@@ -817,6 +822,19 @@ def _samples(project: str) -> None:
         shutil.copyfile(src / "shots" / f"{x}.py", out / f"shot_{x}.py")
 
 
+THREE_SAMPLES = TEMPLATES / "three"
+
+
+def _samples_three(project: str) -> None:
+    """Mẫu định dạng cho engine three.js (shotlist, brief, cast.tsx, vài file shot .tsx) vào agents/samples/."""
+    out = project_dir(project) / "agents" / "samples"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    for f in sorted(THREE_SAMPLES.glob("*")):
+        if f.is_file():
+            shutil.copyfile(f, out / f.name)
+
+
 def kit_catalogue(d: Path) -> str:
     """Danh mục hàm/hằng của shots/kit_*.py (chữ ký + dòng đầu docstring) để DIRECTOR khỏi phải đọc/grep từng kit."""
     out = ["# shots/kit_*.py + cam.py catalogue (auto-extracted; `from shots.kit_x import name`, `import cam`). Private helpers (_x) omitted.",
@@ -871,12 +889,24 @@ def _run_direct(project: str, s: dict) -> None:
         raise ProjectError("Không đọc được DUR trong build2.py")
     for b in _scene_briefs(project):  # brief cũ của lần DIRECTOR trước
         b.unlink()
-    _samples(project)
-    write_kits(project)
+    three = engine(d) == "three"
+    if three:
+        _samples_three(project)
+        (d / "three").mkdir(exist_ok=True)
+        _write_text(d / "agents" / "API3D.md", three_api.catalogue() + "\n")
+    else:
+        _samples(project)
+        write_kits(project)
     if is_long(project):
         make_wide(project)
-    _brief(project, "director.md", name=DIRECTOR, seconds=f"{dur:g}", n_shots=n_shots(project, dur),
-           blender=str(jobs.BLENDER).replace("\\", "/"), vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR))
+    w, h = (1280, 720) if is_long(project) else (720, 1280)
+    _brief(project, "director_three.md" if three else "director.md", name=DIRECTOR, seconds=f"{dur:g}",
+           n_shots=n_shots(project, dur), blender=str(jobs.BLENDER).replace("\\", "/"),
+           node=str(jobs.NODE).replace("\\", "/"), render=str(jobs.THREE_RENDER).replace("\\", "/"),
+           frame=f"{w}x{h}", aspect="horizontal 16:9" if is_long(project) else "vertical 9:16",
+           safe=("the upper 55% of the frame (captions sit at 60–72% height)" if not is_long(project) else
+                 "the upper 70% of the frame (captions sit near 78–90% height)"),
+           vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR))
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
@@ -901,17 +931,21 @@ def direction_problems(project: str) -> tuple[list[str], dict[str, list[str]]]:
     want = [f"s{n:02d}" for n in nums if n <= 99]
     if not (d / "agents" / "brief_common.md").is_file():
         probs.append("Thiếu agents/brief_common.md")
+    three = engine(d) == "three"
+    rx, pat = (SHOT_FILE_THREE_RE, "three/sNN.tsx") if three else (SHOT_FILE_RE, "shots/sNN.py")
+    if three and not (d / "three" / "cast.tsx").is_file():
+        probs.append("Thiếu three/cast.tsx (DIRECTOR phải viết dàn diễn viên dùng chung)")
     owner: dict[str, str] = {}
     plan: dict[str, list[str]] = {}
     for b in _scene_briefs(project):
         name = b.stem[6:]
         files = agents.brief_files(agents._title(b))
         if not files:
-            probs.append(f"brief_{name}.md: tiêu đề thiếu '(create ONLY these shots/sNN.py files)' hoặc danh sách shot")
+            probs.append(f"brief_{name}.md: tiêu đề thiếu '(create ONLY these {pat} files)' hoặc danh sách shot")
             continue
-        if bad := [f for f in files if not SHOT_FILE_RE.fullmatch(f)]:
+        if bad := [f for f in files if not rx.fullmatch(f)]:
             probs.append(f"brief_{name}.md: file không phải shot: {', '.join(bad)}")
-        sh = [m.group(1) for f in files if (m := SHOT_FILE_RE.fullmatch(f))]
+        sh = [m.group(1) for f in files if (m := rx.fullmatch(f))]
         if len(sh) > MAX_SHOTS_PER_AGENT:
             probs.append(f"brief_{name}.md: {len(sh)} shot (tối đa {MAX_SHOTS_PER_AGENT})")
         for x in sh:
@@ -1004,7 +1038,7 @@ def _run_scenes(project: str, s: dict) -> None:
     for a in sc["agents"].values():
         if a["status"] == "ok":
             continue
-        if all((d / "shots" / f"{x}.py").is_file() for x in a["shots"]):
+        if all(shot_file(d, x).is_file() for x in a["shots"]):
             # đã có đủ file shot (agent lỗi sau khi ghi xong, hoặc user chạy tay ở tab Agent): không chạy đè
             a.update(status="ok", job=None, error=None, relaunch=0,
                      note="Đã có đủ file shot → coi như xong (không chạy lại)")
@@ -1096,7 +1130,7 @@ def _scene_end(project: str, name: str, job: Job) -> None:
                 _save(project, s)
                 return
             a.update(status="failed", error=job.message + (f" (đã tự chạy lại {n} lần vì lỗi proxy)" if n else ""))
-        elif missing := [x for x in a["shots"] if not (d / "shots" / f"{x}.py").is_file()]:
+        elif missing := [x for x in a["shots"] if not shot_file(d, x).is_file()]:
             n = a.get("relaunch", 0)
             if n < SCENE_RELAUNCH and not sc_cancelled(s):
                 a.update(status="pending", job=None, error=None, relaunch=n + 1,
@@ -1745,8 +1779,10 @@ def view(project: str) -> dict:
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
           voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "",
-          length: str = "short") -> dict:
+          length: str = "short", eng: str = "blender") -> dict:
     d = project_dir(project)
+    if eng not in ENGINES:
+        raise ProjectError("Engine phải là " + " hoặc ".join(ENGINES))
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
     if voice not in VOICES:
@@ -1778,9 +1814,11 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
         episode = next_episode(project, series_name) if series_name else 0
-        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode, length)
+        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode, length, eng)
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
+        if eng != "blender":
+            _write_story(project, engine=eng)  # ghi trước: make_wide / series / brief đọc engine từ story.json
         if series_name:
             _write_story(project, series=series_name, episode=episode)
         if length == "long":

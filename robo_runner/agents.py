@@ -30,12 +30,13 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
 # có trong run_agent.sh bản mới (effort + Kiro qua bộ theo dõi lỗi + model dự phòng Gemini chạy bằng agy)
-RUNNER_MARK = "AGY_FALLBACK"
+RUNNER_MARK = "NODE_ALLOW"
 # sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a, bản KIRO_WATCH dự phòng qua CLIProxy):
 # được thay bằng bản mới
 OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e",
                "3b5b34f2704dc8e76c77ec977e4770e6c632d83b321611eedb53e498b55159b8",
-               "f00223530bae536605cd59c38f3ff0f3a051bb09c185956b0d14286110b46e73"}
+               "f00223530bae536605cd59c38f3ff0f3a051bb09c185956b0d14286110b46e73",
+               "d2686e110cd7f1882c5c053d73ac436ed19f6e41b58a97bc468df3795937f8ae"}  # bản AGY_FALLBACK (32345cb)
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 
@@ -106,7 +107,9 @@ def brief_files(title: str) -> list[str] | None:
         return None
     inner = m.group(1)
     files = [p for p in PATH_RE.findall(inner) if "NN" not in p]
-    if "sNN" in inner:  # "create ONLY these shots/sNN.py files" -> các shot ghi trong tiêu đề
+    if "three/sNN.tsx" in inner:  # engine three.js: "create ONLY these three/sNN.tsx files"
+        files += [f"three/{s}.tsx" for s in SHOT_TOKEN_RE.findall(title)]
+    elif "sNN" in inner:  # "create ONLY these shots/sNN.py files" -> các shot ghi trong tiêu đề
         files += [f"shots/{s}.py" for s in SHOT_TOKEN_RE.findall(title)]
     return sorted(set(files))
 

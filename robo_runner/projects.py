@@ -45,7 +45,26 @@ def total_frames(d: Path) -> int | None:
     return int(round(dur * FPS)) + 1 if dur else None  # = T(DUR) trong lib.py
 
 
+ENGINES = ("blender", "three")
+
+
+def engine(d: Path) -> str:
+    """Engine dựng hình của project (story.json "engine"): "blender" (mặc định) hoặc "three" (three.js/Remotion)."""
+    try:
+        x = json.loads((d / "story.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "blender"
+    return "three" if isinstance(x, dict) and x.get("engine") == "three" else "blender"
+
+
+def shot_file(d: Path, shot: str, eng: str | None = None) -> Path:
+    """File của một shot: shots/sNN.py (Blender) hoặc three/sNN.tsx (three.js)."""
+    return d / "three" / f"{shot}.tsx" if (eng or engine(d)) == "three" else d / "shots" / f"{shot}.py"
+
+
 def shots(d: Path) -> list[str]:
+    if engine(d) == "three":
+        return sorted(p.stem for p in (d / "three").glob("s[0-9][0-9].tsx"))
     return sorted(p.stem for p in (d / "shots").glob("s[0-9][0-9].py"))
 
 

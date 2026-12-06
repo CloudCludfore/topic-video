@@ -82,10 +82,13 @@ def validate(data, name: str) -> dict:
         call = _text(c.get("char"), f"cast[{i}].char", 400)
         if not CHAR_RE.match(call) or not call.endswith(")") or "\n" in call:
             raise ProjectError(f"cast[{i}].char phải là một dòng bắt đầu bằng char(name, loc, rotz…)")
-        out["cast"].append({"key": key, "name": _text(c.get("name"), f"cast[{i}].name", 40),
-                            "role": _text(c.get("role"), f"cast[{i}].role", 120),
-                            "personality": _text(c.get("personality"), f"cast[{i}].personality"),
-                            "char": call, "look": _text(c.get("look"), f"cast[{i}].look", required=False)})
+        item = {"key": key, "name": _text(c.get("name"), f"cast[{i}].name", 40),
+                "role": _text(c.get("role"), f"cast[{i}].role", 120),
+                "personality": _text(c.get("personality"), f"cast[{i}].personality"),
+                "char": call, "look": _text(c.get("look"), f"cast[{i}].look", required=False)}
+        if c.get("three") is not None:
+            item["three"] = _three(c["three"], i)
+        out["cast"].append(item)
     places = data.get("places")
     if not isinstance(places, list) or not 1 <= len(places) <= MAX_PLACES:
         raise ProjectError(f"places phải có 1–{MAX_PLACES} bối cảnh")
@@ -171,8 +174,37 @@ def hashtag(b: dict) -> str:
     return "#" + re.sub(r"[^a-z0-9]", "", t.lower())
 
 
-def block(b: dict, episode: int, who: str) -> str:
-    """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER."""
+THREE_KEYS = {"look", "scale", "acc"}
+MAX_THREE = 1500
+
+
+def _three(v, i: int) -> dict:
+    """Tạo hình cho engine three.js: {"look": {...Look}, "scale": 0.8, "acc": {...}} (props của <Actor>)."""
+    if not isinstance(v, dict) or not isinstance(v.get("look"), dict) or set(v) - THREE_KEYS:
+        raise ProjectError(f"cast[{i}].three phải là object {{look, scale?, acc?}}")
+    sc = v.get("scale", 1)
+    if not isinstance(sc, (int, float)) or isinstance(sc, bool) or not 0.3 <= sc <= 1.5:
+        raise ProjectError(f"cast[{i}].three.scale phải trong 0.3–1.5")
+    if "acc" in v and not isinstance(v["acc"], dict):
+        raise ProjectError(f"cast[{i}].three.acc phải là object")
+    if len(json.dumps(v, ensure_ascii=False)) > MAX_THREE:
+        raise ProjectError(f"cast[{i}].three dài quá {MAX_THREE} ký tự")
+    return v
+
+
+def three_call(c: dict) -> str:
+    """Lời gọi <Actor> (JSX) của một vai, dựng từ trường "three" của bible."""
+    t = c["three"]
+    parts = [f"look={{{json.dumps(t['look'], ensure_ascii=False)}}}"]
+    if "scale" in t:
+        parts.append(f"scale={{{t['scale']:g}}}")
+    if t.get("acc"):
+        parts.append(f"acc={{{json.dumps(t['acc'], ensure_ascii=False)}}}")
+    return "<Actor " + " ".join(parts) + " … />"
+
+
+def block(b: dict, episode: int, who: str, engine: str = "blender") -> str:
+    """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER; engine của project (DIRECTOR three.js dùng cast three)."""
     cast = "\n".join(f"- {c['name']} ({c['role']}): {c['personality']}" for c in b["cast"])
     places = "\n".join(f"- {p['key']}: {p['name']} — {p['desc']}" for p in b["places"])
     gags = "\n".join(f"- {g}" for g in b["gags"]) or "- (none yet)"
@@ -188,6 +220,17 @@ def block(b: dict, episode: int, who: str) -> str:
                 + (f"Series rules: {b['rules']}\n" if b.get("rules") else "")
                 + "- The episode is a complete story on its own: a new viewer must understand it without any "
                 "earlier episode.\n- The story must be new: never retell the plot of an earlier episode.\n\n")
+    if who == "DIRECTOR" and engine == "three":
+        calls = "\n".join(
+            f"- **{c['name']}** (key `{c['key']}`): "
+            + (f"`{three_call(c)}`" if c.get("three") else "(no three.js look yet: build a Look from the description)")
+            + (f" — {c['look']}" if c.get("look") else "") for c in b["cast"])
+        return ("\n## Series cast (fixed between episodes)\n"
+                f"This video is episode {episode} of the series \"{b['title']}\". Viewers must recognise the same "
+                "characters in every episode, so three/cast.tsx MUST export one component per character built from "
+                "EXACTLY these props (same look, scale and accessories); only an outfit change the script itself "
+                f"asks for is allowed, and it must be written in the cast section of shotlist.md.\n{calls}\n"
+                f"Fixed places (build them the same way in every episode):\n{places}\n")
     if who == "DIRECTOR":
         calls = "\n".join(f"- **{c['name']}**: `{c['char']}`" + (f" — {c['look']}" if c.get("look") else "")
                           for c in b["cast"])
