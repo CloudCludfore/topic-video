@@ -1,0 +1,184 @@
+// Render shot three.js của một project robo (engine "three"). Chạy trên host (GPU), cwd bất kỳ.
+//
+//   node scripts/robo_render.mjs <project_dir> test <res%> <s01,s02|all> --out <dir>   → <dir>/test_sNN.png
+//   node scripts/robo_render.mjs <project_dir> anim <res%> --out <frames_dir>          → <frames_dir>/0001.png …
+//
+// Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720).
+// Chép shot vào src/three/robo/<project>/ (gitignore), typecheck (shot lỗi type → thay bằng shot đỏ + báo lỗi),
+// bundle MỘT lần rồi render. Dòng in ra theo đúng định dạng Blender mà robo_runner/jobs.py đang đọc:
+//   "built sNN", "rendered sNN", "!!! FAILED sNN" (+ chi tiết), "Saved: '<dir>/NNNN.png'".
+import { bundle } from "@remotion/bundler";
+import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REMOTION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const LIB = path.join(REMOTION, "src", "three", "lib");
+const FPS = 30;
+const SHOT_RE = /^s\d{2}\.tsx$/;
+const say = (s) => process.stdout.write(s + "\n");
+const fail = (msg) => {
+  say(`ERROR: ${msg}`);
+  process.exit(1);
+};
+
+const argv = process.argv.slice(2);
+const outIdx = argv.indexOf("--out");
+const out = outIdx >= 0 ? path.resolve(argv[outIdx + 1] ?? "") : null;
+const pos = outIdx >= 0 ? argv.slice(0, outIdx).concat(argv.slice(outIdx + 2)) : argv;
+const [projArg, mode, resArg, only] = pos;
+if (!projArg || !["test", "anim"].includes(mode) || !out) fail("dùng: robo_render.mjs <project_dir> test|anim <res%> [shots] --out <dir>");
+const proj = path.resolve(projArg);
+const name = path.basename(proj);
+if (!/^[A-Za-z0-9_-]+$/.test(name)) fail(`tên project lạ: ${name}`);
+const scale = Math.min(1, Math.max(0.1, Number(resArg || 100) / 100));
+
+const dur = Number((/^DUR\s*=\s*([\d.]+)/m.exec(fs.readFileSync(path.join(proj, "build2.py"), "utf8")) || [])[1]);
+if (!dur) fail("không đọc được DUR trong build2.py");
+let story = {};
+try {
+  story = JSON.parse(fs.readFileSync(path.join(proj, "story.json"), "utf8"));
+} catch {
+  story = {};
+}
+const long = story.length === "long";
+const [W, H] = long ? [1280, 720] : [720, 1280];
+const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 0)
+
+const srcDir = path.join(proj, "three");
+const files = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter((f) => SHOT_RE.test(f)).sort() : [];
+if (!files.length) fail("chưa có three/sNN.tsx nào");
+const ids = files.map((f) => f.slice(0, 3));
+
+// ---------- chép vào workspace + typecheck ----------
+const work = path.join(REMOTION, "src", "three", "robo", name);
+fs.rmSync(work, { recursive: true, force: true });
+fs.mkdirSync(work, { recursive: true });
+const times = {};
+for (const f of files) {
+  const text = fs.readFileSync(path.join(srcDir, f), "utf8");
+  fs.writeFileSync(path.join(work, f), text);
+  const a = /\ba\s*:\s*(-?[\d.]+)/.exec(text);
+  const b = /\bb\s*:\s*(-?[\d.]+)/.exec(text);
+  times[f.slice(0, 3)] = a && b ? [Number(a[1]), Number(b[1])] : null;
+}
+const rel = (p) => path.relative(work, p).split(path.sep).join("/");
+fs.writeFileSync(
+  path.join(work, "tsconfig.json"),
+  JSON.stringify(
+    {
+      compilerOptions: {
+        target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: false, skipLibCheck: true,
+        noEmit: true, baseUrl: ".", paths: { "@robo3d": [rel(path.join(LIB, "index.ts"))] }, types: [],
+      },
+      files: [...files, rel(path.join(REMOTION, "src", "three", "Engine.tsx"))],
+    },
+    null,
+    1,
+  ),
+);
+const tsErrors = {};
+try {
+  execFileSync(process.execPath, [path.join(REMOTION, "node_modules", "typescript", "bin", "tsc"), "-p", path.join(work, "tsconfig.json")], {
+    cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  });
+} catch (e) {
+  const text = `${e.stdout ?? ""}${e.stderr ?? ""}`;
+  for (const ln of text.split(/\r?\n/)) {
+    const m = /^(s\d{2})\.tsx\((\d+),(\d+)\): (error .*)$/.exec(ln.trim());
+    if (m) (tsErrors[m[1]] ??= []).push(`${m[1]}.tsx:${m[2]}:${m[3]} ${m[4]}`);
+  }
+  if (!Object.keys(tsErrors).length && text.trim()) say(`tsc: ${text.trim().split(/\r?\n/).slice(0, 10).join(" | ")}`);
+}
+for (const id of ids) if (!times[id] && !tsErrors[id]) tsErrors[id] = [`${id}.tsx: thiếu a/b dạng số (export default { a: 1.2, b: 3.4, … })`];
+
+const good = ids.filter((id) => !tsErrors[id]);
+const lines = [
+  'import { Composition, registerRoot } from "remotion";',
+  'import { Engine, type NamedShot } from "../../Engine";',
+  ...good.map((id) => `import ${id} from "./${id}";`),
+  "const CAM = { p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3], lens: 30 } as const;",
+  "const broken = (id: string, a: number, b: number): NamedShot => ({ id, a, b, cam: { ...CAM, p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3] }, render: () => { throw new Error(`${id}: lỗi typecheck`); } });",
+  "const SHOTS: NamedShot[] = [",
+  ...ids
+    .map((id) => (tsErrors[id] ? (times[id] ? `  broken("${id}", ${times[id][0]}, ${times[id][1]}),` : null) : `  { ...${id}, id: "${id}" },`))
+    .filter(Boolean),
+  "].sort((x, y) => x.a - y.a);",
+  "const Comp = () => <Engine shots={SHOTS} />;",
+  `registerRoot(() => <Composition id="Robo" component={Comp} fps={${FPS}} width={${W}} height={${H}} durationInFrames={${total}} />);`,
+];
+fs.writeFileSync(path.join(work, "index.tsx"), lines.join("\n") + "\n");
+
+// ---------- bundle + render ----------
+const chromiumOptions = { gl: "angle" };
+let serveUrl;
+try {
+  serveUrl = await bundle({
+    entryPoint: path.join(work, "index.tsx"),
+    webpackOverride: (c) => ({ ...c, resolve: { ...c.resolve, alias: { ...(c.resolve?.alias ?? {}), "@robo3d": path.join(LIB, "index.ts") } } }),
+  });
+} catch (e) {
+  fail(`bundle lỗi: ${String(e?.message ?? e).split("\n").slice(0, 12).join(" | ")}`);
+}
+const composition = await selectComposition({ serveUrl, id: "Robo", inputProps: {}, chromiumOptions });
+fs.mkdirSync(out, { recursive: true });
+
+const failedLog = {}; // shot → lỗi runtime bắt được qua console
+const onBrowserLog = (log) => {
+  const m = /!!! FAILED (s\d{2}): ([\s\S]*)/.exec(log.text ?? "");
+  if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
+};
+const reportFailed = (id, detail) => {
+  say(`!!! FAILED ${id}`);
+  for (const ln of String(detail).split(/\r?\n/).slice(0, 30)) say(`  ${ln}`);
+};
+
+if (mode === "test") {
+  const want = !only || only === "all" ? ids : only.split(",").map((s) => s.trim()).filter(Boolean);
+  const browser = await openBrowser("chrome", { chromiumOptions });
+  try {
+    for (const id of want) {
+      if (!ids.includes(id)) {
+        reportFailed(id, `không có three/${id}.tsx`);
+        continue;
+      }
+      say(`built ${id}`);
+      if (tsErrors[id]) {
+        reportFailed(id, tsErrors[id].join("\n"));
+        continue;
+      }
+      const [a, b] = times[id];
+      const frame = Math.min(total - 1, Math.max(0, Math.round(((a + b) / 2) * FPS)));
+      try {
+        await renderStill({ composition, serveUrl, output: path.join(out, `test_${id}.png`), frame, scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, onBrowserLog, overwrite: true, logLevel: "error" });
+      } catch (e) {
+        failedLog[id] ??= String(e?.message ?? e);
+      }
+      if (failedLog[id]) reportFailed(id, failedLog[id]);
+      else say(`rendered ${id}`);
+    }
+  } finally {
+    await browser.close({ silent: true });
+  }
+} else {
+  for (const [id, errs] of Object.entries(tsErrors)) reportFailed(id, errs.join("\n"));
+  const tmp = path.join(out, ".robo_render");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const pad = (n) => String(n).padStart(4, "0");
+  await renderFrames({
+    composition, serveUrl, outputDir: tmp, inputProps: {}, imageFormat: "png", scale, chromiumOptions, onBrowserLog, logLevel: "error",
+    concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
+    onStart: () => say(`built all (${total} khung, ${composition.width}x${composition.height})`),
+    onFrameUpdate: (_n, idx) => say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`),
+  });
+  for (const f of fs.readdirSync(tmp)) {
+    const m = /(\d+)\.png$/.exec(f);
+    if (m) fs.renameSync(path.join(tmp, f), path.join(out, `${pad(Number(m[1]) + 1)}.png`));
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  for (const [id, detail] of Object.entries(failedLog)) if (!tsErrors[id]) reportFailed(id, detail);
+  say("DONE");
+}
+process.exit(0);

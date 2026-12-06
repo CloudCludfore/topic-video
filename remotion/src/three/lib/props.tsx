@@ -1,7 +1,7 @@
 // Đạo cụ và hiệu ứng của tập: bút chì khổng lồ, tờ đề, sơ đồ cột, chữ bật, lấp lánh, zzz, mưa, sao, vụn tẩy...
 // Tất cả nhận t (giây, theo cả tập) hoặc tham số đã tính sẵn — không có trạng thái theo thời gian thực.
 import * as THREE from "three";
-import { Box, Label, R, type V3, clamp01, rng, smooth, textTexture } from "../kit";
+import { Box, Label, R, type V3, clamp01, rng, smooth } from "./kit";
 
 /** Bật nảy: 0 → 1.2 → 1 trong d giây từ t0. */
 export const pop = (t: number, t0: number, d = 0.3) => {
@@ -386,15 +386,6 @@ export const BookTower = ({ pos, n = 12 }: { pos: V3; n?: number }) => (
   </group>
 );
 
-/** Kính râm đen (gắn vào đầu, toạ độ cục bộ đầu). */
-export const Sunglasses = () => (
-  <group position={[0, 0.02, 0.62]}>
-    <Box size={[0.42, 0.24, 0.05]} pos={[-0.25, 0, 0]} color="#111114" r={0.06} />
-    <Box size={[0.42, 0.24, 0.05]} pos={[0.25, 0, 0]} color="#111114" r={0.06} />
-    <Box size={[0.2, 0.05, 0.05]} pos={[0, 0.06, 0]} color="#111114" r={0} />
-  </group>
-);
-
 /** Hộp nước cam có ống hút (cầm tay). */
 export const JuiceBox = () => (
   <group position={[0, -0.1, 0.25]}>
@@ -425,4 +416,3 @@ export const shake = (t: number, t0: number, t1: number, amp: number): V3 => {
 
 export const flutter = (t: number, period: number, amp: number, phase = 0) => Math.sin(((t * 30) / period) * Math.PI * 2 + phase) * amp;
 
-export { textTexture };

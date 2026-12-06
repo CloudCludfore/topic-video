@@ -1,6 +1,6 @@
 // Bối cảnh cố định của tập (toạ độ Blender trong shotlist, đổi bằng B()). Mỗi set tự mang đèn ngày/đêm.
 import * as THREE from "three";
-import { B, Box, Label, R, type V3, plastic, rng, useCanvasTexture } from "../kit";
+import { B, Box, Label, R, type V3, plastic, rng, useCanvasTexture } from "./kit";
 
 // ---------- vật liệu procedural ----------
 const usePlanks = (seed: number, hue = 28) =>
@@ -63,7 +63,7 @@ const Plane = ({ size, pos, rot, color, map, rough = 0.9 }: { size: [number, num
 );
 
 /** Phòng hộp: sàn + tường sau (y+), trái, phải, tường trước (y-) tuỳ chọn, trần. Kích thước theo Blender. */
-const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, ceiling = "#fbfbf6" }: {
+export const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, ceiling = "#fbfbf6" }: {
   hx: number; hy: number; h: number; wall: string; floor: THREE.Texture; back?: boolean; front?: boolean; ceiling?: string;
 }) => (
   <group>

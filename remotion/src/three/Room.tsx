@@ -1,5 +1,5 @@
 // Phòng khách ấm (tường be, sàn gỗ, sofa, bàn, cửa sổ, lịch "12") — toàn bộ dựng bằng code.
-import { Box, R, plastic, rng, useCanvasTexture } from "./kit";
+import { Box, R, plastic, rng, useCanvasTexture } from "./lib/kit";
 
 const WoodFloor = () => {
   const tex = useCanvasTexture(

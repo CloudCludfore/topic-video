@@ -1,17 +1,17 @@
 // 23 shot của "Chuyện nhà Bá Thước #1", chép theo shotlist.md của video_20261129_1121 (toạ độ Blender, thời gian tuyệt đối).
 import type { ReactNode } from "react";
-import { B, Box, R, type V3, clamp01, lerp, smooth } from "../kit";
-import type { Pose } from "../Roblox";
+import { B, Box, R, type V3, clamp01, lerp, smooth } from "../lib/kit";
+import type { Pose } from "../lib/Roblox";
 import { BaThuoc, Bi, Bo, CoGiao, Me, Notebook, OngBay, Sweat, Villager } from "./cast";
 import {
   BookTower, BroomHead, Confetti, Crumbs, DustPuffs, GiantPencil, JuiceBox, Paper, PopText, QMark, RainCloud, Rays, Sparkles,
-  Star, Sunglasses, Zzz, flutter, pop, shake,
-} from "./props";
-import { Bep, BepLights, Nha, NhaLights, Truong, TruongLights, Xom, XomLights } from "./sets";
+  Star, Zzz, flutter, pop, shake,
+} from "../lib/props";
+import { Sunglasses } from "../lib/actor";
+import { Bep, BepLights, Nha, NhaLights, Truong, TruongLights, Xom, XomLights } from "../lib/sets";
 
 type BV = [number, number, number];
-export type Cam = { p0: BV; p1: BV; g0: BV; g1: BV; lens: number; orbit?: { c: BV; r: number; a0: number; a1: number; z0: number; z1: number } };
-export type Shot = { a: number; b: number; cam: Cam; shake?: (t: number) => V3; render: (t: number) => ReactNode };
+import type { Cam, Shot } from "../lib/shot";
 
 const wave = (t: number, frames: number, amp: number, ph = 0) => flutter(t, frames, amp, ph);
 const ramp = (t: number, t0: number, t1: number) => smooth((t - t0) / (t1 - t0));

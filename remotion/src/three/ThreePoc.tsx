@@ -5,8 +5,8 @@ import { useThree } from "@react-three/fiber";
 import { useLayoutEffect } from "react";
 import * as THREE from "three";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
-import { R, lerp, smooth, type V3 } from "./kit";
-import { type Look, type Pose, RobloxChar } from "./Roblox";
+import { R, lerp, smooth, type V3 } from "./lib/kit";
+import { type Look, type Pose, RobloxChar } from "./lib/Roblox";
 import { Room } from "./Room";
 
 const BA_THUOC: Look = {

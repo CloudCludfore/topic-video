@@ -10,3 +10,4 @@ remotion/node_modules/
 assets/music/_generated/
 assets/voice/ref.*
 .playwright-mcp/
+remotion/src/three/robo/
