@@ -12,6 +12,7 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
   - `modelfwd.trim_images`: hết ảnh cũ mà vẫn vượt ngưỡng thì bỏ các ảnh đầu của tin cuối, luôn giữ ảnh cuối cùng (dòng chữ nhắc Read lại từng ảnh một). Test mới.
 - **agy:** người dùng cho phép `command(*)` (agy 1.5 không khớp luật hẹp cho `node <script> …` dưới bất kỳ dạng nào). `run_agent.sh` mark `AGY_CMD_ALL`, quyền file vẫn chỉ trong project, vẫn không dùng `--dangerously-skip-permissions`; hash bản `AGY_PERMISSIONS` vào `OLD_RUNNERS`.
 - Test: 463 kiểm tra OK. Runner đã restart; chạy lại agent A–G của video_20261207_1058.
+- **Kết quả chạy lại:** cả 7 agent xong trên Kiro ngay lần thử 1 (7–16 phút, 19–85 lượt), không còn lỗi tool_result; 17/20 shot được sửa sau vòng xem dải 3 khung. Full render (preview) 75 s, compose 15 s → `output/robo/video_20261207_1058/preview.mp4`. Chưa ghi vào `frames/` / mp4 chính của project (chưa duyệt hình). Đường agy chưa được dùng thật lần nào sau khi có command(*).
 
 ---
 
