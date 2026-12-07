@@ -11,3 +11,4 @@ assets/music/_generated/
 assets/voice/ref.*
 .playwright-mcp/
 remotion/src/three/robo/
+remotion/out/

@@ -5,6 +5,15 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Bản thử "Roblox trau chuốt kiểu AAA" bằng WebGPU (spike, chưa vào pipeline)
+- **WebGPU trong Remotion:** Chrome rút gọn (headless shell) của Remotion thấy RTX 3080 nhưng `requestDevice` lỗi do thiếu `dxil.dll`. Trỏ `browserExecutable` sang Chrome đã cài (`C:/Program Files/Google/Chrome/Application/chrome.exe`) + `chromeMode: "chrome-for-testing"` + `gl: "angle"` thì chạy được (adapter nvidia/ampere). `gl: "vulkan"` không có adapter. Remotion có sẵn `ThreeWebGPUCanvas` (`@remotion/three/webgpu`). Kiểm bằng `remotion/scripts/spike/webgpu_probe.mjs`.
+- **Cảnh thử** `remotion/src/three/spike/Backyard.tsx` (+ `entry.tsx`, `scripts/spike/render_spike.mjs`): sân sau, Bố + Tũn diễn bằng `Actor`/`act` như cũ, hai bản:
+  - Before: `Engine` hiện tại (WebGL).
+  - After (WebGPU): `SkyMesh` (mây đứng yên — SkyMesh dùng đồng hồ thật cho mây), một mặt trời trùng hướng với trời, trời fill thấp, đèn viền sau lưng; 60k lá cỏ instanced có gió TSL theo `t` (thuộc tính `ipos` cho vị trí gốc); đất có nhiễu màu; cây thủ tục (thân, cành, 26 cụm tán); vật liệu nhựa → `MeshPhysicalNodeMaterial` clearcoat 0.18 + vi nhám; hậu kỳ `RenderPipeline`: MSAA 4×, GTAO, bloom chỉ phần rất sáng, Neutral tone mapping (AgX làm nhạt màu Roblox).
+- **Thời gian (720×1280, 120 khung):** Before 6,3 s, After 22,0 s (~3,5×). Ước tính Short 40 s: ~1 phút → ~4 phút. Ảnh tĩnh: 1,9 s → 6,5 s.
+- **Còn thiếu để vào pipeline:** Quality cũ (shader patch inverse-ACES cho Label/nền) chỉ chạy WebGL; Checker; cỏ/cây/trời thành component `@robo3d`; renderer phải dùng Chrome đã cài; vải tối vẫn hơi xám do fill trời. Ý tưởng theo skill pack scottstts, code tự viết (repo có phần GPL-3.0).
+- Kết quả: `remotion/out/spike/` (không commit).
+
 ## 2026-12-07 — Brief three.js thêm mục "Camera, light and props" (từ skill pack scottstts)
 - Hỏi lại thì skill đã cài hôm trước là **CloudAI-X/threejs-skills** (13 skill trong `~/.claude/skills`), không phải repo `scottstts/Threejs-Awesome-Graphics-Agent-Skills` người dùng muốn. Và agent cảnh chưa từng gọi skill nào (0 lần trong transcript video #5); agy cũng không đọc `~/.claude/skills`.
 - Đã tải repo scottstts (tarball 180 MB, chỉ giải nén file .md vào scratchpad, không chạy script nào, không cài vào `~/.claude/skills`). Repo thiên về đồ hoạ tả thực WebGPU/TSL (đại dương FFT, mây thể tích, vật liệu thủ tục…), phần lớn không hợp phong cách khối của mình.
