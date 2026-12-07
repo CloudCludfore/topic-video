@@ -1,6 +1,6 @@
 // Bộ dựng khối dùng chung cho cảnh three.js (bài thử): hộp bo cạnh, texture vẽ bằng canvas, PRNG cố định.
 // Mọi thứ phải tất định: không Math.random, không đồng hồ — Remotion chụp từng khung độc lập.
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
@@ -25,6 +25,29 @@ const roundedBox = (w: number, h: number, d: number, r: number) => {
     geoCache.set(key, g);
   }
   return g;
+};
+
+/** true khi shot đang render bằng engine WebGPU (EngineGPU bọc cảnh trong Provider). Bộ cảnh dùng để thêm chi tiết
+ *  chỉ WebGPU (nắng qua cửa sổ…) mà không đổi hình của project WebGL cũ. */
+export const GpuContext = createContext(false);
+export const useGpu = () => useContext(GpuContext);
+
+/** Loại bề mặt: engine WebGPU gắn vật liệu thủ tục theo loại (vân, độ nhám thay đổi); WebGL bỏ qua.
+ *  plaster = tường vữa, ceiling = trần, wood = sàn gỗ (có texture ván), tile = gạch men, fabric = vải bọc (sofa, đệm),
+ *  rug = thảm, woodgrain = đồ gỗ (bàn, ghế, cửa), metal = kim loại sơn. */
+export type Surface = "plaster" | "ceiling" | "wood" | "tile" | "fabric" | "rug" | "woodgrain" | "metal";
+
+const surfCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Vật liệu theo loại bề mặt (dùng chung theo màu). Trên WebGL trông như plastic(color, rough). */
+export const surface = (kind: Surface, color: string, rough = 0.5, metal = 0) => {
+  const key = `${kind}|${color}|${rough}|${metal}`;
+  let m = surfCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+    m.userData.surface = kind;
+    surfCache.set(key, m);
+  }
+  return m;
 };
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();

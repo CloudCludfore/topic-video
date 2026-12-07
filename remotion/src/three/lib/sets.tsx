@@ -1,7 +1,7 @@
 // Bối cảnh cố định của tập (toạ độ Blender trong shotlist, đổi bằng B()). Mỗi set tự mang đèn ngày/đêm.
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import * as THREE from "three";
-import { B, Box, Label, R, type V3, plastic, rng, useCanvasTexture } from "./kit";
+import { B, Box, Label, R, type Surface, type V3, plastic, rng, surface, useCanvasTexture, useGpu } from "./kit";
 
 // ---------- vật liệu procedural ----------
 const usePlanks = (seed: number, hue = 28) =>
@@ -55,27 +55,33 @@ const useChecker = (a: string, b: string, n: number, rep: [number, number]) =>
     rep,
   );
 
-/** Mặt phẳng tường/sàn theo toạ độ three. */
-const Plane = ({ size, pos, rot, color, map, rough = 0.9 }: { size: [number, number]; pos: V3; rot: V3; color?: string; map?: THREE.Texture; rough?: number }) => (
+// userData cố định theo loại bề mặt (cùng một object mỗi lần render: R3F không gán lại, engine WebGPU đọc loại)
+const SURF = Object.fromEntries(
+  (["plaster", "ceiling", "wood", "tile", "fabric", "rug", "woodgrain", "metal"] as Surface[]).map((k) => [k, { surface: k }]),
+) as Record<Surface, { surface: Surface }>;
+
+/** Mặt phẳng tường/sàn theo toạ độ three. surf: loại bề mặt cho engine WebGPU. */
+const Plane = ({ size, pos, rot, color, map, rough = 0.9, surf }: { size: [number, number]; pos: V3; rot: V3; color?: string; map?: THREE.Texture; rough?: number; surf?: Surface }) => (
   <mesh position={pos} rotation={rot} receiveShadow>
     <planeGeometry args={size} />
-    <meshStandardMaterial color={color ?? "#ffffff"} map={map} roughness={rough} />
+    <meshStandardMaterial color={color ?? "#ffffff"} map={map} roughness={rough} userData={surf ? SURF[surf] : undefined} />
   </mesh>
 );
 
 /** Phòng hộp: sàn + tường sau (y+), trái, phải, tường trước (y-) tuỳ chọn, trần. Kích thước theo Blender. */
-export const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, ceiling = "#fbfbf6" }: {
+export const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, ceiling = "#fbfbf6", floorSurf = "wood" }: {
   hx: number; hy: number; h: number; wall: string; floor: THREE.Texture; back?: boolean; front?: boolean; ceiling?: string;
+  floorSurf?: Surface;
 }) => (
   <group>
-    <Plane size={[hx * 2, hy * 2]} pos={[0, 0, 0]} rot={[-Math.PI / 2, 0, 0]} map={floor} rough={0.6} />
-    {back && <Plane size={[hx * 2, h]} pos={[0, h / 2, -hy]} rot={[0, 0, 0]} color={wall} />}
-    {front && <Plane size={[hx * 2, h]} pos={[0, h / 2, hy]} rot={[0, Math.PI, 0]} color={wall} />}
-    <Plane size={[hy * 2, h]} pos={[-hx, h / 2, 0]} rot={[0, Math.PI / 2, 0]} color={wall} />
-    <Plane size={[hy * 2, h]} pos={[hx, h / 2, 0]} rot={[0, -Math.PI / 2, 0]} color={wall} />
+    <Plane size={[hx * 2, hy * 2]} pos={[0, 0, 0]} rot={[-Math.PI / 2, 0, 0]} map={floor} rough={0.6} surf={floorSurf} />
+    {back && <Plane size={[hx * 2, h]} pos={[0, h / 2, -hy]} rot={[0, 0, 0]} color={wall} surf="plaster" />}
+    {front && <Plane size={[hx * 2, h]} pos={[0, h / 2, hy]} rot={[0, Math.PI, 0]} color={wall} surf="plaster" />}
+    <Plane size={[hy * 2, h]} pos={[-hx, h / 2, 0]} rot={[0, Math.PI / 2, 0]} color={wall} surf="plaster" />
+    <Plane size={[hy * 2, h]} pos={[hx, h / 2, 0]} rot={[0, -Math.PI / 2, 0]} color={wall} surf="plaster" />
     <mesh position={[0, h, 0]} rotation={[Math.PI / 2, 0, 0]}>
       <planeGeometry args={[hx * 2, hy * 2]} />
-      <meshStandardMaterial color={ceiling} emissive={ceiling} emissiveIntensity={0.35} roughness={0.9} />
+      <meshStandardMaterial color={ceiling} emissive={ceiling} emissiveIntensity={0.35} roughness={0.9} userData={SURF.ceiling} />
     </mesh>
     {/* chân tường */}
     <Box size={[hx * 2, 0.35, 0.1]} pos={[0, 0.17, -hy + 0.05]} color="#8a5a34" r={0.02} shadow={false} />
@@ -85,12 +91,19 @@ export const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, 
 );
 
 // ---------- đèn ----------
-export const DayLights = ({ key1 = B(5, -9, 11), warm = "#fff1dc", amb = 1.35 }: { key1?: V3; warm?: string; amb?: number }) => (
+export const DayLights = ({ key1, warm = "#fff1dc", amb = 1.35 }: { key1?: V3; warm?: string; amb?: number }) => {
+  // WebGPU: ít ánh sáng hắt đều (trời) hơn, đèn chính mạnh hơn → có hướng sáng, khối và độ tương phản như ảnh chụp
+  // (skill lighting-and-gi: tỉ lệ key/fill rõ ràng, không "phẳng như trời âm u"). WebGL giữ nguyên như cũ.
+  const gpu = useGpu();
+  // đèn chính mặc định: WebGL chéo trước-phải như cũ; WebGPU chiếu ngang từ phía +X (phía cửa sổ của các set) cho
+  // khối có sáng/tối rõ thay vì rọi thẳng từ phía camera
+  key1 ??= gpu ? B(13, -2, 9) : B(5, -9, 11);
+  return (
   <>
-    <hemisphereLight args={["#fff8ee", "#b98a5e", amb]} />
+    <hemisphereLight args={["#fff8ee", "#b98a5e", gpu ? amb * 0.35 : amb]} />
     <directionalLight
       position={key1}
-      intensity={2.2}
+      intensity={gpu ? 4.2 : 2.2}
       color={warm}
       castShadow
       shadow-mapSize={[2048, 2048]}
@@ -102,9 +115,10 @@ export const DayLights = ({ key1 = B(5, -9, 11), warm = "#fff1dc", amb = 1.35 }:
       shadow-camera-bottom={-14}
       shadow-camera-far={60}
     />
-    <directionalLight position={B(-8, -6, 6)} intensity={0.6} color="#dfe9ff" />
+    <directionalLight position={B(-8, -6, 6)} intensity={gpu ? 0.45 : 0.6} color="#dfe9ff" />
   </>
-);
+  );
+};
 
 export const NightLights = ({ lamps }: { lamps: { at: V3; power?: number; color?: string; shadow?: boolean }[] }) => (
   <>
@@ -183,8 +197,31 @@ export const WindowPane = ({ night, size, pos, rot }: { night?: boolean; size: [
   });
   const frame = plastic("#fbf7ef", 0.4);
   const [w, h] = size;
+  const gpu = useGpu();
+  // WebGPU: nắng (ngày) / trăng (đêm) chiếu XUYÊN cửa sổ thành vệt sáng trên sàn, người đi qua có bóng.
+  // Đèn spot đặt ngoài tường (tường không đổ bóng nên ánh sáng lọt vào), hướng xuống sàn trong phòng.
+  const target = useMemo(() => new THREE.Object3D(), []);
+  const beam = gpu && (
+    <>
+      <primitive object={target} position={[0, -pos[1], 3.2]} />
+      <spotLight
+        position={[0, 6.5, -4.5]}
+        target={target}
+        angle={Math.atan((Math.max(w, h) * 0.5) / 10)}
+        penumbra={0.45}
+        decay={0}
+        intensity={night ? 1 : 6}
+        color={night ? "#a9c0ff" : "#ffe3b0"}
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0008}
+        shadow-normalBias={0.04}
+      />
+    </>
+  );
   return (
     <group position={pos} rotation={rot}>
+      {beam}
       <mesh position={[0, 0, 0.01]}>
         <planeGeometry args={size} />
         <meshBasicMaterial map={night ? nightTex : day} toneMapped={false} />
@@ -256,7 +293,7 @@ export const Nha = ({ night, hour = 3, fan = 0, stools = true, desk = true, cale
       <RoomShell hx={9} hy={8} h={7.5} wall="#fff0c8" floor={floor} />
       {/* cửa ra vào */}
       <group position={B(5, 7.95, 2.25)}>
-        <Box size={[2.2, 4.5, 0.1]} color="#8a5a34" r={0.03} />
+        <Box size={[2.2, 4.5, 0.1]} mat={surface("woodgrain", "#8a5a34")} r={0.03} />
         <mesh position={[0.8, -0.1, 0.08]}>
           <sphereGeometry args={[0.1, 10, 8]} />
           <meshStandardMaterial color="#f2c230" metalness={0.6} roughness={0.3} />
@@ -271,13 +308,13 @@ export const Nha = ({ night, hour = 3, fan = 0, stools = true, desk = true, cale
       <WindowPane night={night} size={[3, 2.5]} pos={B(8.85, 1, 3.8)} rot={[0, -Math.PI / 2, 0]} />
       {/* sofa đỏ */}
       <group position={B(-3.2, 4.8, 0)}>
-        <Box size={[4.5, 0.9, 1.6]} pos={[0, 0.55, 0]} color="#e8323a" r={0.16} />
-        <Box size={[4.5, 1.5, 0.45]} pos={[0, 1.45, -0.6]} color="#cf2a32" r={0.18} />
-        <Box size={[0.45, 1.3, 1.6]} pos={[-2.3, 0.85, 0]} color="#cf2a32" r={0.18} />
-        <Box size={[0.45, 1.3, 1.6]} pos={[2.3, 0.85, 0]} color="#cf2a32" r={0.18} />
+        <Box size={[4.5, 0.9, 1.6]} pos={[0, 0.55, 0]} mat={surface("fabric", "#e8323a")} r={0.16} />
+        <Box size={[4.5, 1.5, 0.45]} pos={[0, 1.45, -0.6]} mat={surface("fabric", "#cf2a32")} r={0.18} />
+        <Box size={[0.45, 1.3, 1.6]} pos={[-2.3, 0.85, 0]} mat={surface("fabric", "#cf2a32")} r={0.18} />
+        <Box size={[0.45, 1.3, 1.6]} pos={[2.3, 0.85, 0]} mat={surface("fabric", "#cf2a32")} r={0.18} />
       </group>
       {/* thảm vàng */}
-      <Box size={[8, 0.04, 6]} pos={B(0, 0.5, 0.02)} color="#ffd23a" r={0} shadow={false} />
+      <Box size={[8, 0.04, 6]} pos={B(0, 0.5, 0.02)} mat={surface("rug", "#ffd23a")} r={0} shadow={false} />
       {/* đèn cây */}
       <group position={B(-7.6, 6.6, 0)}>
         <mesh position={[0, 2, 0]}>
@@ -293,9 +330,9 @@ export const Nha = ({ night, hour = 3, fan = 0, stools = true, desk = true, cale
       {desk && (
         <group>
           {/* bàn học */}
-          <Box size={[3.0, 0.14, 1.6]} pos={B(0, 0, 1.53)} color="#a0682f" r={0.04} />
+          <Box size={[3.0, 0.14, 1.6]} pos={B(0, 0, 1.53)} mat={surface("woodgrain", "#a0682f")} r={0.04} />
           {[[-1.35, -0.65], [1.35, -0.65], [-1.35, 0.65], [1.35, 0.65]].map(([x, y], i) => (
-            <Box key={i} size={[0.14, 1.46, 0.14]} pos={B(x, y, 0.73)} color="#8a5a28" r={0.03} />
+            <Box key={i} size={[0.14, 1.46, 0.14]} pos={B(x, y, 0.73)} mat={surface("woodgrain", "#8a5a28")} r={0.03} />
           ))}
           {/* đèn bàn xanh lá */}
           <group position={B(1.2, 0.3, 1.6)}>
@@ -424,7 +461,7 @@ export const Truong = () => {
   const floor = useChecker("#f6ead0", "#ecdcb8", 8, [5, 4]);
   return (
     <group>
-      <RoomShell hx={9} hy={8} h={7} wall="#fff2a8" floor={floor} front />
+      <RoomShell hx={9} hy={8} h={7} wall="#fff2a8" floor={floor} front floorSurf="tile" />
       {/* bảng xanh + chữ phấn */}
       <group position={B(0, 7.95, 4)}>
         <Box size={[8.4, 3.4, 0.1]} color="#8a5a34" r={0.03} />
@@ -569,9 +606,9 @@ export const Solid = ({ name, children }: { name: string; children: ReactNode })
 /** Bàn gỗ: w×d, mặt bàn cao h. */
 export const Table = ({ w = 3, d = 1.6, h = 1.6, color = "#a0682f", ...p }: Place & { w?: number; d?: number; h?: number; color?: string }) => (
   <group {...placed(p, "Table")}>
-    <Box size={[w, 0.14, d]} pos={[0, h - 0.07, 0]} color={color} r={0.04} />
+    <Box size={[w, 0.14, d]} pos={[0, h - 0.07, 0]} mat={surface("woodgrain", color)} r={0.04} />
     {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
-      <Box key={i} size={[0.14, h - 0.14, 0.14]} pos={[sx * (w / 2 - 0.15), (h - 0.14) / 2, sz * (d / 2 - 0.15)]} color={color} r={0.03} />
+      <Box key={i} size={[0.14, h - 0.14, 0.14]} pos={[sx * (w / 2 - 0.15), (h - 0.14) / 2, sz * (d / 2 - 0.15)]} mat={surface("woodgrain", color)} r={0.03} />
     ))}
   </group>
 );
@@ -589,10 +626,10 @@ export const Stool = ({ h = 0.8, r = 0.35, color = "#3fa0ff", ...p }: Place & { 
 /** Ghế tựa: mặt ngồi cao h, lưng ghế phía +Y Blender khi rotz=0 (người ngồi nhìn -Y). */
 export const Chair = ({ h = 0.9, color = "#c08a4a", ...p }: Place & { h?: number; color?: string }) => (
   <group {...placed(p, "Chair")}>
-    <Box size={[1.1, 0.12, 1.1]} pos={[0, h, 0]} color={color} r={0.03} />
-    <Box size={[1.1, 1.3, 0.12]} pos={[0, h + 0.7, -0.5]} color={color} r={0.03} />
+    <Box size={[1.1, 0.12, 1.1]} pos={[0, h, 0]} mat={surface("woodgrain", color)} r={0.03} />
+    <Box size={[1.1, 1.3, 0.12]} pos={[0, h + 0.7, -0.5]} mat={surface("woodgrain", color)} r={0.03} />
     {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
-      <Box key={i} size={[0.1, h, 0.1]} pos={[sx * 0.45, h / 2, sz * 0.45]} color={color} r={0.02} />
+      <Box key={i} size={[0.1, h, 0.1]} pos={[sx * 0.45, h / 2, sz * 0.45]} mat={surface("woodgrain", color)} r={0.02} />
     ))}
   </group>
 );
@@ -600,28 +637,28 @@ export const Chair = ({ h = 0.9, color = "#c08a4a", ...p }: Place & { h?: number
 /** Sofa (nhìn về -Y khi rotz=0), dài w; mặt đệm cao ~1.0. */
 export const Sofa = ({ w = 4.5, color = "#e8323a", ...p }: Place & { w?: number; color?: string }) => (
   <group {...placed(p, "Sofa")}>
-    <Box size={[w, 0.9, 1.6]} pos={[0, 0.55, 0]} color={color} r={0.16} />
-    <Box size={[w, 1.5, 0.45]} pos={[0, 1.45, -0.6]} color={color} r={0.18} />
-    <Box size={[0.45, 1.3, 1.6]} pos={[-w / 2 - 0.05, 0.85, 0]} color={color} r={0.18} />
-    <Box size={[0.45, 1.3, 1.6]} pos={[w / 2 + 0.05, 0.85, 0]} color={color} r={0.18} />
+    <Box size={[w, 0.9, 1.6]} pos={[0, 0.55, 0]} mat={surface("fabric", color)} r={0.16} />
+    <Box size={[w, 1.5, 0.45]} pos={[0, 1.45, -0.6]} mat={surface("fabric", color)} r={0.18} />
+    <Box size={[0.45, 1.3, 1.6]} pos={[-w / 2 - 0.05, 0.85, 0]} mat={surface("fabric", color)} r={0.18} />
+    <Box size={[0.45, 1.3, 1.6]} pos={[w / 2 + 0.05, 0.85, 0]} mat={surface("fabric", color)} r={0.18} />
   </group>
 );
 
 /** Giường: đệm cao ~1.0, gối ở phía +Y Blender khi rotz=0. */
 export const Bed = ({ w = 3, l = 5, color = "#7fb3ff", ...p }: Place & { w?: number; l?: number; color?: string }) => (
   <group {...placed(p, "Bed")}>
-    <Box size={[w, 0.6, l]} pos={[0, 0.3, 0]} color="#a0682f" r={0.05} />
-    <Box size={[w - 0.1, 0.35, l - 0.1]} pos={[0, 0.78, 0]} color="#ffffff" r={0.1} />
-    <Box size={[w - 0.1, 0.12, l * 0.62]} pos={[0, 1.0, l * 0.18]} color={color} r={0.05} />
-    <Box size={[w * 0.6, 0.3, 0.7]} pos={[0, 1.08, -l / 2 + 0.5]} color="#ffffff" r={0.12} />
-    <Box size={[w, 1.6, 0.2]} pos={[0, 0.8, -l / 2]} color="#8a5a28" r={0.05} />
+    <Box size={[w, 0.6, l]} pos={[0, 0.3, 0]} mat={surface("woodgrain", "#a0682f")} r={0.05} />
+    <Box size={[w - 0.1, 0.35, l - 0.1]} pos={[0, 0.78, 0]} mat={surface("fabric", "#ffffff")} r={0.1} />
+    <Box size={[w - 0.1, 0.12, l * 0.62]} pos={[0, 1.0, l * 0.18]} mat={surface("fabric", color)} r={0.05} />
+    <Box size={[w * 0.6, 0.3, 0.7]} pos={[0, 1.08, -l / 2 + 0.5]} mat={surface("fabric", "#ffffff")} r={0.12} />
+    <Box size={[w, 1.6, 0.2]} pos={[0, 0.8, -l / 2]} mat={surface("woodgrain", "#8a5a28")} r={0.05} />
   </group>
 );
 
 /** Cửa ra vào (dựng sát tường; mặt cửa nhìn về -Y khi rotz=0). */
 export const Door = ({ w = 2.2, h = 4.5, color = "#8a5a34", ...p }: Place & { w?: number; h?: number; color?: string }) => (
   <group {...placed(p)}>
-    <Box size={[w, h, 0.12]} pos={[0, h / 2, 0]} color={color} r={0.03} />
+    <Box size={[w, h, 0.12]} pos={[0, h / 2, 0]} mat={surface("woodgrain", color)} r={0.03} />
     <mesh position={[w / 2 - 0.35, h * 0.48, 0.1]}>
       <sphereGeometry args={[0.1, 10, 8]} />
       <meshStandardMaterial color="#f2c230" metalness={0.6} roughness={0.3} />
@@ -679,7 +716,7 @@ const FloorTex = ({ kind, hx, hy, h, wall, ceiling, front }: { kind: string; hx:
     c.fillRect(0, 0, 8, 8);
   });
   const floor = kind === "wood" ? wood : kind === "tile" ? tile : plain;
-  return <RoomShell hx={hx} hy={hy} h={h} wall={wall} floor={floor} ceiling={ceiling} front={front} />;
+  return <RoomShell hx={hx} hy={hy} h={h} wall={wall} floor={floor} ceiling={ceiling} front={front} floorSurf={kind === "tile" ? "tile" : kind === "wood" ? "wood" : "plaster"} />;
 };
 
 /** Phòng kín dựng sẵn: sàn (floor = "wood" | "tile" | "#màu"), tường 3 phía (+ tường trước nếu front), trần.

@@ -5,6 +5,15 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-08 — @robo3d: cảnh trong nhà tả thực hơn trên WebGPU (WebGL giữ nguyên)
+- `lib/kit.tsx`: `GpuContext`/`useGpu()` (EngineGPU bọc cảnh trong Provider) và `surface(kind, color, rough)` — vật liệu có `userData.surface` ("plaster", "ceiling", "wood", "tile", "fabric", "rug", "woodgrain", "metal"); trên WebGL trông như `plastic`.
+- `lib/sets.tsx`: tường/trần/sàn của RoomShell/Room/Nha/Truong, sofa, thảm, bàn, ghế, giường, cửa gắn loại bề mặt. Chỉ khi WebGPU:
+  - `DayLights`: ánh sáng trời hắt còn 35%, đèn chính 4,2 chiếu ngang từ phía +X (cửa sổ) → bóng dài, nhân vật có mặt sáng/tối (trước: rọi chéo từ phía camera, phẳng). Agent truyền `key1` thì vẫn theo agent.
+  - `WindowPane`: spotLight đặt ngoài tường chiếu xuyên cửa sổ thành vệt nắng (đêm: trăng) có bóng.
+- `EngineGPU`: node thủ tục dùng chung theo loại bề mặt (vân sàn/đồ gỗ theo thớ, vữa tường, sợi vải/thảm, độ nhám đổi theo vùng); đánh dấu vật liệu đã sửa bằng WeakSet (userData dùng chung). Kênh `untoned` lấy alpha của điểm ảnh.
+- Đã thử rồi bỏ: DOF (`DepthOfFieldNode`) ra cả khung một màu; SSR cần lịch sử khung (không hợp render từng khung độc lập).
+- Kiểm: 6 shot của `nha_tun_webgpu_thu` + lớp học + ngoài trời (bản sao trong scratchpad); WebGL s10 lệch trung bình 0,2/255. Ô nền sau `PopText` có cả trên WebGL (không phải lỗi WebGPU). Test 467 OK.
+
 ## 2026-12-08 — Render thử nhanh hơn (bundle dựng sẵn + esbuild) và giới hạn 4 lần render thử mỗi shot
 - **Đo một lần render thử WebGPU cũ (1 shot, 3 khung, GPU rảnh) = 26 s:** tsc 4,7 s, bundle webpack 10,7 s, mở trang 2 s, chụp 8 s. Khi 6 agent chạy cùng lúc: 30–40 s.
 - **`remotion/scripts/robo_render.mjs` viết lại:**

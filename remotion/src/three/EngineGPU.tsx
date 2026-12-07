@@ -13,12 +13,13 @@ import { ThreeWebGPUCanvas } from "@remotion/three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three/webgpu";
-import { float, materialRoughness, mix, mrt, mx_noise_float, normalView, output, pass, positionLocal, renderOutput, select, toneMapping, uniform, vec3, vec4 } from "three/tsl";
+import { diffuseColor, float, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, renderOutput, select, toneMapping, uniform, vec3, vec4 } from "three/tsl";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { Scene, type NamedShot } from "./Engine";
+import { GpuContext, type Surface } from "./lib/kit";
 
 /** Tham số hình — chỉnh ở đây, agent không đụng. */
 export const GPU_LOOK = {
@@ -30,21 +31,55 @@ export const GPU_LOOK = {
   bloom: { strength: 0.06, radius: 0.3, threshold: 1.4 },
 };
 
-const UNTONED = mrt({ untoned: float(1) });
+
+// ---------- vật liệu thủ tục theo loại bề mặt (userData.surface, xem surface() trong lib/kit.tsx) ----------
+// Mỗi loại MỘT bộ node dùng chung (màu lấy từ chính vật liệu: materialColor đã nhân texture) → một shader mỗi loại.
+// Ý tưởng theo skill procedural-materials/procedural-fields: nhiễu theo toạ độ thế giới, vân kéo dài theo thớ gỗ,
+// độ nhám đổi theo vùng để ánh sáng cửa sổ phản chiếu có sắc độ. Code tự viết.
+const pw = positionWorld;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const nz = (scale: any) => mx_noise_float(pw.mul(scale)); // ~ -1…1
+const grainFloor = nz(vec3(0.35, 2, 7));
+const grainFurn = nz(vec3(0.6, 9, 9));
+const plasterCol = materialColor
+  .mul(mx_fractal_noise_float(pw.mul(0.9), 3, 2, 0.5, 1).mul(0.08).add(1))
+  .mul(nz(22).mul(0.025).add(1));
+type Nodes = { color?: unknown; rough?: unknown; emissive?: unknown };
+const SURFACES: Record<Surface, Nodes> = {
+  plaster: { color: plasterCol, rough: float(0.9).add(nz(3).mul(0.04)) },
+  ceiling: { color: plasterCol, rough: float(0.92), emissive: materialEmissive.mul(0.5) },
+  wood: {
+    color: materialColor.mul(grainFloor.mul(0.12).add(1)),
+    rough: float(0.4).add(nz(vec3(0.12, 1, 0.8)).mul(0.15)).add(grainFloor.mul(0.05)),
+  },
+  tile: { rough: float(0.22).add(nz(6).mul(0.04)) },
+  fabric: { color: materialColor.mul(nz(55).mul(0.07).add(1)).mul(nz(2.5).mul(0.06).add(1)), rough: float(0.93) },
+  rug: { color: materialColor.mul(nz(90).mul(0.14).add(1)).mul(nz(1.5).mul(0.07).add(1)), rough: float(0.98) },
+  woodgrain: { color: materialColor.mul(grainFurn.mul(0.14).add(1)), rough: float(0.55).add(grainFurn.mul(0.06)) },
+  metal: { rough: float(0.35).add(nz(12).mul(0.05)) },
+};
+
+// alpha = độ đục của chính điểm ảnh: phần trong suốt của chữ nổi (Label) không được đánh dấu, nếu không sẽ hiện
+// thành ô sẫm sau chữ (blend của MRT dùng alpha của từng kênh ra)
+const UNTONED = mrt({ untoned: vec4(float(1), float(1), float(1), diffuseColor.a) });
 // MỘT node dùng chung cho mọi vật liệu (đọc độ nhám của chính vật liệu đó): node riêng từng vật liệu làm mỗi vật liệu
 // một shader → mỗi tab render biên dịch hàng trăm pipeline, render full chậm hẳn
 const ROUGH = materialRoughness.add(mx_noise_float(positionLocal.mul(9)).mul(0.05));
 
-/** Sửa vật liệu một lần trước khi WebGPU dựng shader: đánh dấu vật không tone-map, thêm vi nhám cho nhựa.
- *  Không thay vật liệu (R3F vẫn cập nhật màu/độ trong của chính vật liệu gốc mỗi khung). */
+/** Sửa vật liệu một lần trước khi WebGPU dựng shader: đánh dấu vật không tone-map, bề mặt theo loại, vi nhám cho nhựa.
+ *  Không thay vật liệu (R3F vẫn cập nhật màu/độ trong của chính vật liệu gốc mỗi khung). Đánh dấu bằng WeakSet:
+ *  userData có thể là object dùng chung giữa nhiều vật liệu (SURF trong sets.tsx). */
+const prepared = new WeakSet<THREE.Material>();
 const prepMaterial = (m: THREE.Material) => {
-  const u = m.userData as Record<string, unknown>;
-  if (u.roboGpu) return;
-  u.roboGpu = true;
+  if (prepared.has(m)) return;
+  prepared.add(m);
   const a = m as unknown as Record<string, unknown>;
   const standard = (m as THREE.MeshStandardMaterial).isMeshStandardMaterial && !(m as unknown as { isNodeMaterial?: boolean }).isNodeMaterial;
   if (standard && m.toneMapped !== false) {
-    a.roughnessNode = ROUGH; // vi nhám: highlight không trơn như nhựa phẳng
+    const surf = SURFACES[(m.userData?.surface as Surface) ?? ("" as Surface)];
+    a.roughnessNode = surf?.rough ?? ROUGH; // vi nhám: highlight không trơn như nhựa phẳng
+    if (surf?.color) a.colorNode = surf.color;
+    if (surf?.emissive) a.emissiveNode = surf.emissive;
     m.needsUpdate = true;
   }
   if (m.toneMapped === false) {
@@ -113,7 +148,9 @@ export const EngineGPU = ({ shots, check }: { shots: NamedShot[]; check?: boolea
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <ThreeWebGPUCanvas width={width} height={height} shadows camera={{ fov: 50, near: 0.05, far: 150, position: [0, 4, 10] }}>
-        <Scene shots={shots} check={check} />
+        <GpuContext.Provider value={true}>
+          <Scene shots={shots} check={check} />
+        </GpuContext.Provider>
         <PostGPU />
       </ThreeWebGPUCanvas>
     </AbsoluteFill>

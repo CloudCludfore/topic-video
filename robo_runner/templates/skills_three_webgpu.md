@@ -23,7 +23,10 @@ How the skills map onto this project (these rules WIN over any skill):
   requestAnimationFrame, Math.random, clocks or simulations that step per frame. For a TSL uniform:
   `const u = useMemo(() => uniform(0), []); u.value = t;`. Random values come from rng(seed) of "@robo3d".
 - Prefer the ready blocks of "@robo3d" (agents/API3D.md): outdoors use SkyDome + SunLight with the SAME elev/az,
-  Grass and LeafyTree; indoors keep the set's lights. Write your own node material (imports from "three/webgpu" and
+  Grass and LeafyTree; indoors keep the set's lights (Room/Nha/furniture already carry realistic surfaces, DayLights
+  lights from the window side and every WindowPane throws a sun/moon patch on the floor). For props you build
+  yourself use `surface(kind, color)` instead of a plain color: "woodgrain" (furniture, doors), "fabric" (cushions,
+  clothes on a chair, curtains), "rug", "plaster", "tile", "metal" — the engine gives them grain, weave and roughness. Write your own node material (imports from "three/webgpu" and
   "three/tsl") only when no block fits, and keep it small; create it inside useMemo, never per frame.
 - Characters stay "@robo3d" Actors from ./cast (Roblox look): never rebuild them, never add emissive or extra lights
   only for a character.
