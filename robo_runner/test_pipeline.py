@@ -1096,6 +1096,9 @@ if Path(agents.GIT_BASH).exists():
     ok("command(*)" in _allow and any(a.startswith("write_file(") for a in _allow)
        and not any(a.startswith(("write_file(*", "read_file(*")) for a in _allow),
        f"quyền agy: command(*) (agy 1.5 không khớp luật hẹp cho node <script>), file chỉ trong project: {_allow}")
+    ok(any(a.startswith("read_file(") and a.endswith("/.agents/skills)") for a in _allow)
+       and not any(a.startswith("write_file(") and "skills" in a for a in _allow),
+       f"agy phải được đọc (không ghi) ~/.agents/skills: {_allow}")
     _res = json.loads((w / "agents" / "S.json").read_text(encoding="utf-8"))
     ok(_res["result"] == "done s01" and _res["is_error"] is False and _res["num_turns"] == 7 and _res["via"] == "agy",
        f"kết quả agy phải đổi về dạng của claude -p: {_res}")
@@ -1668,6 +1671,21 @@ ok((_d / "agents" / "samples" / "s01.tsx").is_file() and (_d / "agents" / "sampl
 ok((_d / "agents" / "API3D.md").read_text(encoding="utf-8").count("Actor") >= 2 and not (_d / "agents" / "KITS.md").exists(),
    "phải có API3D.md, không có KITS.md")
 ok("Actor = (a: ActorProps)" in three_api.catalogue(), "catalogue phải có chữ ký Actor")
+# renderer: project three cũ (không có trường) = WebGL; skill note + API3D theo renderer
+from projects import renderer as _renderer  # noqa: E402
+_sk = (_d / "agents" / "SKILLS.md").read_text(encoding="utf-8")
+_api = (_d / "agents" / "API3D.md").read_text(encoding="utf-8")
+ok(_renderer(_d) == "webgl" and "WebGL" in _sk and "threejs-camera-direction" in _sk and "SkyDome =" not in _api,
+   "project three không có renderer: WebGL, SKILLS.md bản WebGL, API3D không có khối gpu.tsx")
+pipeline._write_story("th1", renderer="webgpu")
+pipeline._run_direct("th1", _s3)
+_sk = (_d / "agents" / "SKILLS.md").read_text(encoding="utf-8")
+_api = (_d / "agents" / "API3D.md").read_text(encoding="utf-8")
+ok(_renderer(_d) == "webgpu" and "WebGPU" in _sk and "SkyDome =" in _api and "three/tsl" in _api,
+   "renderer webgpu: SKILLS.md bản WebGPU, API3D có SkyDome/Grass và cho import three/tsl")
+_rs = agents.runner_script()
+ok("Read,Write,Edit,Glob,Grep,Bash,Skill" in _rs and "--append-system-prompt" in _rs and "agents/SKILLS.md" in _rs,
+   "run_agent.sh phải cho tool Skill và đưa agents/SKILLS.md vào system prompt")
 # tập dài three: make_wide chỉ sửa make_captions.py, không đòi lib.py
 _lib0 = (_d / "lib.py").read_text(encoding="utf-8")
 (_d / "make_captions.py").write_text("'PlayResX: 540', 'PlayResY: 960'\nCap,Segoe UI Black,72,\npos(270,640)\n", encoding="utf-8")

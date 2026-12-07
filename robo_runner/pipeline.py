@@ -30,8 +30,8 @@ import studio
 import three_api
 import tts
 from jobs import Busy, Full, Job
-from projects import (ENGINES, PROJECT_RE, ROBO_ROOT, ProjectError, duration, engine, project_dir, shot_file, shots,
-                      state_dir)
+from projects import (ENGINES, PROJECT_RE, ROBO_ROOT, ProjectError, duration, engine, project_dir, renderer, shot_file,
+                      shots, state_dir)
 from sheet import make_sheet
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -893,7 +893,10 @@ def _run_direct(project: str, s: dict) -> None:
     if three:
         _samples_three(project)
         (d / "three").mkdir(exist_ok=True)
-        _write_text(d / "agents" / "API3D.md", three_api.catalogue() + "\n")
+        rend = renderer(d)
+        _write_text(d / "agents" / "API3D.md", three_api.catalogue(renderer=rend) + "\n")
+        # hướng dẫn dùng skill three.js: run_agent.sh đưa vào system prompt của DIRECTOR và mọi agent cảnh
+        shutil.copyfile(TEMPLATES / f"skills_three_{rend}.md", d / "agents" / "SKILLS.md")
     else:
         _samples(project)
         write_kits(project)
@@ -1818,7 +1821,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
         if eng != "blender":
-            _write_story(project, engine=eng)  # ghi trước: make_wide / series / brief đọc engine từ story.json
+            # ghi trước: make_wide / series / brief đọc engine từ story.json; project three.js mới render bằng WebGPU
+            _write_story(project, engine=eng, renderer="webgpu" if eng == "three" else "")
         if series_name:
             _write_story(project, series=series_name, episode=episode)
         if length == "long":

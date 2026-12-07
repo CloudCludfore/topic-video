@@ -5,6 +5,21 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-08 — Engine three.js WebGPU vào pipeline; agent cảnh dùng skill three.js
+- **Renderer theo project:** `story.json "renderer": "webgpu"` (runner tự ghi cho mọi project three.js mới tạo); project three cũ không có trường này vẫn render WebGL như trước. `projects.renderer(d)`.
+- **`remotion/src/three/EngineGPU.tsx`:** dùng chung `Scene` (camera, error boundary, Checker) với `Engine.tsx`; `ThreeWebGPUCanvas` + `RenderPipeline`: MSAA 4×, GTAO, bloom (ngưỡng 1.4), Neutral tone mapping exposure 1.1, env RoomEnvironment 0.3, vi nhám cho nhựa (MỘT node dùng chung — node riêng mỗi vật liệu = mỗi vật liệu một shader, render full chậm hẳn).
+  - Vật `toneMapped=false` (chữ, bảng, màn hình) + màu nền: ghi 1 vào kênh MRT `untoned`, bước cuối trộn màu gốc vào → không cần bản vá nghịch đảo ACES của WebGL.
+  - **Không** nâng MeshStandard → MeshPhysical (clearcoat): `library.addMaterial` với kiểu đã có chỉ cảnh báo rồi bỏ qua (bản thử hôm qua thật ra chưa có clearcoat); ép bằng `materialNodes.set` thì uniform đọc `sheenColor`… từ vật liệu gốc → render full lỗi `reading 'r'`.
+- **`lib/gpu.tsx`** (chỉ WebGPU, API3D.md ghi rõ): `SkyDome` (SkyMesh, mây đứng yên), `SunLight` (nắng + trời + viền, cùng elev/az với SkyDome), `Grass` (cỏ instanced có gió theo t, vùng `clear`, không tính vào Checker), `LeafyTree` (mergeVertices trước khi làm méo tán — không thì tán lởm chởm).
+- **`scripts/robo_render.mjs`:** renderer webgpu → EngineGPU + Chrome cài trên máy (`ROBO_CHROME`, mặc định `C:/Program Files/Google/Chrome/Application/chrome.exe`, `chromeMode: chrome-for-testing`).
+- **Đo trên bản sao Short #5 (20 shot, 1234 khung, 720×1280):** full WebGPU 149 s (WebGL ~75 s); test 4 ảnh ~27 s kể cả bundle. Cảnh trong nhà + ngoài trời thử đều ổn; so sánh `scratchpad/compare_webgl_webgpu.mp4` (s20 bản sao thay bằng shot thử ngoài trời). Ghi chú chỉnh tiếp: bản WebGPU ấm/sáng hơn, có quầng bloom nhẹ sau đầu nhân vật cạnh tường sáng.
+- **Skill cho agent:**
+  - Cài bộ scottstts (28 skill `threejs-*`, chỉ file .md, không script) vào `~/.claude/skills` và `~/.agents/skills`; chép thêm bộ CloudAI-X vào `~/.agents/skills` cho agy. Không đưa vào repo (GPL).
+  - `run_agent.sh` (mark `AGENT_SKILLS`, hash bản `AGY_CMD_ALL` vào `OLD_RUNNERS`): `--allowedTools` thêm `Skill`; nếu có `agents/SKILLS.md` thì đưa vào `--append-system-prompt` (claude) và vào đầu prompt (agy); agy được `read_file(~/.agents/skills)`.
+  - DIRECTOR step chép `templates/skills_three_{webgpu|webgl}.md` → `agents/SKILLS.md`: skill phải mở (camera-direction, lighting-and-gi + một skill theo nhu cầu shot), tối đa 3; luật project thắng skill (engine giữ renderer/tone mapping/hậu kỳ; chuyển động chỉ theo t; Actor từ cast).
+  - Thử thật: claude qua CLIProxy gọi Skill `threejs-camera-direction` (3 lượt) và agy đọc SKILL.md trong `~/.agents/skills` (1 lượt) đều được.
+- UI: nhãn "three.js WebGPU (nhanh, thử nghiệm)". Test 467 OK, tsc OK. Chưa chạy một Short mới từ đầu bằng WebGPU.
+
 ## 2026-12-07 — Bản thử "Roblox trau chuốt kiểu AAA" bằng WebGPU (spike, chưa vào pipeline)
 - **WebGPU trong Remotion:** Chrome rút gọn (headless shell) của Remotion thấy RTX 3080 nhưng `requestDevice` lỗi do thiếu `dxil.dll`. Trỏ `browserExecutable` sang Chrome đã cài (`C:/Program Files/Google/Chrome/Application/chrome.exe`) + `chromeMode: "chrome-for-testing"` + `gl: "angle"` thì chạy được (adapter nvidia/ampere). `gl: "vulkan"` không có adapter. Remotion có sẵn `ThreeWebGPUCanvas` (`@remotion/three/webgpu`). Kiểm bằng `remotion/scripts/spike/webgpu_probe.mjs`.
 - **Cảnh thử** `remotion/src/three/spike/Backyard.tsx` (+ `entry.tsx`, `scripts/spike/render_spike.mjs`): sân sau, Bố + Tũn diễn bằng `Actor`/`act` như cũ, hai bản:

@@ -44,12 +44,22 @@ def _signature(text: str, start: int) -> str:
     return sig if len(sig) <= MAX_SIG else sig[:MAX_SIG] + " …"
 
 
-def catalogue(lib: Path = LIB) -> str:
-    out = ["# @robo3d API (auto-extracted from remotion/src/three/lib). Import ONLY from \"@robo3d\", \"react\" and \"three\".",
+GPU_ONLY = "gpu.tsx"  # khối chỉ chạy trên engine WebGPU
+
+
+def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
+    gpu = renderer == "webgpu"
+    imports = ('"@robo3d", "react", "three", and for custom node materials "three/webgpu" and "three/tsl"' if gpu
+               else '"@robo3d", "react" and "three"')
+    out = [f"# @robo3d API (auto-extracted from remotion/src/three/lib). Import ONLY from {imports}.",
            "Coordinates are Blender-style via B(x, y, z): Z up, camera usually on the -Y side. Units: an adult is ~4.9 tall.",
+           f"Renderer of this project: {'WebGPU' if gpu else 'WebGL'}."
+           + (" The gpu.tsx blocks below (SkyDome, SunLight, Grass, LeafyTree) are available." if gpu
+              else " Do NOT use gpu.tsx blocks (SkyDome, SunLight, Grass, LeafyTree): they only run on WebGPU."),
            ""]
     files = [lib / f for f in ORDER if (lib / f).is_file()]
-    files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts")
+    files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
+                    and (gpu or p.name != GPU_ONLY))
     for f in files:
         text = f.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
@@ -62,7 +72,7 @@ def catalogue(lib: Path = LIB) -> str:
             doc = _doc(lines, line_no)
             items.append(f"- `{_signature(text, m.start()).removeprefix('export ')}`" + (f" — {doc}" if doc else ""))
         if items:
-            out += [f"## {f.name}", *items, ""]
+            out += [f"## {f.name}" + (" (WebGPU only)" if f.name == GPU_ONLY else ""), *items, ""]
     return "\n".join(out)
 
 

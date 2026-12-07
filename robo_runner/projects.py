@@ -57,6 +57,16 @@ def engine(d: Path) -> str:
     return "three" if isinstance(x, dict) and x.get("engine") == "three" else "blender"
 
 
+def renderer(d: Path) -> str:
+    """Renderer của project three.js (story.json "renderer"): "webgpu" (project mới, EngineGPU) hoặc "webgl" (mặc định,
+    các project làm trước khi có WebGPU)."""
+    try:
+        x = json.loads((d / "story.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "webgl"
+    return "webgpu" if isinstance(x, dict) and x.get("renderer") == "webgpu" else "webgl"
+
+
 def shot_file(d: Path, shot: str, eng: str | None = None) -> Path:
     """File của một shot: shots/sNN.py (Blender) hoặc three/sNN.tsx (three.js)."""
     return d / "three" / f"{shot}.tsx" if (eng or engine(d)) == "three" else d / "shots" / f"{shot}.py"

@@ -806,7 +806,7 @@
       el("div", { class: "actions" },
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
         p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
-        p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx)" }, "three.js") : null,
+        p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx); project mới render bằng WebGPU, project cũ bằng WebGL" }, "three.js") : null,
         p.input?.length === "long" ? el("span", { class: "badge", title: "Tập dài khung ngang 1280×720" }, "16:9") : null,
         p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
           p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
@@ -934,7 +934,7 @@
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Dạng video" },
         lenRadio("short", "Shorts (dọc 9:16)"), lenRadio("long", "Tập dài 3–5 phút (ngang 16:9)")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Engine dựng hình" },
-        engRadio("blender", "Blender"), engRadio("three", "three.js (nhanh, thử nghiệm)")),
+        engRadio("blender", "Blender"), engRadio("three", "three.js WebGPU (nhanh, thử nghiệm)")),
       isLong ? el("p", { class: "hint" }, "Tập dài: khung 1280×720, kịch bản 3 hồi chia chương, shot ~3,5 s, mô tả có mốc chương."
         + (isThree ? " Render three.js full khoảng 7–10 phút cho 4 phút." : " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).")) : null,
       isThree ? el("p", { class: "hint" }, "three.js: agent viết shot TSX (three/sNN.tsx) bằng thư viện @robo3d, render bằng GPU qua Remotion"

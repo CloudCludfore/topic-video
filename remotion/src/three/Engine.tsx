@@ -305,7 +305,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
   return null;
 };
 
-const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
+export const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;

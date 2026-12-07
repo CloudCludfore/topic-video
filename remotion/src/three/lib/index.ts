@@ -6,3 +6,4 @@ export * from "./motion";
 export * from "./props";
 export * from "./sets";
 export * from "./shot";
+export * from "./gpu";

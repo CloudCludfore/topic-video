@@ -3,7 +3,8 @@
 //   node scripts/robo_render.mjs <project_dir> test <res%> <s01,s02|all> --out <dir>   → <dir>/test_sNN.png
 //   node scripts/robo_render.mjs <project_dir> anim <res%> --out <frames_dir>          → <frames_dir>/0001.png …
 //
-// Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720).
+// Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720),
+// renderer trong story.json ("webgpu": EngineGPU qua Chrome cài trên máy — ROBO_CHROME; khác: Engine WebGL).
 // Chép shot vào src/three/robo/<project>/ (gitignore), typecheck (shot lỗi type → thay bằng shot đỏ + báo lỗi),
 // bundle MỘT lần rồi render. Dòng in ra theo đúng định dạng Blender mà robo_runner/jobs.py đang đọc:
 //   "built sNN", "rendered sNN", "!!! FAILED sNN" (+ chi tiết), "Saved: '<dir>/NNNN.png'".
@@ -55,6 +56,11 @@ try {
   story = {};
 }
 const long = story.length === "long";
+// renderer "webgpu" (project mới): EngineGPU + Chrome cài trên máy (Chrome rút gọn của Remotion thiếu dxil.dll → không
+// tạo được thiết bị WebGPU). Project cũ (không có trường này) vẫn dùng Engine WebGL.
+const gpu = story.renderer === "webgpu";
+const CHROME = process.env.ROBO_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+if (gpu && !fs.existsSync(CHROME)) fail(`renderer webgpu cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
 const [W, H] = long ? [1280, 720] : [720, 1280];
 const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 0)
 
@@ -107,7 +113,7 @@ fs.writeFileSync(
         target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: false, skipLibCheck: true,
         noEmit: true, baseUrl: ".", paths: { "@robo3d": [rel(path.join(LIB, "index.ts"))] }, types: [],
       },
-      files: [...shared, ...files, rel(path.join(REMOTION, "src", "three", "Engine.tsx"))],
+      files: [...shared, ...files, rel(path.join(REMOTION, "src", "three", gpu ? "EngineGPU.tsx" : "Engine.tsx"))],
     },
     null,
     1,
@@ -136,7 +142,9 @@ for (const id of ids) if (!times[id] && !tsErrors[id]) tsErrors[id] = [`${id}.ts
 const good = ids.filter((id) => !tsErrors[id]);
 const lines = [
   'import { Composition, registerRoot } from "remotion";',
-  'import { Engine, type NamedShot } from "../../Engine";',
+  ...(gpu
+    ? ['import { EngineGPU as Engine } from "../../EngineGPU";', 'import type { NamedShot } from "../../Engine";']
+    : ['import { Engine, type NamedShot } from "../../Engine";']),
   ...good.map((id) => `import ${id} from "./${id}";`),
   "const CAM = { p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3], lens: 30 } as const;",
   "const broken = (id: string, a: number, b: number): NamedShot => ({ id, a, b, cam: { ...CAM, p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3] }, render: () => { throw new Error(`${id}: lỗi typecheck`); } });",
@@ -152,6 +160,7 @@ fs.writeFileSync(path.join(work, "index.tsx"), lines.join("\n") + "\n");
 
 // ---------- bundle + render ----------
 const chromiumOptions = { gl: "angle" };
+const browserOpts = gpu ? { browserExecutable: CHROME, chromeMode: "chrome-for-testing" } : {};
 let serveUrl;
 try {
   serveUrl = await bundle({
@@ -166,7 +175,7 @@ try {
 }
 // render thử: bật kiểm chồng hình; ROBO_LOOK=flat: tắt env/AO/bóng mềm (so sánh, hoặc máy yếu)
 const inputProps = { check: mode === "test", flat: process.env.ROBO_LOOK === "flat" };
-const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions });
+const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
 fs.mkdirSync(out, { recursive: true });
 
 const failedLog = {}; // shot → lỗi runtime bắt được qua console
@@ -184,7 +193,7 @@ const reportFailed = (id, detail) => {
 };
 
 if (mode === "test") {
-  const browser = await openBrowser("chrome", { chromiumOptions });
+  const browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
   try {
     for (const id of want ?? ids) {
       if (!ids.includes(id)) {
@@ -206,7 +215,7 @@ if (mode === "test") {
       try {
         for (const [u, tag] of shotsAt) {
           const output = path.join(out, tag ? `.tmp${tag}.png` : `test_${id}.png`);
-          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, onBrowserLog, overwrite: true, logLevel: "error" });
+          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, ...browserOpts, onBrowserLog, overwrite: true, logLevel: "error" });
           pngs.push(output);
         }
       } catch (e) {
@@ -237,7 +246,7 @@ if (mode === "test") {
   fs.rmSync(tmp, { recursive: true, force: true });
   const pad = (n) => String(n).padStart(4, "0");
   await renderFrames({
-    composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, onBrowserLog, logLevel: "error",
+    composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error",
     concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
     onStart: () => say(`built all (${total} khung, ${composition.width}x${composition.height})`),
     onFrameUpdate: (_n, idx) => say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`),

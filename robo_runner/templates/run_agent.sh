@@ -22,6 +22,9 @@
 # "node <script> ..." under any scoped rule, so the render step was always denied (approved by the user 2026-12-07).
 # AGY_PERMISSIONS: agy >= 1.5 reads the allow rules from the "permissions" setting (was "permission").
 # AGY_CMD_ALL: command(*) replaces the per-program list (Blender, python, node).
+# AGENT_SKILLS: when agents/SKILLS.md exists (three.js projects), it is added to the system prompt (claude:
+# --append-system-prompt; agy: in front of the prompt) and the agent may load skills: claude through the Skill tool
+# (~/.claude/skills), agy from ~/.agents/skills (read access granted below).
 cd "$(dirname "$0")/.." || exit 1
 BRIEF=$1; NAME=$2; TRIES=${3:-3}
 for v in $(env | cut -d= -f1 | grep -E '^(CLAUDE|ANTHROPIC)'); do unset $v; done   # inherited vars make claude -p hang
@@ -38,6 +41,7 @@ BLENDER_EXE="C:/Program Files/Blender Foundation/Blender 5.1/blender.exe"
 NODE_EXE=$(command -v node 2>/dev/null); NODE_EXE=$(cygpath -m "$NODE_EXE" 2>/dev/null || echo "$NODE_EXE")
 AGY_SETTINGS=$(WIN_PWD="$WIN_PWD" BLENDER_EXE="$BLENDER_EXE" NODE_EXE="$NODE_EXE" python -c "import json,os
 allow = ['command(*)', 'read_file(' + os.environ['WIN_PWD'] + ')', 'write_file(' + os.environ['WIN_PWD'] + ')']
+allow += ['read_file(' + os.path.expanduser('~/.agents/skills').replace(os.sep, '/') + ')']
 allow += [r.strip() for r in os.environ.get('AGENT_AGY_ALLOW', '').split(',') if r.strip()]
 print(json.dumps({'permissions': {'allow': allow}}))")
 # no --system-prompt in agy: the guidance goes in front of the prompt
@@ -49,6 +53,13 @@ FALLBACK_SYSTEM="You are an autonomous coding agent working in the current proje
 - Only touch the files the task allows. Never print or write API keys, tokens or the contents of .env files.
 - After each change, run what the task says to verify it (render, script, test) and fix what fails.
 - Keep replies short; when the task is complete, end with a one-paragraph summary of what changed."
+SKILLS_NOTE=""
+[ -f agents/SKILLS.md ] && SKILLS_NOTE=$(cat agents/SKILLS.md)
+[ -n "$SKILLS_NOTE" ] && FALLBACK_SYSTEM="$FALLBACK_SYSTEM
+
+$SKILLS_NOTE"
+SYS_EXTRA=()
+[ -n "$SKILLS_NOTE" ] && SYS_EXTRA=(--append-system-prompt "$SKILLS_NOTE")
 use_fallback() {
   ON_FALLBACK=1
   echo "model: $FALLBACK"
@@ -83,7 +94,7 @@ print('ok' if ok else 'fatal' if '\"retryable\":false' in err.replace(' ', '') e
     [ "$ERR" = ok ] && exit 0
     [ "$ERR" = fatal ] && exit 1   # agy says retrying cannot help (e.g. account blocked)
   else
-  claude -p "$PROMPT" --model claude-opus-5.5 --effort "${AGENT_EFFORT:-high}" "${EXTRA[@]}" --permission-mode acceptEdits     --allowedTools "Read,Write,Edit,Glob,Grep,Bash" --add-dir "$PWD" --output-format json     < /dev/null > "agents/${NAME}_try$i.json" 2>> "agents/$NAME.err"
+  claude -p "$PROMPT" --model claude-opus-5.5 --effort "${AGENT_EFFORT:-high}" "${EXTRA[@]}" "${SYS_EXTRA[@]}" --permission-mode acceptEdits     --allowedTools "Read,Write,Edit,Glob,Grep,Bash,Skill" --add-dir "$PWD" --output-format json     < /dev/null > "agents/${NAME}_try$i.json" 2>> "agents/$NAME.err"
   cp "agents/${NAME}_try$i.json" "agents/$NAME.json"
   ERR=$(python -c "import json,sys
 try: d=json.load(open('agents/${NAME}_try$i.json', encoding='utf-8'))
