@@ -1233,7 +1233,7 @@ def _on(project: str, step: str, fn):
 def _run_full(project: str, s: dict) -> None:
     job = jobs.start_full(project, FULL_RES, "frames", on_end=_on(project, "full", _full_end))
     _set(s, "full", "running", job=job.id)
-    s["message"] = "Đang render full (Blender)"
+    s["message"] = "Đang render full (" + ("three.js" if engine(project_dir(project)) == "three" else "Blender") + ")"
 
 
 def _full_end(project: str, s: dict, job: Job) -> None:

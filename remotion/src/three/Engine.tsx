@@ -266,6 +266,40 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
       if (Math.hypot(c.x - a.x, c.z - a.z) < a.r && c.y > a.y0 && c.y < a.y1) out.push(`camera nằm trong người ${a.name}`);
     }
     for (const { name, boxes } of solids) if (boxes.some((k) => k.containsPoint(c))) out.push(`camera nằm trong ${name}`);
+    // khung bị che: bắn lưới 7×7 tia từ camera; nhiều tia trúng vật rất gần camera = vật che kín khung
+    const rc = new THREE.Raycaster();
+    const near: Record<string, number> = {};
+    let blocked = 0;
+    const N = 7;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        rc.setFromCamera(new THREE.Vector2(-0.9 + (1.8 * i) / (N - 1), -0.9 + (1.8 * j) / (N - 1)), camera);
+        const hit = rc.intersectObjects(scene.children, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+        if (!hit || hit.distance > 1.6) continue;
+        // chỉ tính vật cỡ người / đồ đạc: tường, sàn, bảng lớn (bán kính bao > 2.5) là phông nền, không phải "che"
+        const mesh = hit.object as THREE.Mesh;
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        const ws = new THREE.Vector3();
+        mesh.getWorldScale(ws);
+        if ((mesh.geometry.boundingSphere?.radius ?? 0) * Math.max(ws.x, ws.y, ws.z) > 2.5) continue;
+        blocked++;
+        let o: THREE.Object3D | null = hit.object;
+        let label = "một vật";
+        while (o) {
+          const r = o.userData?.robo;
+          if (r?.name) {
+            label = r.kind === "actor" ? `người ${r.name}` : r.name;
+            break;
+          }
+          o = o.parent;
+        }
+        near[label] = (near[label] ?? 0) + 1;
+      }
+    }
+    if (blocked >= N * N * 0.3) {
+      const who = Object.entries(near).sort((x, y) => y[1] - x[1]).map(([k]) => k).slice(0, 2).join(", ");
+      out.push(`khung bị che ${Math.round((100 * blocked) / (N * N))}%: ${who} cách camera < 1.6 — lùi / đổi góc camera`);
+    }
     for (const m of out) console.log(`ROBO_CHECK ${id} t=${t.toFixed(2)}: ${m}`);
   });
   return null;

@@ -5,6 +5,24 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Chạy thử Short three.js #5 với diễn xuất mới; sửa agy 1.5 và renderer
+
+- **Video `video_20261207_1058`** (Bá Thước #5, 40 s, auto):
+  - ideas → DIRECTOR mất 11 phút; DIRECTOR đã đưa `name` vào cast, act vào shotlist.
+  - **Agent cảnh:** cả 7 agent viết đủ 20 shot có `t={t}`/`act`, render thử dải 3 khung một lần. Sau 1,5–3 phút, Kiro báo `API Error 400 … tool_result không khớp`.
+  - Model dự phòng qua agy chết ngay khi khởi động: `--settings: unknown setting "permission"`. agy tự cập nhật lên 1.5.25 (06/12 20:39) và đổi khoá thành `permissions`.
+  - Sau khi sửa và bấm Chạy lại: runner thấy đủ file shot nên đi thẳng sang test (20 s), full (80 s), sound, audio, publish. Xong lúc 12:30.
+  - Trong mp4: nhân vật cử động và có cử chỉ. Một số shot camera đặt sát người hoặc tối (s13 cận gót chân trong cảnh đêm), vì agent chưa kịp xem lại dải 3 khung.
+- **Sửa:**
+  - `templates/run_agent.sh`: dùng khoá `{"permissions":{"allow":…}}`, kèm `RUNNER_MARK = "AGY_PERMISSIONS"`; hash bản NODE_ALLOW được thêm vào `OLD_RUNNERS`, để project cũ tự nâng cấp khi chạy lại agent. Đã gọi thử agy với khoá mới: trả lời bình thường.
+  - `robo_render.mjs`: `process.chdir(remotion/)`. Trước đây Remotion tải `chrome-headless-shell` (khoảng 270 MB) vào `<project>/.remotion` và `<project>/three/.remotion`; còn 6 thư mục như vậy trong `robo-videos`, chưa xoá.
+  - `Engine` Checker: thêm kiểm "khung bị che". Bắn lưới 7×7 tia; tính vật cỡ người hoặc đồ đạc (bán kính bao ≤ 2.5) nằm trong 1.6 trước camera; báo khi ≥ 30% số tia trúng. Không tính tường, sàn, bảng lớn, vì bản đầu báo nhầm 6 shot do tia trúng các thứ đó.
+  - `pipeline._run_full`: thông báo "render full (three.js/Blender)" theo engine.
+- **Kiểm:** `test_pipeline.py` OK 462 (một lần có `ConnectionAbortedError` ngẫu nhiên, chạy lại thì đạt); `tsc` sạch.
+- **Chưa làm:** chưa có lần chạy nào mà agent đi hết vòng sửa theo dải 3 khung. Kiro hay ngắt giữa chừng; giờ lúc đó sẽ chuyển sang Gemini qua agy.
+
+---
+
 ## 2026-12-07 — three.js: diễn xuất, kiểm chồng hình, ánh sáng (nhánh `feature/threejs-poc`)
 
 - **Lý do:** người dùng thấy bản three.js thô cứng, hay bị vật thể chồng lên nhau, animation đơ. Nguyên nhân:
