@@ -1678,6 +1678,7 @@ _api = (_d / "agents" / "API3D.md").read_text(encoding="utf-8")
 ok(_renderer(_d) == "webgl" and "WebGL" in _sk and "threejs-camera-direction" in _sk and "SkyDome =" not in _api,
    "project three không có renderer: WebGL, SKILLS.md bản WebGL, API3D không có khối gpu.tsx")
 pipeline._write_story("th1", renderer="webgpu")
+pipeline._write_story("th1", series="x", episode=2)  # ghi story lần sau (series, form…) không được làm mất renderer
 pipeline._run_direct("th1", _s3)
 _sk = (_d / "agents" / "SKILLS.md").read_text(encoding="utf-8")
 _api = (_d / "agents" / "API3D.md").read_text(encoding="utf-8")

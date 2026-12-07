@@ -243,7 +243,7 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine", "renderer") if isinstance(x.get(k), str)}
     if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
         out["episode"] = x["episode"]
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
