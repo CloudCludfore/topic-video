@@ -5,6 +5,27 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Render thử three.js: bỏ tranh chấp giữa các agent
+
+- **Vấn đề:** bước dựng cảnh three.js chậm (Short #3 mất 22 phút cho 6 agent; mỗi agent 12–22 phút).
+  - Log agent cho thấy 40–60% thời gian là chờ `robo_render.mjs test`: trung bình 25–65 s mỗi lần, lâu nhất 4 phút 38 s; khi máy rảnh chỉ 10–16 s.
+  - Nguyên nhân là mọi agent của một video dùng chung workspace `remotion/src/three/robo/<project>/`, và mỗi lần chạy lại `rmSync` thư mục đó. Agent này xoá bản build của agent kia đang dùng, gây lỗi bundle hoặc EPERM: tập dài #4 có 46/195 lần render thử bị lỗi. Agent phải tự viết vòng lặp thử lại kèm `sleep`, có lúc ảnh không đổi dù đã sửa code.
+  - Ngoài ra, mỗi lần render thử đều typecheck và bundle **tất cả** shot.
+- **Sửa** (`remotion/scripts/robo_render.mjs`):
+  - Mỗi lần chạy dùng một workspace riêng `robo/<project>__<pid>_<t>`; khi thoát thì xoá cả workspace lẫn thư mục bundle tạm của Remotion. Trước đây thư mục bundle bị bỏ lại trong `%TEMP%\remotion-webpack-bundle-*`, khoảng 33 MB mỗi lần, hiện còn 251 thư mục cũ chưa xoá. Workspace bỏ lại quá 3 giờ sẽ được tự dọn.
+  - Chế độ `test` với danh sách shot: chỉ typecheck và bundle `cast.tsx` cùng các shot được hỏi.
+  - Tắt cache webpack (mỗi lần một entry nên cache không trúng, lại bị nhiều tiến trình ghi cùng lúc). Đo thử: bật hay tắt đều khoảng 15 s. Muốn bật lại thì đặt `ROBO_THREE_WEBPACK_CACHE=1`.
+  - Brief (`director_three.md` và `three/brief_common.md`): lệnh test an toàn khi chạy song song, không cần lặp hay `sleep`.
+- **Kiểm:**
+  - 1 lần render thử: 15 s;
+  - **6 lần song song (18 shot): 41 s, tất cả đều `rendered`**, không còn thư mục rác;
+  - shot lỗi type và shot không tồn tại vẫn báo `!!! FAILED`;
+  - anim 20% ra đủ 1186 khung;
+  - `test_pipeline.py`: OK 462.
+- Hiệu quả trên một video thật chưa đo; sẽ thấy ở lần chạy three.js tiếp theo.
+
+---
+
 ## 2026-12-07 — three.js thành engine thứ hai của pipeline robo (nhánh `feature/threejs-poc`)
 
 - **Commit:**

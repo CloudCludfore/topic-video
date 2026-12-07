@@ -42,6 +42,8 @@ export default {
 Render your shots at 40 % and look at the PNGs:
 `"<node>" "<render>" <workdir> test 40 sNN,sMM --out <workdir>/agents/out_<NAME>`
 It prints `rendered sNN` or `!!! FAILED sNN` with the TypeScript / runtime error — fix every FAILED line.
+Each run is isolated: it is safe while other agents render, and it only checks the shots you name. Run it once and
+read the result; never wrap it in retry loops or sleep.
 Look at agents/out_<NAME>/test_sNN.png (one frame from the middle of each shot) and fix framing problems.
 Done = every shot file exists, tests print `rendered` for all of them and the pictures match shotlist.md.
 Write a short note in agents/progress_<NAME>.md when you finish (what you built, anything left).

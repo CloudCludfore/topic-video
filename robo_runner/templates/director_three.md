@@ -46,6 +46,8 @@ Shared rules for all scene agents, adapted from agents/samples/brief_common.md: 
 the "animation only from t" rule and the forbidden APIs, framing (frame $frame, safe zone: $safe), what "done"
 means, the progress note rule and this exact test command:
 `"$node" "$render" $workdir test 40 sNN,sMM --out $workdir/agents/out_<NAME>`
+plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
+only checks the shots named on the command line.
 
 ## 4. agents/brief_<X>.md — one per scene agent
 - Split the shots into consecutive groups of 2–4 shots; one brief per group, named A, B, C, … in order.

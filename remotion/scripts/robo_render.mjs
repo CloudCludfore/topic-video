@@ -48,13 +48,34 @@ const [W, H] = long ? [1280, 720] : [720, 1280];
 const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 0)
 
 const srcDir = path.join(proj, "three");
-const files = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter((f) => SHOT_RE.test(f)).sort() : [];
-if (!files.length) fail("chưa có three/sNN.tsx nào");
+const allFiles = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter((f) => SHOT_RE.test(f)).sort() : [];
+if (!allFiles.length) fail("chưa có three/sNN.tsx nào");
+// test vài shot: chỉ typecheck + bundle đúng các shot đó (nhanh hơn, và shot đang viết dở của agent khác không làm hỏng)
+const want = mode === "test" && only && only !== "all" ? only.split(",").map((s) => s.trim()).filter(Boolean) : null;
+const files = want ? allFiles.filter((f) => want.includes(f.slice(0, 3))) : allFiles;
 const ids = files.map((f) => f.slice(0, 3));
+if (!files.length) {
+  for (const id of want) say(`built ${id}\n!!! FAILED ${id}\n  không có three/${id}.tsx`);
+  process.exit(0);
+}
 
-// ---------- chép vào workspace + typecheck ----------
-const work = path.join(REMOTION, "src", "three", "robo", name);
-fs.rmSync(work, { recursive: true, force: true });
+// ---------- chép vào workspace riêng của lần chạy này + typecheck ----------
+// Mỗi lần chạy một thư mục riêng (nhiều agent render thử song song không xoá đè nhau); xong thì dọn.
+const ROBO_WS = path.join(REMOTION, "src", "three", "robo");
+const work = path.join(ROBO_WS, `${name}__${process.pid}_${Date.now().toString(36)}`);
+let bundleDir = null;
+const cleanup = () => {
+  for (const d of [work, bundleDir]) if (d) try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
+};
+process.on("exit", cleanup);
+for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(sig, () => process.exit(130));
+// dọn workspace bỏ lại của các lần chạy bị giết giữa chừng (cũ hơn 3 giờ)
+try {
+  for (const d of fs.readdirSync(ROBO_WS)) {
+    const p = path.join(ROBO_WS, d);
+    if (Date.now() - fs.statSync(p).mtimeMs > 3 * 3600e3) fs.rmSync(p, { recursive: true, force: true });
+  }
+} catch {}
 fs.mkdirSync(work, { recursive: true });
 const times = {};
 const shared = ["cast.tsx"].filter((f) => fs.existsSync(path.join(srcDir, f))); // file dùng chung mà shot import
@@ -124,6 +145,9 @@ let serveUrl;
 try {
   serveUrl = await bundle({
     entryPoint: path.join(work, "index.tsx"),
+    // workspace mỗi lần một tên nên cache webpack gần như không trúng, lại bị nhiều tiến trình ghi cùng lúc: tắt
+    enableCaching: process.env.ROBO_THREE_WEBPACK_CACHE === "1",
+    onDirectoryCreated: (d) => (bundleDir = d),
     webpackOverride: (c) => ({ ...c, resolve: { ...c.resolve, alias: { ...(c.resolve?.alias ?? {}), "@robo3d": path.join(LIB, "index.ts") } } }),
   });
 } catch (e) {
@@ -143,10 +167,9 @@ const reportFailed = (id, detail) => {
 };
 
 if (mode === "test") {
-  const want = !only || only === "all" ? ids : only.split(",").map((s) => s.trim()).filter(Boolean);
   const browser = await openBrowser("chrome", { chromiumOptions });
   try {
-    for (const id of want) {
+    for (const id of want ?? ids) {
       if (!ids.includes(id)) {
         reportFailed(id, `không có three/${id}.tsx`);
         continue;
