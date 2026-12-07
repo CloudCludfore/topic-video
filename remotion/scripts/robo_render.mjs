@@ -5,20 +5,28 @@
 //
 // Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720),
 // renderer trong story.json ("webgpu": EngineGPU qua Chrome cài trên máy — ROBO_CHROME; khác: Engine WebGL).
-// Chép shot vào src/three/robo/<project>/ (gitignore), typecheck (shot lỗi type → thay bằng shot đỏ + báo lỗi),
-// bundle MỘT lần rồi render. Dòng in ra theo đúng định dạng Blender mà robo_runner/jobs.py đang đọc:
+// NHANH: bundle webpack (engine + @robo3d, src/three/host.tsx) build MỘT lần, cache trong .robo_bundle/<hash mã nguồn>;
+// mỗi lần chạy chỉ dịch các shot bằng esbuild (< 1 s) rồi gửi mã qua inputProps. Typecheck (tsc) chạy song song với
+// render; shot lỗi type vẫn báo "!!! FAILED sNN". Dòng in ra theo đúng định dạng Blender mà robo_runner/jobs.py đọc:
 //   "built sNN", "rendered sNN", "!!! FAILED sNN" (+ chi tiết), "Saved: '<dir>/NNNN.png'".
+// GIỚI HẠN RENDER THỬ: khi --out là agents/out_<NAME> (agent cảnh), mỗi shot được render thử tối đa ROBO_TEST_LIMIT
+// lần (mặc định 4; đếm trong <out>/.test_counts.json). Quá giới hạn: vẫn typecheck nhưng không render nữa.
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
-import { execFileSync } from "node:child_process";
+import { build as esbuild } from "esbuild";
+import { execFile, execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REMOTION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const LIB = path.join(REMOTION, "src", "three", "lib");
+const THREE_SRC = path.join(REMOTION, "src", "three");
+const LIB = path.join(THREE_SRC, "lib");
 const FPS = 30;
 const SHOT_RE = /^s\d{2}\.tsx$/;
+// module mà shot được import (khớp window.__roboMods trong src/three/host.tsx)
+const EXTERNALS = new Set(["react", "react/jsx-runtime", "three", "three/tsl", "three/webgpu", "@robo3d"]);
 const say = (s) => process.stdout.write(s + "\n");
 const fail = (msg) => {
   say(`ERROR: ${msg}`);
@@ -67,7 +75,7 @@ const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 
 const srcDir = path.join(proj, "three");
 const allFiles = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter((f) => SHOT_RE.test(f)).sort() : [];
 if (!allFiles.length) fail("chưa có three/sNN.tsx nào");
-// test vài shot: chỉ typecheck + bundle đúng các shot đó (nhanh hơn, và shot đang viết dở của agent khác không làm hỏng)
+// test vài shot: chỉ typecheck + dịch đúng các shot đó (nhanh hơn, và shot đang viết dở của agent khác không làm hỏng)
 const want = mode === "test" && only && only !== "all" ? only.split(",").map((s) => s.trim()).filter(Boolean) : null;
 const files = want ? allFiles.filter((f) => want.includes(f.slice(0, 3))) : allFiles;
 const ids = files.map((f) => f.slice(0, 3));
@@ -75,14 +83,36 @@ if (!files.length) {
   for (const id of want) say(`built ${id}\n!!! FAILED ${id}\n  không có three/${id}.tsx`);
   process.exit(0);
 }
+const times = {};
+for (const f of files) {
+  const text = fs.readFileSync(path.join(srcDir, f), "utf8");
+  const a = /\ba\s*:\s*(-?[\d.]+)/.exec(text);
+  const b = /\bb\s*:\s*(-?[\d.]+)/.exec(text);
+  times[f.slice(0, 3)] = a && b ? [Number(a[1]), Number(b[1])] : null;
+}
 
-// ---------- chép vào workspace riêng của lần chạy này + typecheck ----------
+// ---------- giới hạn render thử của agent cảnh ----------
+const LIMIT = Math.max(1, Number(process.env.ROBO_TEST_LIMIT || 4));
+const agentOut = mode === "test" && /[\\/]agents[\\/]out_[A-Za-z0-9_-]+$/.test(out);
+const countsFile = path.join(out, ".test_counts.json");
+let counts = {};
+if (agentOut) {
+  try {
+    counts = JSON.parse(fs.readFileSync(countsFile, "utf8"));
+  } catch {
+    counts = {};
+  }
+}
+const overLimit = new Set(agentOut ? ids.filter((id) => (counts[id] ?? 0) >= LIMIT) : []);
+
+// ---------- typecheck (chạy nền, song song với dịch + render) ----------
 // Mỗi lần chạy một thư mục riêng (nhiều agent render thử song song không xoá đè nhau); xong thì dọn.
-const ROBO_WS = path.join(REMOTION, "src", "three", "robo");
+const ROBO_WS = path.join(THREE_SRC, "robo");
 const work = path.join(ROBO_WS, `${name}__${process.pid}_${Date.now().toString(36)}`);
-let bundleDir = null;
 const cleanup = () => {
-  for (const d of [work, bundleDir]) if (d) try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
+  try {
+    fs.rmSync(work, { recursive: true, force: true });
+  } catch {}
 };
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(sig, () => process.exit(130));
@@ -94,16 +124,8 @@ try {
   }
 } catch {}
 fs.mkdirSync(work, { recursive: true });
-const times = {};
 const shared = ["cast.tsx"].filter((f) => fs.existsSync(path.join(srcDir, f))); // file dùng chung mà shot import
-for (const f of shared) fs.writeFileSync(path.join(work, f), fs.readFileSync(path.join(srcDir, f), "utf8"));
-for (const f of files) {
-  const text = fs.readFileSync(path.join(srcDir, f), "utf8");
-  fs.writeFileSync(path.join(work, f), text);
-  const a = /\ba\s*:\s*(-?[\d.]+)/.exec(text);
-  const b = /\bb\s*:\s*(-?[\d.]+)/.exec(text);
-  times[f.slice(0, 3)] = a && b ? [Number(a[1]), Number(b[1])] : null;
-}
+for (const f of [...shared, ...files]) fs.copyFileSync(path.join(srcDir, f), path.join(work, f));
 const rel = (p) => path.relative(work, p).split(path.sep).join("/");
 fs.writeFileSync(
   path.join(work, "tsconfig.json"),
@@ -113,69 +135,111 @@ fs.writeFileSync(
         target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: false, skipLibCheck: true,
         noEmit: true, baseUrl: ".", paths: { "@robo3d": [rel(path.join(LIB, "index.ts"))] }, types: [],
       },
-      files: [...shared, ...files, rel(path.join(REMOTION, "src", "three", gpu ? "EngineGPU.tsx" : "Engine.tsx"))],
+      files: [...shared, ...files, rel(path.join(THREE_SRC, gpu ? "EngineGPU.tsx" : "Engine.tsx"))],
     },
     null,
     1,
   ),
 );
-const tsErrors = {};
-try {
-  execFileSync(process.execPath, [path.join(REMOTION, "node_modules", "typescript", "bin", "tsc"), "-p", path.join(work, "tsconfig.json")], {
-    cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-  });
-} catch (e) {
-  const text = `${e.stdout ?? ""}${e.stderr ?? ""}`;
-  for (const ln of text.split(/\r?\n/)) {
-    const m = /^(s\d{2}|cast)\.tsx\((\d+),(\d+)\): (error .*)$/.exec(ln.trim());
-    if (m) (tsErrors[m[1]] ??= []).push(`${m[1]}.tsx:${m[2]}:${m[3]} ${m[4]}`);
+const tscDone = new Promise((resolve) => {
+  execFile(process.execPath, [path.join(REMOTION, "node_modules", "typescript", "bin", "tsc"), "-p", path.join(work, "tsconfig.json")],
+    { cwd: work, encoding: "utf8", maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      const errs = {};
+      if (err) {
+        const text = `${stdout ?? ""}${stderr ?? ""}`;
+        for (const ln of text.split(/\r?\n/)) {
+          const m = /^(s\d{2}|cast)\.tsx\((\d+),(\d+)\): (error .*)$/.exec(ln.trim());
+          if (m) (errs[m[1]] ??= []).push(`${m[1]}.tsx:${m[2]}:${m[3]} ${m[4]}`);
+        }
+        if (errs.cast) {
+          // cast.tsx hỏng thì mọi shot import nó đều hỏng theo: báo lỗi cast ở từng shot
+          for (const id of ids) (errs[id] ??= []).unshift(...errs.cast);
+          delete errs.cast;
+        }
+        if (!Object.keys(errs).length && text.trim()) say(`tsc: ${text.trim().split(/\r?\n/).slice(0, 10).join(" | ")}`);
+      }
+      for (const id of ids) if (!times[id] && !errs[id]) errs[id] = [`${id}.tsx: thiếu a/b dạng số (export default { a: 1.2, b: 3.4, … })`];
+      resolve(errs);
+    });
+});
+
+// ---------- dịch shot bằng esbuild ----------
+const extPlugin = {
+  name: "robo-ext",
+  setup(b) {
+    b.onResolve({ filter: /.*/ }, (a) => {
+      if (EXTERNALS.has(a.path)) return { path: a.path, namespace: "robo-ext" };
+      if (a.kind === "entry-point" || a.path.startsWith(".")) return undefined; // shot + ./cast … trong three/ của project
+      return { errors: [{ text: `import "${a.path}" không được phép (chỉ "@robo3d", "react", "three", "three/tsl", "three/webgpu", "./cast")` }] };
+    });
+    b.onLoad({ filter: /.*/, namespace: "robo-ext" }, (a) => ({ contents: `module.exports = window.__roboMods[${JSON.stringify(a.path)}];`, loader: "js" }));
+  },
+};
+const compileErrors = {};
+const code = {};
+await Promise.all(
+  ids.map(async (id) => {
+    if (overLimit.has(id)) return;
+    try {
+      const r = await esbuild({
+        entryPoints: [path.join(srcDir, `${id}.tsx`)], bundle: true, write: false, format: "cjs", platform: "browser",
+        jsx: "automatic", target: "es2020", logLevel: "silent", plugins: [extPlugin],
+      });
+      code[id] = r.outputFiles[0].text;
+    } catch (e) {
+      compileErrors[id] = (e.errors ?? []).map((x) => `${x.location ? `${path.basename(x.location.file)}:${x.location.line}:${x.location.column} ` : ""}${x.text}`);
+      if (!compileErrors[id].length) compileErrors[id] = [String(e?.message ?? e)];
+    }
+  }),
+);
+
+// ---------- bundle dựng sẵn (cache theo hash mã engine + lib + host + phiên bản gói) ----------
+const hash = crypto.createHash("sha256");
+const walk = (d) => {
+  for (const f of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
+    const p = path.join(d, f.name);
+    if (f.isDirectory()) {
+      if (!["robo", "spike", "short"].includes(f.name)) walk(p);
+    } else if (/\.(tsx?|json)$/.test(f.name)) hash.update(p.slice(THREE_SRC.length)).update(fs.readFileSync(p));
   }
-  if (tsErrors.cast) {
-    // cast.tsx hỏng thì mọi shot import nó đều hỏng theo: báo lỗi cast ở từng shot
-    for (const id of ids) (tsErrors[id] ??= []).unshift(...tsErrors.cast);
-    delete tsErrors.cast;
+};
+walk(THREE_SRC);
+hash.update(fs.readFileSync(path.join(REMOTION, "package.json")));
+const BUNDLES = path.join(REMOTION, ".robo_bundle");
+const bundleDir = path.join(BUNDLES, hash.digest("hex").slice(0, 16));
+if (!fs.existsSync(path.join(bundleDir, "index.html"))) {
+  const tmp = `${bundleDir}.tmp${process.pid}`;
+  try {
+    await bundle({ entryPoint: path.join(THREE_SRC, "host.tsx"), outDir: tmp, enableCaching: false });
+  } catch (e) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fail(`bundle lỗi: ${String(e?.message ?? e).split("\n").slice(0, 12).join(" | ")}`);
   }
-  if (!Object.keys(tsErrors).length && text.trim()) say(`tsc: ${text.trim().split(/\r?\n/).slice(0, 10).join(" | ")}`);
+  try {
+    fs.renameSync(tmp, bundleDir); // agent khác build xong trước thì dùng bản của nó
+  } catch {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  // dọn bundle cũ (mã engine đã đổi) quá 1 ngày
+  for (const d of fs.readdirSync(BUNDLES)) {
+    const p = path.join(BUNDLES, d);
+    try {
+      if (p !== bundleDir && Date.now() - fs.statSync(p).mtimeMs > 24 * 3600e3) fs.rmSync(p, { recursive: true, force: true });
+    } catch {}
+  }
 }
-for (const id of ids) if (!times[id] && !tsErrors[id]) tsErrors[id] = [`${id}.tsx: thiếu a/b dạng số (export default { a: 1.2, b: 3.4, … })`];
+const serveUrl = bundleDir;
 
-const good = ids.filter((id) => !tsErrors[id]);
-const lines = [
-  'import { Composition, registerRoot } from "remotion";',
-  ...(gpu
-    ? ['import { EngineGPU as Engine } from "../../EngineGPU";', 'import type { NamedShot } from "../../Engine";']
-    : ['import { Engine, type NamedShot } from "../../Engine";']),
-  ...good.map((id) => `import ${id} from "./${id}";`),
-  "const CAM = { p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3], lens: 30 } as const;",
-  "const broken = (id: string, a: number, b: number): NamedShot => ({ id, a, b, cam: { ...CAM, p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3] }, render: () => { throw new Error(`${id}: lỗi typecheck`); } });",
-  "const SHOTS: NamedShot[] = [",
-  ...ids
-    .map((id) => (tsErrors[id] ? (times[id] ? `  broken("${id}", ${times[id][0]}, ${times[id][1]}),` : null) : `  { ...${id}, id: "${id}" },`))
-    .filter(Boolean),
-  "].sort((x, y) => x.a - y.a);",
-  "const Comp = (p: { check?: boolean; flat?: boolean }) => <Engine shots={SHOTS} check={!!p.check} flat={!!p.flat} />;",
-  `registerRoot(() => <Composition id="Robo" component={Comp} defaultProps={{ check: false, flat: false }} fps={${FPS}} width={${W}} height={${H}} durationInFrames={${total}} />);`,
-];
-fs.writeFileSync(path.join(work, "index.tsx"), lines.join("\n") + "\n");
-
-// ---------- bundle + render ----------
+// ---------- render ----------
 const chromiumOptions = { gl: "angle" };
 const browserOpts = gpu ? { browserExecutable: CHROME, chromeMode: "chrome-for-testing" } : {};
-let serveUrl;
-try {
-  serveUrl = await bundle({
-    entryPoint: path.join(work, "index.tsx"),
-    // workspace mỗi lần một tên nên cache webpack gần như không trúng, lại bị nhiều tiến trình ghi cùng lúc: tắt
-    enableCaching: process.env.ROBO_THREE_WEBPACK_CACHE === "1",
-    onDirectoryCreated: (d) => (bundleDir = d),
-    webpackOverride: (c) => ({ ...c, resolve: { ...c.resolve, alias: { ...(c.resolve?.alias ?? {}), "@robo3d": path.join(LIB, "index.ts") } } }),
-  });
-} catch (e) {
-  fail(`bundle lỗi: ${String(e?.message ?? e).split("\n").slice(0, 12).join(" | ")}`);
-}
-// render thử: bật kiểm chồng hình; ROBO_LOOK=flat: tắt env/AO/bóng mềm (so sánh, hoặc máy yếu)
-const inputProps = { check: mode === "test", flat: process.env.ROBO_LOOK === "flat" };
-const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
+const shotSrc = (id) => {
+  const [a, b] = times[id] ?? [0, 0];
+  return compileErrors[id] ? { id, a, b, error: compileErrors[id].join("\n") } : { id, a, b, code: code[id] };
+};
+const props = (list) => ({
+  gpu, shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
+});
 fs.mkdirSync(out, { recursive: true });
 
 const failedLog = {}; // shot → lỗi runtime bắt được qua console
@@ -193,18 +257,13 @@ const reportFailed = (id, detail) => {
 };
 
 if (mode === "test") {
+  const renderIds = ids.filter((id) => times[id] && !compileErrors[id] && !overLimit.has(id));
+  const inputProps = props(renderIds);
   const browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
+  const rendered = {};
   try {
-    for (const id of want ?? ids) {
-      if (!ids.includes(id)) {
-        reportFailed(id, `không có three/${id}.tsx`);
-        continue;
-      }
-      say(`built ${id}`);
-      if (tsErrors[id]) {
-        reportFailed(id, tsErrors[id].join("\n"));
-        continue;
-      }
+    const composition = renderIds.length ? await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, puppeteerInstance: browser }) : null;
+    for (const id of renderIds) {
       const [a, b] = times[id];
       const fr = (u) => Math.min(total - 1, Math.max(0, Math.round((a + (b - a) * u) * FPS)));
       // khung giữa luôn là test_sNN.png; --frames 3 thêm đầu/cuối shot rồi ghép test_sNN_strip.jpg (đầu | giữa | cuối)
@@ -225,26 +284,53 @@ if (mode === "test") {
         const strip = path.join(out, `test_${id}_strip.jpg`);
         try {
           execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-i", pngs[0], "-i", pngs[1], "-i", pngs[2], "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=3`, "-q:v", "3", strip], { stdio: "ignore" });
-          say(`strip ${id}: ${strip.split(path.sep).join("/")} (đầu | giữa | cuối shot)`);
+          rendered[id] = `strip ${id}: ${strip.split(path.sep).join("/")} (đầu | giữa | cuối shot)`;
         } catch {
-          say(`strip ${id}: không ghép được (thiếu ffmpeg?) — xem test_${id}.png`);
+          rendered[id] = `strip ${id}: không ghép được (thiếu ffmpeg?) — xem test_${id}.png`;
         }
         for (const p of [pngs[0], pngs[2]]) fs.rmSync(p, { force: true });
       }
-      if (failedLog[id]) reportFailed(id, failedLog[id]);
-      else {
-        say(`rendered ${id}`);
-        for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
-      }
+      if (agentOut) counts[id] = (counts[id] ?? 0) + 1;
     }
   } finally {
     await browser.close({ silent: true });
   }
+  if (agentOut) fs.writeFileSync(countsFile, JSON.stringify(counts));
+  const tsErrors = await tscDone;
+  for (const id of want ?? ids) {
+    if (!ids.includes(id)) {
+      say(`built ${id}`);
+      reportFailed(id, `không có three/${id}.tsx`);
+      continue;
+    }
+    say(`built ${id}`);
+    const errs = [...(compileErrors[id] ?? []), ...(tsErrors[id] ?? [])];
+    if (errs.length) {
+      reportFailed(id, errs.join("\n"));
+      continue;
+    }
+    if (overLimit.has(id)) {
+      say(`LIMIT ${id}: đã render thử ${counts[id]} lần (tối đa ${LIMIT}) — không render nữa. Typecheck vẫn OK.`);
+      say(`  Giữ bản hiện tại; ghi chỗ còn chưa ổn vào progress rồi chuyển sang việc khác.`);
+      continue;
+    }
+    if (rendered[id]) say(rendered[id]);
+    if (failedLog[id]) reportFailed(id, failedLog[id]);
+    else {
+      say(`rendered ${id}`);
+      for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
+      if (agentOut) {
+        const left = LIMIT - (counts[id] ?? 0);
+        say(left > 0 ? `  (${id}: còn ${left} lần render thử)` : `  (${id}: đây là lần render thử CUỐI — giữ bản này, ghi chỗ còn chưa ổn vào progress)`);
+      }
+    }
+  }
 } else {
-  for (const [id, errs] of Object.entries(tsErrors)) reportFailed(id, errs.join("\n"));
   const tmp = path.join(out, ".robo_render");
   fs.rmSync(tmp, { recursive: true, force: true });
   const pad = (n) => String(n).padStart(4, "0");
+  const inputProps = props(ids.filter((id) => times[id]));
+  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
   await renderFrames({
     composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error",
     concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
@@ -256,7 +342,10 @@ if (mode === "test") {
     if (m) fs.renameSync(path.join(tmp, f), path.join(out, `${pad(Number(m[1]) + 1)}.png`));
   }
   fs.rmSync(tmp, { recursive: true, force: true });
-  for (const [id, detail] of Object.entries(failedLog)) if (!tsErrors[id]) reportFailed(id, detail);
+  const tsErrors = await tscDone;
+  const bad = new Set([...Object.keys(compileErrors), ...Object.keys(tsErrors)]);
+  for (const id of bad) reportFailed(id, [...(compileErrors[id] ?? []), ...(tsErrors[id] ?? [])].join("\n"));
+  for (const [id, detail] of Object.entries(failedLog)) if (!bad.has(id)) reportFailed(id, detail);
   say("DONE");
 }
 process.exit(0);

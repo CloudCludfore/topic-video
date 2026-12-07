@@ -5,6 +5,16 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-08 — Render thử nhanh hơn (bundle dựng sẵn + esbuild) và giới hạn 4 lần render thử mỗi shot
+- **Đo một lần render thử WebGPU cũ (1 shot, 3 khung, GPU rảnh) = 26 s:** tsc 4,7 s, bundle webpack 10,7 s, mở trang 2 s, chụp 8 s. Khi 6 agent chạy cùng lúc: 30–40 s.
+- **`remotion/scripts/robo_render.mjs` viết lại:**
+  - bundle `src/three/host.tsx` (engine WebGL + WebGPU + `@robo3d`) build MỘT lần, cache `remotion/.robo_bundle/<hash mã src/three + package.json>` (gitignore; tự build lại khi mã engine/lib đổi);
+  - shot dịch bằng esbuild (import chỉ được "@robo3d", "react", "three", "three/tsl", "three/webgpu", "./cast"), mã gửi qua inputProps, host chạy bằng `new Function` với `window.__roboMods`;
+  - tsc chạy song song, lỗi type vẫn báo `!!! FAILED sNN`.
+  - Kết quả: render thử 1 shot WebGPU ~10 s (WebGL ~7 s); render full Short #5 bản sao 145 s, khung giống hệt cách cũ.
+- **Giới hạn:** khi `--out` là `agents/out_<NAME>`, mỗi shot tối đa `ROBO_TEST_LIMIT` (4) lần render thử, đếm trong `.test_counts.json`; in "còn N lần" / "lần CUỐI"; quá thì chỉ typecheck, in `LIMIT sNN`. `agents.start_agent` xoá bộ đếm khi giao việc mới (các lần resume trong run_agent.sh vẫn chung). Brief three: đoạn "Budget" (lên kế hoạch trước khi render, test mọi shot một lệnh, sửa một lượt), DIRECTOR chép nguyên.
+- **Short thử WebGPU đầu tiên (`nha_tun_webgpu_thu`, tập 6 Nhà Tũn, 18 shot, 6 agent):** chạy tự động tới video 40 s. Agent cảnh 19–45 phút, 99–219 lượt, 8–37 lần render (trước khi có giới hạn); mỗi agent gọi Skill 1–4 lần (camera-direction, lighting-and-gi); DIRECTOR không gọi skill.
+
 ## 2026-12-08 — Engine three.js WebGPU vào pipeline; agent cảnh dùng skill three.js
 - **Renderer theo project:** `story.json "renderer": "webgpu"` (runner tự ghi cho mọi project three.js mới tạo); project three cũ không có trường này vẫn render WebGL như trước. `projects.renderer(d)`.
 - **`remotion/src/three/EngineGPU.tsx`:** dùng chung `Scene` (camera, error boundary, Checker) với `Engine.tsx`; `ThreeWebGPUCanvas` + `RenderPipeline`: MSAA 4×, GTAO, bloom (ngưỡng 1.4), Neutral tone mapping exposure 1.1, env RoomEnvironment 0.3, vi nhám cho nhựa (MỘT node dùng chung — node riêng mỗi vật liệu = mỗi vật liệu một shader, render full chậm hẳn).

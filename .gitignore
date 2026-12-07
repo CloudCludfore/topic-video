@@ -12,3 +12,4 @@ assets/voice/ref.*
 .playwright-mcp/
 remotion/src/three/robo/
 remotion/out/
+remotion/.robo_bundle/

@@ -263,6 +263,9 @@ def start_agent(project: str, name: str, tries: int, after=None, effort: str | N
                   {"name": name, "brief": bf.name, "tries": tries, "files": files, "tries_done": 0},
                   total=tries, message="Lần 1 đang chạy")
         job.on_end = _agent_end if after is None else (lambda j: (_agent_end(j), after(j)))
+        # việc mới của agent: đặt lại số lần render thử mỗi shot (robo_render.mjs đếm trong agents/out_<NAME>);
+        # các lần thử lại bên trong run_agent.sh (resume) vẫn dùng chung bộ đếm
+        (ad / f"out_{name}" / ".test_counts.json").unlink(missing_ok=True)
         cmd = [GIT_BASH, "agents/run_agent.sh", f"agents/{bf.name}", name, str(tries)]
         if effort:
             job.params["effort"] = effort

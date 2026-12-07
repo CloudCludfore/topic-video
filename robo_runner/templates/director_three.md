@@ -52,7 +52,8 @@ means, the progress note rule and this exact test command:
 `"$node" "$render" $workdir test 40 sNN,sMM --frames 3 --out $workdir/agents/out_<NAME>`
 the acting and space sections of the sample (t={t} on every character, act, overlap lines to fix), the "Camera, light and props"
 section of the sample copied unchanged (lens, camera height, light, practicals, built props), plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
-only checks the shots named on the command line.
+only checks the shots named on the command line, and the "Budget" paragraph of the sample's Test section copied unchanged
+(at most 4 test renders per shot).
 
 ## 4. agents/brief_<X>.md — one per scene agent
 - Split the shots into consecutive groups of 2–4 shots; one brief per group, named A, B, C, … in order.

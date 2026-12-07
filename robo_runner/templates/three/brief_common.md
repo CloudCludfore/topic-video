@@ -91,6 +91,11 @@ middle and end of the shot: move the characters / furniture / camera and test ag
 intentional overlap, e.g. a hug, is fine — say so in your progress note).
 Each run is isolated: it is safe while other agents render, and it only checks the shots you name. Run it once and
 read the result; never wrap it in retry loops or sleep.
+Budget: each shot gets at most 4 test renders (the script counts them and says how many are left; after the last one
+it only typechecks). Plan the shot fully from shotlist.md, the samples and the skills BEFORE the first render, test
+all your shots in one command, and fix every problem you see in one edit pass before the next render. Fix FAILED
+lines and overlaps first; small taste tweaks are not worth a render. When the budget is used up, keep the best
+version and write what is still not right in your progress note.
 Look at agents/out_<NAME>/test_sNN_strip.jpg (start | middle | end of the shot side by side) and fix framing and
 acting problems: is everyone moving, is the action readable, is anyone cut by the frame edge?
 Done = every shot file exists, tests print `rendered` for all of them and the pictures match shotlist.md.
