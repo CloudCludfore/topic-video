@@ -19,6 +19,7 @@
 # seconds (instead of retrying ~10 minutes) and the next try runs on the fallback model.
 # agy runs in accept-edits mode (never the flag that skips permission checks): file edits inside the project are accepted,
 # shell commands only when allowed below (Blender, python, node); everything else is denied.
+# AGY_PERMISSIONS: agy >= 1.5 reads the allow rules from the "permissions" setting (was "permission").
 # NODE_ALLOW: node is allowed so three.js scene agents can run the shot renderer (remotion/scripts/robo_render.mjs).
 cd "$(dirname "$0")/.." || exit 1
 BRIEF=$1; NAME=$2; TRIES=${3:-3}
@@ -40,7 +41,7 @@ allow = ['command(' + os.environ['BLENDER_EXE'] + ')', 'command(\"' + os.environ
          'command(node)', 'command(node.exe)'] + (['command(' + os.environ['NODE_EXE'] + ')', 'command(\"' + os.environ['NODE_EXE'] + '\")'] if os.environ.get('NODE_EXE') else []) + [
          'read_file(' + os.environ['WIN_PWD'] + ')', 'write_file(' + os.environ['WIN_PWD'] + ')']
 allow += [r.strip() for r in os.environ.get('AGENT_AGY_ALLOW', '').split(',') if r.strip()]
-print(json.dumps({'permission': {'allow': allow}}))")
+print(json.dumps({'permissions': {'allow': allow}}))")
 # no --system-prompt in agy: the guidance goes in front of the prompt
 FALLBACK_SYSTEM="You are an autonomous coding agent working in the current project folder.
 - Do the whole task yourself without asking questions; nobody will answer.

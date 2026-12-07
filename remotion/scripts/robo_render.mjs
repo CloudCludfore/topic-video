@@ -39,6 +39,9 @@ const nFrames = opts.frames === "3" ? 3 : 1;
 const [projArg, mode, resArg, only] = pos;
 if (!projArg || !["test", "anim"].includes(mode) || !out) fail("dùng: robo_render.mjs <project_dir> test|anim <res%> [shots] --out <dir>");
 const proj = path.resolve(projArg);
+// Remotion tìm/tải Chrome headless theo cwd (không thấy node_modules thì tải ~270 MB vào <cwd>/.remotion):
+// chạy từ thư mục remotion/ để dùng bản đã có trong remotion/node_modules/.remotion.
+process.chdir(REMOTION);
 const name = path.basename(proj);
 if (!/^[A-Za-z0-9_-]+$/.test(name)) fail(`tên project lạ: ${name}`);
 const scale = Math.min(1, Math.max(0.1, Number(resArg || 100) / 100));

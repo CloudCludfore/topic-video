@@ -30,13 +30,14 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
 # có trong run_agent.sh bản mới (effort + Kiro qua bộ theo dõi lỗi + model dự phòng Gemini chạy bằng agy)
-RUNNER_MARK = "NODE_ALLOW"
+RUNNER_MARK = "AGY_PERMISSIONS"
 # sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a, bản KIRO_WATCH dự phòng qua CLIProxy):
 # được thay bằng bản mới
 OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e",
                "3b5b34f2704dc8e76c77ec977e4770e6c632d83b321611eedb53e498b55159b8",
                "f00223530bae536605cd59c38f3ff0f3a051bb09c185956b0d14286110b46e73",
-               "d2686e110cd7f1882c5c053d73ac436ed19f6e41b58a97bc468df3795937f8ae"}  # bản AGY_FALLBACK (32345cb)
+               "d2686e110cd7f1882c5c053d73ac436ed19f6e41b58a97bc468df3795937f8ae",  # bản AGY_FALLBACK (32345cb)
+               "e04640fb2cd1495edcaae49e9d719d8954f4f9f898f4214260b7e5ab2a462910"}  # bản NODE_ALLOW (agy setting "permission" cũ)
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 

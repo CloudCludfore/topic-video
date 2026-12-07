@@ -1092,7 +1092,7 @@ if Path(agents.GIT_BASH).exists():
     ok(_calls[0] == "claude" and _calls[1].startswith("agy [-p] [You are an autonomous")
        and "[--model] [gemini-4-neon-xhigh]" in log and "[--mode] [accept-edits]" in log
        and "Read agents/brief_S.md" in log and "dangerously" not in log, f"lệnh agy sai: {log}")
-    _allow = json.loads(re.search(r"\[--settings\] \[(.*?)\] \[--output-format", log).group(1))["permission"]["allow"]
+    _allow = json.loads(re.search(r"\[--settings\] \[(.*?)\] \[--output-format", log).group(1))["permissions"]["allow"]
     ok(any("Blender 5.1/blender.exe" in a for a in _allow) and "command(python)" in _allow
        and not any("*" in a for a in _allow), f"quyền agy phải cho Blender/python, không có *: {_allow}")
     _res = json.loads((w / "agents" / "S.json").read_text(encoding="utf-8"))
