@@ -58,6 +58,30 @@ export default {
 - Frame <W>x<H>. Keep the main face / key object in the safe zone (<SAFE>).
 - The camera always moves a little (p0 ≠ p1). Fill the background (no empty grey/black areas).
 
+## Camera, light and props (adapted from the three.js graphics skill pack scottstts/Threejs-Awesome-Graphics-Agent-Skills)
+- Lens: 35–50 mm for normal shots, 70–85 mm for close-ups, 24–28 mm only for a wide establishing shot of a room.
+  Never wider than 24 mm: it bends the room and shrinks the characters. One lens per shot — to reframe, move the
+  camera, do not change `lens`. Set the distance from the subject size: the subject fills about 1/3 (wide), 1/2
+  (medium) or 3/4 (close-up) of the frame height.
+- Camera height: at the characters' eye/chest height for dialogue; a high or low angle only when the shotlist asks
+  for it. One clear movement per shot (slow push in, pan or orbit — not several at once); `shake` stays small and
+  only on an impact.
+- Light: use the set's lights (DayLights / NightLights / NhaLights / TruongLights…). They already have one key light
+  from above and to the side; keep that one key. A face too dark → move the camera or the character into the light,
+  or add a motivated lamp; never raise ambient/hemisphere light (the image goes flat) and never make characters
+  emissive. Never light a face from below unless the story has a light source there.
+- Practicals: a lamp, candle, screen or lit window visible in the frame gets a small `pointLight` beside it with
+  `castShadow={false}`, `decay={2}`, a short `distance` and the matching colour (candle #ff9329, bulb #ffc58f,
+  screen #dfe9ff, dimmer than the key). Only the set's key light casts shadows.
+- Separation: a dark character in front of a dark background disappears — change the camera angle or put a lighter
+  wall / window behind them.
+- The engine already does tone mapping, AO and soft shadows: do not add post-processing, tone mapping, fog or
+  environment maps.
+- Props you build yourself: every object rests on the floor or on something (nothing floats, nothing sinks into the
+  floor); two surfaces at the same place flicker, so lift a sticker/poster/rug 0.01 off its support; no paper-thin
+  boxes (at least 0.03 thick); round the silhouette of hero props with a few more pieces instead of one big box.
+- Judge every shot on all three frames of the strip (start, middle, end), not only the middle frame.
+
 ## Test
 Render your shots at 40 % and look at the PNGs:
 `"<node>" "<render>" <workdir> test 40 sNN,sMM --frames 3 --out <workdir>/agents/out_<NAME>`

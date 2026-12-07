@@ -5,6 +5,13 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Brief three.js thêm mục "Camera, light and props" (từ skill pack scottstts)
+- Hỏi lại thì skill đã cài hôm trước là **CloudAI-X/threejs-skills** (13 skill trong `~/.claude/skills`), không phải repo `scottstts/Threejs-Awesome-Graphics-Agent-Skills` người dùng muốn. Và agent cảnh chưa từng gọi skill nào (0 lần trong transcript video #5); agy cũng không đọc `~/.claude/skills`.
+- Đã tải repo scottstts (tarball 180 MB, chỉ giải nén file .md vào scratchpad, không chạy script nào, không cài vào `~/.claude/skills`). Repo thiên về đồ hoạ tả thực WebGPU/TSL (đại dương FFT, mây thể tích, vật liệu thủ tục…), phần lớn không hợp phong cách khối của mình.
+- Chắt các quy tắc dùng được (camera-direction, lighting-and-gi/subject lighting, procedural-animation, procedural-geometry, visual-validation) thành mục **"Camera, light and props"** trong `templates/three/brief_common.md`: tiêu cự 35–50/70–85/24–28 mm, giữ một lens mỗi shot, chiều cao camera, một chuyển động camera; một đèn key của set, không tăng ambient hay emissive để chữa mặt tối, không chiếu từ dưới; đèn/màn hình trong khung có pointLight nhỏ không đổ bóng; tách nhân vật khỏi nền; không thêm post-processing; đạo cụ tự dựng phải chạm đất, nhấc 0,01 tránh nhấp nháy, không mỏng như giấy; xét cả 3 khung của dải.
+- `templates/director_three.md`: DIRECTOR phải chép nguyên mục này vào brief_common của project. Áp dụng từ video three.js tiếp theo; video #5 chưa chạy lại với brief mới.
+- Test 463 OK.
+
 ## 2026-12-07 — Kiro TOOL_USE_RESULT_MISMATCH do ảnh dải 3 khung; agy được command(*)
 - **Nguyên nhân Kiro lỗi (mọi agent cảnh three.js, ~90 s):** dải `test_sNN_strip.png` 864×512 nặng ~340 KB (~450 KB base64). Agent Read song song 2 dải trong một lượt → body ~1,9 MB, vượt ngưỡng ~900 KB của Kiro → Kiro cắt đầu hội thoại → 400 `TOOL_USE_RESULT_MISMATCH`. Bản sửa cũ (`trim_images`, 700 KB) không cứu được vì nó chỉ bỏ ảnh của các tin *trước*, luôn giữ ảnh của tin cuối — mà cả hai ảnh đều nằm ở tin cuối. Đo từ transcript agent G (`~/.claude/projects/E--Projects-robo-videos-video-20261207-1058/3380d170-….jsonl`).
 - **Sửa:**

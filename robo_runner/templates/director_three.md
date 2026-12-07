@@ -50,7 +50,8 @@ Shared rules for all scene agents, adapted from agents/samples/brief_common.md: 
 the "animation only from t" rule and the forbidden APIs, framing (frame $frame, safe zone: $safe), what "done"
 means, the progress note rule and this exact test command:
 `"$node" "$render" $workdir test 40 sNN,sMM --frames 3 --out $workdir/agents/out_<NAME>`
-the acting and space sections of the sample (t={t} on every character, act, overlap lines to fix), plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
+the acting and space sections of the sample (t={t} on every character, act, overlap lines to fix), the "Camera, light and props"
+section of the sample copied unchanged (lens, camera height, light, practicals, built props), plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
 only checks the shots named on the command line.
 
 ## 4. agents/brief_<X>.md — one per scene agent
