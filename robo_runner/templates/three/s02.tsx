@@ -22,7 +22,14 @@ export default {
           <boxGeometry args={[0.18, 0.3, 0.1]} />
           <meshStandardMaterial color="#d0d0d0" />
         </mesh>
-        <Kid at={[1.5, 6.6, 1.2]} rotz={180} face={press ? "laugh" : "happy"} pose={{ armR: [press ? R(-150) : R(-165), 0, 0] }} />
+        <Kid
+          t={t}
+          at={[1.5, 6.6, 1.2]}
+          rotz={180}
+          face={press ? "laugh" : "happy"}
+          pose={{ armR: [R(-165), 0, 0] }}
+          act={[{ do: "pose", from: 2.9, to: 3.3, pose: { armR: [R(-150), 0, 0] } }, { do: "cheer", from: 3.3, to: 4.0 }]}
+        />
         <PopText lines={["TÁCH!"]} pos={B(0.6, 7.0, 5.6)} s={pop(t, 3.0, 0.3)} w={2.4} h={1.0} />
         <Sparkles t={t} t0={3.0} pos={B(1.5, 7.7, 4.4)} n={12} r={0.8} />
       </>

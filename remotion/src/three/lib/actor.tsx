@@ -2,6 +2,7 @@
 // ngồi (sit = chiều cao mặt ghế), phụ kiện đặt tên sẵn (acc) để mọi agent vẽ một vai giống hệt nhau.
 import type { ReactNode } from "react";
 import { B, Box, R, type V3, plastic } from "./kit";
+import { type Act, perform } from "./motion";
 import { type CharProps, type Look, type Pose, RobloxChar } from "./Roblox";
 
 /** Hệ số chiều cao: R6 của Blender (mặt đứng z≈4.3 ở scale 1) thấp hơn khối gốc ở đây khoảng 8%. */
@@ -29,6 +30,13 @@ export type ActorProps = Omit<CharProps, "look" | "pos" | "rotY" | "scale"> & {
   rotz?: number; // độ, như Blender: 0 nhìn về -Y (camera thường ở -Y), 90 nhìn +X, 180 nhìn +Y
   sit?: number; // chiều cao mặt ghế (Blender z): ngồi, chân co ra trước
   acc?: Acc;
+  /** Thời gian của shot (truyền t của render). Có t thì nhân vật tự "sống": thở, đung đưa, chớp mắt — và chạy được act. */
+  t?: number;
+  /** Động tác theo thời gian (giây tuyệt đối), trộn vào/ra mượt: walk/run/tiptoe (path), turn, jump, talk, pose, wave, cheer,
+   *  point, clap, nod, headShake, laugh, jolt, cry, shrug, facepalm, think, dance… Xem agents/API3D.md (motion). */
+  act?: Act[];
+  idle?: boolean; // false = tắt thở/đung đưa/chớp mắt (vd. nhân vật đóng băng, ngủ say)
+  seed?: number; // lệch pha idle giữa các nhân vật (mặc định theo màu áo)
 };
 
 const CAPE_DOTS: [number, number][] = [
@@ -142,8 +150,21 @@ const place = (a: ActorProps, scale: number): { pos: V3; pose: Pose } => {
 
 /** Diễn viên. Ví dụ: <Actor look={MOM} at={[1.2, 1.6]} rotz={0} acc={{ bow: {} }} pose={{ armR: [R(-90), 0, 0] }} />.
  *  Gắn đạo cụ: handR / handL (gốc = bàn tay), head (tâm đầu), body (thân trên, hông y=2, vai y≈4), hip. */
+const seedOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) / 97;
+
 export const Actor = (a: ActorProps) => {
-  const scale = (a.scale ?? 1) * HEIGHT;
+  const props = a;
+  const scale = (props.scale ?? 1) * HEIGHT;
+  let live: { blink: boolean; mouth: number; lift: number; squash: number } = { blink: false, mouth: 0, lift: 0, squash: 1 };
+  if (props.t !== undefined) {
+    const at0: [number, number, number] = [props.at[0], props.at[1], props.at[2] ?? 0];
+    const p = perform(props.t, {
+      at: at0, rotz: props.rotz ?? 0, pose: props.pose ?? {}, acts: props.act ?? [], idle: props.idle !== false,
+      seed: props.seed ?? seedOf(props.look.shirt + props.look.hairColor), sitting: props.sit !== undefined, scale,
+    });
+    a = { ...props, at: p.at, rotz: p.rotz, pose: p.pose };
+    live = { blink: p.blink, mouth: p.mouth, lift: p.lift, squash: p.squash };
+  }
   const { pos, pose } = place(a, scale);
   const acc = a.acc ?? {};
   const head: ReactNode = (
@@ -189,6 +210,12 @@ export const Actor = (a: ActorProps) => {
       rotY={R(a.rotz ?? 0)}
       scale={scale}
       face={a.face}
+      name={a.name}
+      sitting={a.sit !== undefined}
+      blink={live.blink}
+      mouth={live.mouth}
+      lift={live.lift}
+      squash={live.squash}
       head={head}
       body={body}
       hip={hip}

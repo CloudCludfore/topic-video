@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parent.parent / "remotion" / "src" / "three" / "lib"
-ORDER = ["shot.ts", "kit.tsx", "Roblox.tsx", "actor.tsx", "props.tsx", "sets.tsx"]
+ORDER = ["shot.ts", "kit.tsx", "Roblox.tsx", "actor.tsx", "motion.tsx", "props.tsx", "sets.tsx"]
 EXPORT_RE = re.compile(r"^export (?:const|function|type) (\w+)", re.M)
 MAX_SIG = 360
 

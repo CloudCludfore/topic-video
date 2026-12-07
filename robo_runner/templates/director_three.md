@@ -23,6 +23,9 @@ You may create/edit ONLY: shotlist.md, three/cast.tsx, agents/brief_common.md, a
   g0 → g1 with a lens in mm. Style rules: saturated colours, full backgrounds, camera always moving slightly,
   subject face in $safe.
 - A cast section naming every recurring character exactly as exported by three/cast.tsx.
+- Acting: each row says who speaks when (from the sentence timings) and what every visible character DOES, as
+  `act` moves from API3D.md (motion section): walk/run paths with coordinates, talk, wave, shrug, jolt, laugh, nod…
+  No character stands frozen in a shot. Place characters at least 1.5 apart (children 1.2) and never inside furniture.
 - A sets section: each place built once with concrete helpers and coordinates (Room size/colours, furniture with
   `at`, windows, lights day/night) so every agent builds the same place the same way.
 - A table `| # | t (s) | Lời | Bối cảnh / hành động | Camera (p0 → p1, target, lens) |` with rows numbered 1, 2, 3, …
@@ -37,7 +40,8 @@ You may create/edit ONLY: shotlist.md, three/cast.tsx, agents/brief_common.md, a
 
 ## 2. three/cast.tsx
 Like agents/samples/cast.tsx: export one `Look` constant and one component per character wrapping `<Actor>` with
-its fixed look, scale (adult 1, child ~0.8, toddler ~0.65) and accessories (`acc`). Only "@robo3d" and "react"
+its fixed look, scale (adult 1, child ~0.8, toddler ~0.65), accessories (`acc`) and `name="<tên vai>"` placed
+BEFORE `{...p}` (the overlap check prints it). Only "@robo3d" and "react"
 imports. Keep it small and data-only: every scene agent imports characters from "./cast".
 
 ## 3. agents/brief_common.md
@@ -45,8 +49,8 @@ Shared rules for all scene agents, adapted from agents/samples/brief_common.md: 
 (shotlist.md, three/cast.tsx, agents/API3D.md, the sample shots), the shot file format, coordinate and rotz rules,
 the "animation only from t" rule and the forbidden APIs, framing (frame $frame, safe zone: $safe), what "done"
 means, the progress note rule and this exact test command:
-`"$node" "$render" $workdir test 40 sNN,sMM --out $workdir/agents/out_<NAME>`
-plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
+`"$node" "$render" $workdir test 40 sNN,sMM --frames 3 --out $workdir/agents/out_<NAME>`
+the acting and space sections of the sample (t={t} on every character, act, overlap lines to fix), plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it
 only checks the shots named on the command line.
 
 ## 4. agents/brief_<X>.md — one per scene agent

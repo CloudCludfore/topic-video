@@ -5,6 +5,46 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — three.js: diễn xuất, kiểm chồng hình, ánh sáng (nhánh `feature/threejs-poc`)
+
+- **Lý do:** người dùng thấy bản three.js thô cứng, hay bị vật thể chồng lên nhau, animation đơ. Nguyên nhân:
+  - `@robo3d` không có động tác dựng sẵn như `anim_idle`/`anim_run` của `lib.py`; tư thế là hằng số. Short #3 có 6/18 shot không có chút dao động nào.
+  - Agent chỉ xem một khung ở giữa shot.
+  - Ánh sáng chỉ có bóng PCF cứng, vì three 0.187 đã bỏ PCFSoft; không có AO hay ánh sáng môi trường.
+- **Diễn xuất** (`lib/motion.tsx` mới):
+  - `keys`/`keysV`: keyframe có ease kiểu Blender (inOut, outBack, outElastic, outBounce…), cùng `spring`, `wobble`, `fade`.
+  - `POSES` đặt tên sẵn; `mixPose`/`addPose`/`mirrorPose`/`poseKeys`.
+  - `Actor` nhận thêm `t`, `act`, `idle`, `seed`, `name`. Có `t` thì nhân vật tự thở, đung đưa và chớp mắt.
+  - `act`:
+    - di chuyển: walk/run/tiptoe theo path (chân không trượt, tự quay theo hướng đi), turn, jump (nhún, co giãn);
+    - talk: miệng mở/đóng, đầu và tay vung nhẹ;
+    - khoảng 20 cử chỉ (wave, cheer, point, shrug, facepalm, think, clap, nod, headShake, laugh, jolt, cry, dance…), mỗi cử chỉ trộn vào/ra mượt.
+  - `Roblox.tsx`: thêm mặt chớp mắt, miệng nói 3 mức, `lift`/`squash`.
+- **Kiểm chồng hình:**
+  - `Engine` thêm `Checker`, chỉ chạy khi `inputProps.check`. Nó kiểm người–người (trụ), người–đồ vật (từng khối của vật có `userData.robo.kind="solid"`; Table/Stool/Chair/Sofa/Bed/Tree/StreetLamp đã được gắn, đồ tự dựng thì bọc `<Solid name>`), và camera nằm trong người/vật.
+  - Renderer in `  ! chồng hình sNN t=… …` sau `rendered sNN`.
+  - `--frames 3`: render đầu/giữa/cuối shot rồi ghép `test_sNN_strip.png` bằng ffmpeg. `test_sNN.png` vẫn là khung giữa.
+- **Ánh sáng** (`Engine` `Quality`):
+  - RoomEnvironment (PMREM, cường độ 0.32), bóng PCF radius 5, EffectComposer với GTAO + OutputPass, MSAA 4 mẫu.
+  - Vật `toneMapped=false` và màu nền được bù nghịch đảo ACES trong shader, để chữ và biển không bị nhạt khi đi qua OutputPass.
+  - `ROBO_LOOK=flat` tắt hết để so sánh.
+  - Render full Short #3: 75 s (trước 84 s), không chậm đi.
+- **Brief và mẫu:**
+  - `templates/three/brief_common.md`: thêm mục Acting và Space; lệnh test có `--frames 3`; phải sửa mọi dòng chồng hình.
+  - `director_three.md`: shotlist ghi ai nói lúc nào và mỗi vai làm act gì; cast có `name`.
+  - Mẫu `s01`–`s03`, `cast.tsx`, `shotlist.md` dùng `t`/`act`.
+  - `three_api.py` đưa motion.tsx vào thứ tự.
+- **Kiểm:**
+  - `tsc` sạch; mẫu render đủ cả ba shot.
+  - Demo `output/three_long/demo_dien_xuat.mp4` (9 s).
+  - Bước kiểm bắt đúng các lỗi chồng hình được cài sẵn.
+  - `test_pipeline.py`: OK 462. Có một lần trượt ở bước "ideas -> pick waiting", chạy lại thì đạt.
+- **Chưa làm:**
+  - Chưa chạy thật một video mới với brief mới; project cũ không đổi brief.
+  - Vẫn còn 251 thư mục `%TEMP%\remotion-webpack-bundle-*` cũ (khoảng 8 GB), chưa xoá vì người dùng chưa đồng ý.
+
+---
+
 ## 2026-12-07 — Render thử three.js: bỏ tranh chấp giữa các agent
 
 - **Vấn đề:** bước dựng cảnh three.js chậm (Short #3 mất 22 phút cho 6 agent; mỗi agent 12–22 phút).

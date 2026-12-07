@@ -24,10 +24,18 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-const argv = process.argv.slice(2);
-const outIdx = argv.indexOf("--out");
-const out = outIdx >= 0 ? path.resolve(argv[outIdx + 1] ?? "") : null;
-const pos = outIdx >= 0 ? argv.slice(0, outIdx).concat(argv.slice(outIdx + 2)) : argv;
+// tuỳ chọn có giá trị: --out <dir> (bắt buộc), --frames <1|3> (test: số khung mỗi shot; 3 → thêm test_sNN_strip.png)
+const opts = {};
+const pos = [];
+{
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--out" || argv[i] === "--frames") opts[argv[i].slice(2)] = argv[++i];
+    else pos.push(argv[i]);
+  }
+}
+const out = opts.out ? path.resolve(opts.out) : null;
+const nFrames = opts.frames === "3" ? 3 : 1;
 const [projArg, mode, resArg, only] = pos;
 if (!projArg || !["test", "anim"].includes(mode) || !out) fail("dùng: robo_render.mjs <project_dir> test|anim <res%> [shots] --out <dir>");
 const proj = path.resolve(projArg);
@@ -134,8 +142,8 @@ const lines = [
     .map((id) => (tsErrors[id] ? (times[id] ? `  broken("${id}", ${times[id][0]}, ${times[id][1]}),` : null) : `  { ...${id}, id: "${id}" },`))
     .filter(Boolean),
   "].sort((x, y) => x.a - y.a);",
-  "const Comp = () => <Engine shots={SHOTS} />;",
-  `registerRoot(() => <Composition id="Robo" component={Comp} fps={${FPS}} width={${W}} height={${H}} durationInFrames={${total}} />);`,
+  "const Comp = (p: { check?: boolean; flat?: boolean }) => <Engine shots={SHOTS} check={!!p.check} flat={!!p.flat} />;",
+  `registerRoot(() => <Composition id="Robo" component={Comp} defaultProps={{ check: false, flat: false }} fps={${FPS}} width={${W}} height={${H}} durationInFrames={${total}} />);`,
 ];
 fs.writeFileSync(path.join(work, "index.tsx"), lines.join("\n") + "\n");
 
@@ -153,14 +161,20 @@ try {
 } catch (e) {
   fail(`bundle lỗi: ${String(e?.message ?? e).split("\n").slice(0, 12).join(" | ")}`);
 }
-const composition = await selectComposition({ serveUrl, id: "Robo", inputProps: {}, chromiumOptions });
+// render thử: bật kiểm chồng hình; ROBO_LOOK=flat: tắt env/AO/bóng mềm (so sánh, hoặc máy yếu)
+const inputProps = { check: mode === "test", flat: process.env.ROBO_LOOK === "flat" };
+const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions });
 fs.mkdirSync(out, { recursive: true });
 
 const failedLog = {}; // shot → lỗi runtime bắt được qua console
+const checks = {}; // shot → cảnh báo chồng hình (không trùng)
 const onBrowserLog = (log) => {
   const m = /!!! FAILED (s\d{2}): ([\s\S]*)/.exec(log.text ?? "");
   if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
+  const c = /ROBO_CHECK (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
+  if (c) (checks[c[1]] ??= []).push(`${c[2]} ${c[3]}`);
 };
+const ffmpeg = process.env.FFMPEG_EXE || "ffmpeg";
 const reportFailed = (id, detail) => {
   say(`!!! FAILED ${id}`);
   for (const ln of String(detail).split(/\r?\n/).slice(0, 30)) say(`  ${ln}`);
@@ -180,14 +194,34 @@ if (mode === "test") {
         continue;
       }
       const [a, b] = times[id];
-      const frame = Math.min(total - 1, Math.max(0, Math.round(((a + b) / 2) * FPS)));
+      const fr = (u) => Math.min(total - 1, Math.max(0, Math.round((a + (b - a) * u) * FPS)));
+      // khung giữa luôn là test_sNN.png; --frames 3 thêm đầu/cuối shot rồi ghép test_sNN_strip.png (đầu | giữa | cuối)
+      const shotsAt = nFrames === 3 ? [[0.1, `_${id}_1`], [0.5, ""], [0.9, `_${id}_3`]] : [[0.5, ""]];
+      const pngs = [];
       try {
-        await renderStill({ composition, serveUrl, output: path.join(out, `test_${id}.png`), frame, scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, onBrowserLog, overwrite: true, logLevel: "error" });
+        for (const [u, tag] of shotsAt) {
+          const output = path.join(out, tag ? `.tmp${tag}.png` : `test_${id}.png`);
+          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, onBrowserLog, overwrite: true, logLevel: "error" });
+          pngs.push(output);
+        }
       } catch (e) {
         failedLog[id] ??= String(e?.message ?? e);
       }
+      if (pngs.length === 3) {
+        const strip = path.join(out, `test_${id}_strip.png`);
+        try {
+          execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-i", pngs[0], "-i", pngs[1], "-i", pngs[2], "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=3`, strip], { stdio: "ignore" });
+          say(`strip ${id}: ${strip.split(path.sep).join("/")} (đầu | giữa | cuối shot)`);
+        } catch {
+          say(`strip ${id}: không ghép được (thiếu ffmpeg?) — xem test_${id}.png`);
+        }
+        for (const p of [pngs[0], pngs[2]]) fs.rmSync(p, { force: true });
+      }
       if (failedLog[id]) reportFailed(id, failedLog[id]);
-      else say(`rendered ${id}`);
+      else {
+        say(`rendered ${id}`);
+        for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
+      }
     }
   } finally {
     await browser.close({ silent: true });
@@ -198,7 +232,7 @@ if (mode === "test") {
   fs.rmSync(tmp, { recursive: true, force: true });
   const pad = (n) => String(n).padStart(4, "0");
   await renderFrames({
-    composition, serveUrl, outputDir: tmp, inputProps: {}, imageFormat: "png", scale, chromiumOptions, onBrowserLog, logLevel: "error",
+    composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, onBrowserLog, logLevel: "error",
     concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
     onStart: () => say(`built all (${total} khung, ${composition.width}x${composition.height})`),
     onFrameUpdate: (_n, idx) => say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`),

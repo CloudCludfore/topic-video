@@ -2,6 +2,7 @@
 export * from "./kit";
 export * from "./Roblox";
 export * from "./actor";
+export * from "./motion";
 export * from "./props";
 export * from "./sets";
 export * from "./shot";

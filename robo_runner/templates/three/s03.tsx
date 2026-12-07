@@ -14,7 +14,8 @@ export default {
         <Room hx={9} hy={8} h={7.5} wall="#f2e2c4" floor="#8a6440" />
         <Table at={[0, 0]} />
         <Stool at={[0, 1.2]} />
-        <Dad at={[0, 1.15]} sit={0.8} face="sleep" pose={{ torso: [R(45), 0, 0], armL: [R(-95), 0, R(-10)], armR: [R(-95), 0, R(10)] }} />
+        {/* ngủ gục: vẫn thở nhẹ (t), gật gù một cái lúc 5 s */}
+        <Dad t={t} at={[0, 1.15]} sit={0.8} face="sleep" pose={{ torso: [R(45), 0, 0], armL: [R(-95), 0, R(-10)], armR: [R(-95), 0, R(10)] }} act={[{ do: "nod", from: 4.9, to: 5.4 }]} />
         <Notebook pos={B(0.4, -0.2, 1.62)} open />
         <Zzz t={t} pos={B(0.6, 0.4, 3.6)} size={0.8} />
       </>

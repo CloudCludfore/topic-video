@@ -25,13 +25,33 @@ export default {
 - Coordinates: Blender style through `B(x, y, z)` (Z up, the camera is usually on the -Y side). Components with `at`
   (Actor/cast, Table, Sofa…) already take Blender `[x, y]` (+ optional z). `rotz` is in degrees like Blender
   (0 = faces -Y towards the usual camera, 90 = faces +X, 180 = faces +Y).
-- Animation ONLY from `t`: positions, angles, faces, visibility are functions of t (lerp/smooth/pop/sin).
+- Animation ONLY from `t`: positions, angles, faces, visibility are functions of t (keys/lerp/pop/spring).
   Forbidden: Math.random (use `rng(seed)`), Date, performance.now, setTimeout, useFrame, useState, fetch, imports
   other than "@robo3d", "react", "three" and "./cast". No external images, fonts or models.
 - Hooks (useMemo, useCanvasTexture) only inside your own small components, never directly inside render().
-- Poses are radians: `R(deg)`. armX negative raises the arm forward/up (R(-90) = straight forward, R(-170) = up);
-  sit={seatHeight} makes a character sit.
+## Acting (this is what makes the video feel alive — never leave a character frozen)
+- Pass `t={t}` to EVERY character. With t they breathe, sway and blink by themselves, and `act` works.
+- Movement and gestures go in `act` (absolute seconds, blended in/out smoothly) — do not hand-write leg/arm swings:
+  `<Dad t={t} at={[-4, 1]} rotz={20} face="smile" act={[`
+  `  { do: "walk", from: 0.4, to: 2.2, path: [[-4, 1], [-1, 2.5]], face: 0 },   // walks the path, turns to rotz 0`
+  `  { do: "talk", from: 2.3, to: 3.9 },                                       // mouth + head + hand while speaking`
+  `  { do: "shrug", from: 4.0, to: 5.0 }]} />`
+  Moves: walk / run / tiptoe (path in Blender [x, y], first point = where the character stands), turn {rotz},
+  jump {height}. Gestures: wave, cheer, point, pointUp, raiseHand, shrug, facepalm, think, clap, nod, headShake,
+  laugh, jolt (startled jump-back), cry, present, crossArms, handsOnHead, scared, sad, proud, bow, dance, stomp
+  (side: "L" for the left hand). Hold any POSES entry with { do: "pose", pose: "armsUp" } or your own Pose.
+- Whoever speaks a line in your shot gets a `talk` act for the time they speak (shotlist.md says who speaks when);
+  listeners react (nod, laugh, jolt, crossArms…). Every character on screen does at least one act per shot.
+- Props and cameras: `keys(t, [[t0, v0], [t1, v1, "outBack"]])` / `keysV` give Blender-like eased keyframes;
+  `spring(t, t0)` for a bouncy arrival, `wobble(t, t0)` for a hit, `pop(t, t0)` for appearing text.
+- `pose={…}` is only the base posture (radians, `R(deg)`; armX negative raises the arm forward/up, R(-90) = straight
+  forward); `sit={seatHeight}` makes a character sit (act gestures still work seated).
 - Faces: happy, laugh, smile, surprised, shock, sleep, stern (switch with face={…} over time).
+
+## Space — no characters inside each other or inside furniture
+- Two characters need about 1.5 apart (adults) / 1.2 (children) between their `at` points; more if arms are out.
+- Do not place a standing character inside a Table/Sofa/Bed/Chair footprint; sit them (`sit`) or stand them beside it.
+- Wrap furniture you build yourself in `<Solid name="…">` so the test can check it.
 - Text in the scene: `Label` / `PopText` with Vietnamese diacritics written exactly.
 
 ## Framing
@@ -40,10 +60,14 @@ export default {
 
 ## Test
 Render your shots at 40 % and look at the PNGs:
-`"<node>" "<render>" <workdir> test 40 sNN,sMM --out <workdir>/agents/out_<NAME>`
+`"<node>" "<render>" <workdir> test 40 sNN,sMM --frames 3 --out <workdir>/agents/out_<NAME>`
 It prints `rendered sNN` or `!!! FAILED sNN` with the TypeScript / runtime error — fix every FAILED line.
+Lines `! chồng hình sNN t=… A chồng lên B / đứng xuyên vào Sofa / camera nằm trong …` are overlaps found at the start,
+middle and end of the shot: move the characters / furniture / camera and test again until none is left (an
+intentional overlap, e.g. a hug, is fine — say so in your progress note).
 Each run is isolated: it is safe while other agents render, and it only checks the shots you name. Run it once and
 read the result; never wrap it in retry loops or sleep.
-Look at agents/out_<NAME>/test_sNN.png (one frame from the middle of each shot) and fix framing problems.
+Look at agents/out_<NAME>/test_sNN_strip.png (start | middle | end of the shot side by side) and fix framing and
+acting problems: is everyone moving, is the action readable, is anyone cut by the frame edge?
 Done = every shot file exists, tests print `rendered` for all of them and the pictures match shotlist.md.
 Write a short note in agents/progress_<NAME>.md when you finish (what you built, anything left).

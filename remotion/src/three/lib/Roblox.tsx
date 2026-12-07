@@ -37,8 +37,9 @@ export type Pose = {
 
 // ---------- mặt: decal vẽ canvas, cache theo (biểu cảm, quầng thâm) ----------
 const faceCache = new Map<string, THREE.CanvasTexture>();
-const faceTexture = (face: Face, bags: boolean) => {
-  const key = `${face}|${bags}`;
+/** blink: nhắm mắt (chớp). mouth: 0 = miệng mặc định của biểu cảm, 1..3 = đang nói, miệng mở to dần. */
+const faceTexture = (face: Face, bags: boolean, blink = false, mouth = 0) => {
+  const key = `${face}|${bags}|${blink}|${mouth}`;
   const hit = faceCache.get(key);
   if (hit) return hit;
   const cv = document.createElement("canvas");
@@ -49,7 +50,28 @@ const faceTexture = (face: Face, bags: boolean) => {
   const ink = "#1d1d22";
   c.strokeStyle = ink;
   c.fillStyle = ink;
+  const closedEyes = () => {
+    c.lineWidth = 10;
+    for (const x of [86, 170]) {
+      c.beginPath();
+      c.moveTo(x - 18, 110);
+      c.quadraticCurveTo(x, 118, x + 18, 110);
+      c.stroke();
+    }
+  };
+  const talkMouth = (lvl: number) => {
+    c.fillStyle = ink;
+    c.beginPath();
+    c.ellipse(128, 168, 20 + lvl * 2, 5 + lvl * 8, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#e8546a";
+    c.beginPath();
+    c.ellipse(128, 171 + lvl * 3, 12, 1 + lvl * 3.5, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = ink;
+  };
   const eyesOval = (ry = 20) => {
+    if (blink) return closedEyes();
     for (const x of [86, 170]) {
       c.fillStyle = ink;
       c.beginPath();
@@ -106,16 +128,20 @@ const faceTexture = (face: Face, bags: boolean) => {
     case "happy":
       eyesArc(false);
       cheeks();
-      openSmile(30);
+      openSmile(mouth ? 14 + mouth * 12 : 30);
       break;
     case "laugh":
       eyesArc(false);
       cheeks();
-      openSmile(46);
+      openSmile(mouth ? 30 + mouth * 8 : 46);
       break;
     case "smile":
       eyesOval(18);
       cheeks();
+      if (mouth) {
+        openSmile(10 + mouth * 12);
+        break;
+      }
       c.lineWidth = 10;
       c.beginPath();
       c.arc(128, 150, 36, Math.PI * 0.18, Math.PI * 0.82);
@@ -132,7 +158,7 @@ const faceTexture = (face: Face, bags: boolean) => {
         c.stroke();
       }
       c.beginPath();
-      c.ellipse(128, 184, face === "shock" ? 24 : 20, face === "shock" ? 32 : 26, 0, 0, Math.PI * 2);
+      c.ellipse(128, 184, face === "shock" ? 24 : 20, (face === "shock" ? 32 : 26) * (mouth ? 0.55 + mouth * 0.15 : 1), 0, 0, Math.PI * 2);
       c.fill();
       c.fillStyle = "#e8546a";
       c.beginPath();
@@ -157,6 +183,10 @@ const faceTexture = (face: Face, bags: boolean) => {
       c.moveTo(196, 66);
       c.lineTo(148, 84);
       c.stroke();
+      if (mouth) {
+        talkMouth(mouth);
+        break;
+      }
       c.lineWidth = 10;
       c.beginPath();
       c.moveTo(100, 176);
@@ -171,11 +201,11 @@ const faceTexture = (face: Face, bags: boolean) => {
   return t;
 };
 
-const FaceDecal = ({ face, bags, size }: { face: Face; bags: boolean; size: number }) => (
+const FaceDecal = ({ face, bags, size, blink, mouth }: { face: Face; bags: boolean; size: number; blink?: boolean; mouth?: number }) => (
   <mesh renderOrder={1}>
     <planeGeometry args={[size, size]} />
     <meshStandardMaterial
-      map={faceTexture(face, bags)}
+      map={faceTexture(face, bags, blink, mouth)}
       transparent
       roughness={0.6}
       polygonOffset
@@ -306,6 +336,12 @@ export type CharProps = {
   rotY?: number;
   scale?: number;
   face?: Face; // đổi biểu cảm theo khung
+  blink?: boolean; // nhắm mắt khung này (chớp mắt)
+  mouth?: number; // 0 = miệng của biểu cảm, 1..3 = đang nói (mở to dần)
+  name?: string; // tên vai (bước kiểm chồng hình in ra tên này)
+  sitting?: boolean; // đang ngồi (bước kiểm bỏ qua chạm ghế/sofa)
+  lift?: number; // nâng cả người (toạ độ gốc, trước scale): nhảy, nhún khi đi
+  squash?: number; // 1 = bình thường; <1 bẹp xuống (tiếp đất), >1 vươn cao (bật nhảy)
   head?: ReactNode; // gắn vào đầu (toạ độ cục bộ: tâm đầu)
   body?: ReactNode; // gắn vào thân trên (toạ độ như thân: hông ở y=2, vai y≈4)
   hip?: ReactNode; // gắn vào hông (không theo torso)
@@ -313,7 +349,7 @@ export type CharProps = {
   handL?: ReactNode;
 };
 
-export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, head, body, hip, handR, handL }: CharProps) => {
+export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, blink, mouth, name, sitting, lift = 0, squash = 1, head, body, hip, handR, handL }: CharProps) => {
   const skin = plastic(look.skin, 0.42);
   const shirt = plastic(look.shirt, 0.55);
   const sleeve = plastic(look.sleeve ?? look.shirt, 0.55);
@@ -335,7 +371,8 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
     </group>
   );
   return (
-    <group position={pos} rotation={[0, rotY, 0]} scale={scale}>
+    <group position={pos} rotation={[0, rotY, 0]} scale={scale} userData={{ robo: { kind: "actor", name: name ?? `vai áo ${look.shirt}`, sit: !!sitting, lift } }}>
+     <group position={[0, lift, 0]} scale={[1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash)]}>
       {leg(1, pose.legL)}
       {leg(-1, pose.legR)}
       {hip}
@@ -369,7 +406,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
               <group position={[0, 0.66, 0]}>
                 <Box size={[1.22, 1.18, 1.18]} mat={skin} r={0.22} />
                 <group position={[0, -0.04, 0.595]}>
-                  <FaceDecal face={face ?? look.face} bags={!!look.bags} size={1.05} />
+                  <FaceDecal face={face ?? look.face} bags={!!look.bags} size={1.05} blink={blink} mouth={mouth} />
                 </group>
                 <HairBlock look={look} />
                 {head}
@@ -378,6 +415,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
           </group>
         </group>
       </group>
+     </group>
     </group>
   );
 };

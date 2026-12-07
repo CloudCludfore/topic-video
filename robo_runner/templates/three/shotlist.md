@@ -16,9 +16,9 @@ sit at 60–72% height). The camera always moves slightly. Backgrounds are alway
 
 | # | t (s) | Lời | Bối cảnh / hành động | Camera (p0 → p1, target, lens) |
 |---|---|---|---|---|
-| 1 | 0.00–2.10 | "Ở nhà mình, công tắc đèn cao quá đầu." | phong_khach day. Kid stands on a stool at (1.5, 6.6) facing the switch (rotz 180), right arm stretched up (R(-165)). From 0.4 s Dad runs in from (-6, 1) to (-1.5, 3), face shock. | (0.6,-7.0,4.2) → (0.2,-6.2,4.0), target (0,1.5,2.8), 24mm |
-| 2 | 2.10–4.00 | "Tách! Cả nhà sáng bừng." | phong_khach, side view of Kid at the switch; at 3.0 s the switch flips, PopText "TÁCH!" pops, sparkles, short shake 3.0–3.3 s. | (5.2,4.2,4.6) → (4.8,4.6,4.5), target (1.4,7.2,4.3), 26mm |
-| 3 | 4.00–6.00 | "Nhưng tối nay bố ngủ quên trên bàn." | phong_khach night; desk at (0,0), Dad sits on a stool at (0,1.15) slumped asleep (torso R(45)), notebook, Zzz. | orbit around (0,0.6,2.4), r 6.5, -25° → 20°, z 4.6 → 4.2, 28mm |
+| 1 | 0.00–2.10 | "Ở nhà mình, công tắc đèn cao quá đầu." | phong_khach day. Kid stands on a stool at (1.5, 6.6) facing the switch (rotz 180), right arm stretched up (R(-165)). Acting: Kid hops a little (jump 1.3 s); Dad `run` 0.3–1.5 s along (-6, 1) → (-1.5, 3), ends facing rotz 20, `jolt` at 1.5 s, face shock. | (0.6,-7.0,4.2) → (0.2,-6.2,4.0), target (0,1.5,2.8), 24mm |
+| 2 | 2.10–4.00 | "Tách! Cả nhà sáng bừng." | phong_khach, side view of Kid at the switch; Acting: Kid presses (pose 2.9–3.3 s) then `cheer` 3.3–4.0 s; at 3.0 s the switch flips, PopText "TÁCH!" pops, sparkles, short shake 3.0–3.3 s. | (5.2,4.2,4.6) → (4.8,4.6,4.5), target (1.4,7.2,4.3), 26mm |
+| 3 | 4.00–6.00 | "Nhưng tối nay bố ngủ quên trên bàn." | phong_khach night; desk at (0,0), Dad sits on a stool at (0,1.15) slumped asleep (torso R(45)), breathing, `nod` 4.9–5.4 s, notebook, Zzz. | orbit around (0,0.6,2.4), r 6.5, -25° → 20°, z 4.6 → 4.2, 28mm |
 
 ## Agents
 - A: s01–s03

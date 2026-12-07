@@ -1,9 +1,14 @@
 // Bộ chạy shot three.js: MỘT ThreeCanvas cho cả video, chọn shot theo khung, camera theo shot (quy ước Blender),
 // mỗi shot bọc error boundary (shot lỗi → nền đỏ + log "!!! FAILED sNN", các shot khác vẫn render).
 import { ThreeCanvas } from "@remotion/three";
-import { useThree } from "@react-three/fiber";
-import { Component, type ReactNode, useLayoutEffect } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { Component, type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { B, R, lerp, smooth } from "./lib/kit";
 import type { Cam, Shot } from "./lib/shot";
@@ -96,7 +101,177 @@ const ShotBody = ({ shot, t }: { shot: NamedShot; t: number }) => {
   }
 };
 
-const Scene = ({ shots }: { shots: NamedShot[] }) => {
+// ---------- chất lượng hình: ánh sáng môi trường + bóng mềm + AO (GTAO) ----------
+// ROBO_LOOK=flat (env của bundle) tắt hết để so sánh. Khử răng cưa: render target MSAA 4 mẫu.
+const LOOK = { env: 0.32, shadowRadius: 5, ao: true };
+
+// Qua composer, OutputPass tone-map (ACES) TẤT CẢ — kể cả vật toneMapped=false (chữ, biển, đồ phát sáng) và màu nền,
+// vốn trước đây không bị tone-map. Bù lại: các thứ đó xuất màu "nghịch đảo ACES" để sau OutputPass ra đúng màu cũ.
+const ACES_IN = new THREE.Matrix3().set(0.59719, 0.35458, 0.04823, 0.076, 0.90834, 0.01566, 0.0284, 0.13383, 0.83777);
+const ACES_OUT = new THREE.Matrix3().set(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602);
+const glslMat = (m: THREE.Matrix3) => `mat3(${m.elements.map((x) => x.toFixed(6)).join(", ")})`; // elements: cột trước, như GLSL
+const INV_GLSL = (exposure: number) => `
+vec3 roboInvAces(vec3 c) {
+  vec3 y = clamp(inverse(${glslMat(ACES_OUT)}) * clamp(c, 0.0, 1.0), 0.0, 1.0);
+  vec3 a = 1.0 - 0.983729 * y;
+  vec3 b = 0.0245786 - 0.432951 * y;
+  vec3 k = -0.000090537 - 0.238081 * y;
+  vec3 v = (-b + sqrt(max(b * b - 4.0 * a * k, 0.0))) / (2.0 * a);
+  return max(inverse(${glslMat(ACES_IN)}) * v, 0.0) * 0.6 / ${exposure.toFixed(4)};
+}
+`;
+const invAcesColor = (c: THREE.Color, exposure: number) => {
+  const outInv = ACES_OUT.clone().invert();
+  const inInv = ACES_IN.clone().invert();
+  const y = new THREE.Vector3(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b)).applyMatrix3(outInv);
+  const solve = (yy: number) => {
+    yy = Math.min(1, Math.max(0, yy));
+    const a = 1 - 0.983729 * yy, b = 0.0245786 - 0.432951 * yy, k = -0.000090537 - 0.238081 * yy;
+    return (-b + Math.sqrt(Math.max(b * b - 4 * a * k, 0))) / (2 * a);
+  };
+  const x = new THREE.Vector3(solve(y.x), solve(y.y), solve(y.z)).applyMatrix3(inInv).multiplyScalar(0.6 / exposure);
+  return new THREE.Color(Math.max(0, x.x), Math.max(0, x.y), Math.max(0, x.z));
+};
+const patchUntoned = (m: THREE.Material, exposure: number) => {
+  if (m.toneMapped !== false || m.userData.roboInv) return;
+  m.userData.roboInv = true;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("void main()", `${INV_GLSL(exposure)}\nvoid main()`)
+      .replace(/}\s*$/, "  gl_FragColor.rgb = roboInvAces(gl_FragColor.rgb);\n}");
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}|roboInv`;
+  m.needsUpdate = true;
+};
+const Quality = () => {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  useEffect(() => {
+    const pm = new THREE.PMREMGenerator(gl);
+    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    scene.environmentIntensity = LOOK.env;
+    return () => {
+      scene.environment = null;
+      env.dispose();
+      pm.dispose();
+    };
+  }, [gl, scene]);
+  const composer = useMemo(() => {
+    const dpr = gl.getPixelRatio();
+    const rt = new THREE.WebGLRenderTarget(size.width * dpr, size.height * dpr, { type: THREE.HalfFloatType, samples: 4 });
+    const c = new EffectComposer(gl, rt);
+    c.setPixelRatio(dpr);
+    c.setSize(size.width, size.height);
+    c.addPass(new RenderPass(scene, camera));
+    if (LOOK.ao) {
+      const ao = new GTAOPass(scene, camera, size.width * dpr, size.height * dpr);
+      ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.2, thickness: 2.0, scale: 1.3, samples: 16 });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+      ao.blendIntensity = 1.0;
+      c.addPass(ao);
+    }
+    c.addPass(new OutputPass());
+    return c;
+  }, [gl, scene, camera, size.width, size.height]);
+  useEffect(() => () => composer.dispose(), [composer]);
+  useFrame(() => {
+    const exposure = gl.toneMappingExposure;
+    scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material;
+      if (mat) for (const m of Array.isArray(mat) ? mat : [mat]) patchUntoned(m, exposure);
+      const l = o as THREE.DirectionalLight;
+      if (l.isLight && l.castShadow && l.shadow && l.shadow.radius < LOOK.shadowRadius) {
+        l.shadow.radius = LOOK.shadowRadius;
+        l.shadow.blurSamples = 12;
+      }
+    });
+    const bg = scene.background;
+    if (bg instanceof THREE.Color) scene.background = invAcesColor(bg, exposure);
+    composer.render();
+    scene.background = bg;
+  }, 1);
+  return null;
+};
+
+// ---------- kiểm chồng hình (chỉ khi render thử: inputProps.check) ----------
+// Người = trụ đứng (bán kính thân), đồ vật rắn (userData.robo.kind "solid") = hộp bao. In "ROBO_CHECK sNN t=…: …"
+// cho renderer gom lại. Toạ độ in ra theo Blender (x, y).
+type ActorBox = { name: string; sit: boolean; x: number; z: number; y0: number; y1: number; r: number };
+const fmt = (n: number) => n.toFixed(2);
+const Checker = ({ id, t }: { id: string; t: number }) => {
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  useLayoutEffect(() => {
+    scene.updateMatrixWorld(true);
+    const actors: ActorBox[] = [];
+    const solids: { name: string; boxes: THREE.Box3[]; box: THREE.Box3 }[] = [];
+    scene.traverse((o) => {
+      const r = o.userData?.robo;
+      if (!r) return;
+      if (r.kind === "actor") {
+        const p = new THREE.Vector3();
+        const sc = new THREE.Vector3();
+        o.getWorldPosition(p);
+        o.getWorldScale(sc);
+        const s = sc.y;
+        const y0 = p.y + (r.lift ?? 0) * s;
+        actors.push({ name: r.name, sit: !!r.sit, x: p.x, z: p.z, y0, y1: y0 + 5.3 * s, r: 0.8 * s });
+      } else if (r.kind === "solid") {
+        // từng khối của đồ vật (đệm, tựa, chân bàn…), không phải một hộp bao cả cái: đứng trên đệm sofa không bị báo
+        const boxes: THREE.Box3[] = [];
+        o.traverse((m) => {
+          if ((m as THREE.Mesh).isMesh) {
+            const b = new THREE.Box3().setFromObject(m, true);
+            if (!b.isEmpty()) boxes.push(b);
+          }
+        });
+        const box = new THREE.Box3().setFromObject(o);
+        if (boxes.length) solids.push({ name: r.name, boxes, box });
+      }
+    });
+    const out: string[] = [];
+    const at = (a: ActorBox) => `(${fmt(a.x)}, ${fmt(-a.z)})`;
+    for (let i = 0; i < actors.length; i++) {
+      for (let j = i + 1; j < actors.length; j++) {
+        const a = actors[i];
+        const b = actors[j];
+        if (a.y1 <= b.y0 || b.y1 <= a.y0) continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        const depth = a.r + b.r - d;
+        if (depth > 0.12) out.push(`${a.name} ${at(a)} chồng lên ${b.name} ${at(b)} — sâu ${fmt(depth)}, cần cách nhau ≥ ${fmt(a.r + b.r)}`);
+      }
+      const a = actors[i];
+      if (a.sit) continue;
+      const body = a.r * 0.6;
+      for (const { name, boxes, box } of solids) {
+        let depth = 0;
+        for (const k of boxes) {
+          if (a.y0 >= k.max.y - 0.2 || a.y1 <= k.min.y) continue; // đứng trên khối này / khối ở trên đầu
+          const cx = Math.min(Math.max(a.x, k.min.x), k.max.x);
+          const cz = Math.min(Math.max(a.z, k.min.z), k.max.z);
+          const inside = cx === a.x && cz === a.z;
+          depth = Math.max(depth, inside ? body + Math.min(a.x - k.min.x, k.max.x - a.x, a.z - k.min.z, k.max.z - a.z) : body - Math.hypot(a.x - cx, a.z - cz));
+        }
+        if (depth > 0.2) out.push(`${a.name} ${at(a)} đứng xuyên vào ${name} (hộp x ${fmt(box.min.x)}…${fmt(box.max.x)}, y ${fmt(-box.max.z)}…${fmt(-box.min.z)}) — sâu ${fmt(depth)}`);
+      }
+    }
+    const c = camera.position;
+    for (const a of actors) {
+      if (Math.hypot(c.x - a.x, c.z - a.z) < a.r && c.y > a.y0 && c.y < a.y1) out.push(`camera nằm trong người ${a.name}`);
+    }
+    for (const { name, boxes } of solids) if (boxes.some((k) => k.containsPoint(c))) out.push(`camera nằm trong ${name}`);
+    for (const m of out) console.log(`ROBO_CHECK ${id} t=${t.toFixed(2)}: ${m}`);
+  });
+  return null;
+};
+
+const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -115,22 +290,24 @@ const Scene = ({ shots }: { shots: NamedShot[] }) => {
       <ShotBoundary key={shot.id} id={shot.id}>
         <ShotBody shot={shot} t={t} />
       </ShotBoundary>
+      {check && <Checker id={shot.id} t={t} />}
     </>
   );
 };
 
-export const Engine = ({ shots }: { shots: NamedShot[] }) => {
+export const Engine = ({ shots, check, flat }: { shots: NamedShot[]; check?: boolean; flat?: boolean }) => {
   const { width, height } = useVideoConfig();
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <ThreeCanvas
         width={width}
         height={height}
-        shadows="soft"
+        shadows={{ type: THREE.PCFShadowMap, enabled: true }}
         camera={{ fov: 50, near: 0.05, far: 150, position: [0, 4, 10] }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, preserveDrawingBuffer: true }}
       >
-        <Scene shots={shots} />
+        <Scene shots={shots} check={check} />
+        {!flat && <Quality />}
       </ThreeCanvas>
     </AbsoluteFill>
   );

@@ -1,4 +1,5 @@
 // Bối cảnh cố định của tập (toạ độ Blender trong shotlist, đổi bằng B()). Mỗi set tự mang đèn ngày/đêm.
+import type { ReactNode } from "react";
 import * as THREE from "three";
 import { B, Box, Label, R, type V3, plastic, rng, useCanvasTexture } from "./kit";
 
@@ -556,11 +557,18 @@ export const XomLights = () => (
 
 // ---------- đồ vật chung (dùng cho mọi bối cảnh; toạ độ Blender qua `at`, rotz độ) ----------
 type Place = { at: [number, number] | [number, number, number]; rotz?: number };
-const placed = ({ at, rotz = 0 }: Place) => ({ position: B(at[0], at[1], at[2] ?? 0), rotation: [0, R(rotz), 0] as V3 });
+/** solid: tên đồ vật cho bước kiểm chồng hình (renderer báo khi người đứng xuyên qua nó). */
+const placed = ({ at, rotz = 0 }: Place, solid?: string) => ({
+  position: B(at[0], at[1], at[2] ?? 0),
+  rotation: [0, R(rotz), 0] as V3,
+  userData: solid ? { robo: { kind: "solid", name: solid } } : undefined,
+});
+/** Bọc đồ vật tự dựng để bước kiểm chồng hình biết nó là vật rắn: <Solid name="bàn học">…</Solid>. */
+export const Solid = ({ name, children }: { name: string; children: ReactNode }) => <group userData={{ robo: { kind: "solid", name } }}>{children}</group>;
 
 /** Bàn gỗ: w×d, mặt bàn cao h. */
 export const Table = ({ w = 3, d = 1.6, h = 1.6, color = "#a0682f", ...p }: Place & { w?: number; d?: number; h?: number; color?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Table")}>
     <Box size={[w, 0.14, d]} pos={[0, h - 0.07, 0]} color={color} r={0.04} />
     {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
       <Box key={i} size={[0.14, h - 0.14, 0.14]} pos={[sx * (w / 2 - 0.15), (h - 0.14) / 2, sz * (d / 2 - 0.15)]} color={color} r={0.03} />
@@ -570,7 +578,7 @@ export const Table = ({ w = 3, d = 1.6, h = 1.6, color = "#a0682f", ...p }: Plac
 
 /** Ghế đẩu tròn, cao h. */
 export const Stool = ({ h = 0.8, r = 0.35, color = "#3fa0ff", ...p }: Place & { h?: number; r?: number; color?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Stool")}>
     <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
       <cylinderGeometry args={[r, r, h, 18]} />
       <meshStandardMaterial color={color} roughness={0.5} />
@@ -580,7 +588,7 @@ export const Stool = ({ h = 0.8, r = 0.35, color = "#3fa0ff", ...p }: Place & { 
 
 /** Ghế tựa: mặt ngồi cao h, lưng ghế phía +Y Blender khi rotz=0 (người ngồi nhìn -Y). */
 export const Chair = ({ h = 0.9, color = "#c08a4a", ...p }: Place & { h?: number; color?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Chair")}>
     <Box size={[1.1, 0.12, 1.1]} pos={[0, h, 0]} color={color} r={0.03} />
     <Box size={[1.1, 1.3, 0.12]} pos={[0, h + 0.7, -0.5]} color={color} r={0.03} />
     {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], i) => (
@@ -591,7 +599,7 @@ export const Chair = ({ h = 0.9, color = "#c08a4a", ...p }: Place & { h?: number
 
 /** Sofa (nhìn về -Y khi rotz=0), dài w; mặt đệm cao ~1.0. */
 export const Sofa = ({ w = 4.5, color = "#e8323a", ...p }: Place & { w?: number; color?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Sofa")}>
     <Box size={[w, 0.9, 1.6]} pos={[0, 0.55, 0]} color={color} r={0.16} />
     <Box size={[w, 1.5, 0.45]} pos={[0, 1.45, -0.6]} color={color} r={0.18} />
     <Box size={[0.45, 1.3, 1.6]} pos={[-w / 2 - 0.05, 0.85, 0]} color={color} r={0.18} />
@@ -601,7 +609,7 @@ export const Sofa = ({ w = 4.5, color = "#e8323a", ...p }: Place & { w?: number;
 
 /** Giường: đệm cao ~1.0, gối ở phía +Y Blender khi rotz=0. */
 export const Bed = ({ w = 3, l = 5, color = "#7fb3ff", ...p }: Place & { w?: number; l?: number; color?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Bed")}>
     <Box size={[w, 0.6, l]} pos={[0, 0.3, 0]} color="#a0682f" r={0.05} />
     <Box size={[w - 0.1, 0.35, l - 0.1]} pos={[0, 0.78, 0]} color="#ffffff" r={0.1} />
     <Box size={[w - 0.1, 0.12, l * 0.62]} pos={[0, 1.0, l * 0.18]} color={color} r={0.05} />
@@ -623,7 +631,7 @@ export const Door = ({ w = 2.2, h = 4.5, color = "#8a5a34", ...p }: Place & { w?
 
 /** Cây xanh low-poly (thân + tán), cao ~h. */
 export const Tree = ({ h = 6, leaf = "#4caf50", ...p }: Place & { h?: number; leaf?: string }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "Tree")}>
     <mesh position={[0, h * 0.25, 0]} castShadow>
       <cylinderGeometry args={[0.25, 0.35, h * 0.5, 8]} />
       <meshStandardMaterial color="#8a5a34" roughness={0.8} />
@@ -639,7 +647,7 @@ export const Tree = ({ h = 6, leaf = "#4caf50", ...p }: Place & { h?: number; le
 
 /** Đèn đường (cột + bóng sáng); thêm pointLight riêng nếu cần chiếu sáng. */
 export const StreetLamp = ({ h = 5.2, ...p }: Place & { h?: number }) => (
-  <group {...placed(p)}>
+  <group {...placed(p, "StreetLamp")}>
     <mesh position={[0, h / 2, 0]}>
       <cylinderGeometry args={[0.07, 0.09, h, 8]} />
       <meshStandardMaterial color="#4a4a52" />
