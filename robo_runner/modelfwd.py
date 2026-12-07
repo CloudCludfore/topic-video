@@ -108,6 +108,9 @@ def rewrite(body: bytes, model: str) -> bytes:
 # đọc nhiều ảnh render (~200 KB/ảnh), nên khi body Kiro vượt KIRO_MAX_BODY thì thay ảnh cũ bằng một dòng chữ.
 KIRO_MAX_BODY = int(os.getenv("KIRO_MAX_BODY", str(700 * 1024)))
 IMG_GONE = "[ảnh đã xem ở lượt trước, đã bỏ khỏi hội thoại cho nhẹ; Read lại file nếu cần xem tiếp]"
+# Tin cuối có nhiều ảnh (agent Read song song vài ảnh trong một lượt, vd hai dải test 3 khung) mà vẫn vượt ngưỡng:
+# bỏ các ảnh đầu của tin cuối, luôn giữ ảnh cuối cùng; agent được nhắc đọc lại từng ảnh một.
+IMG_TOO_BIG = "[ảnh này chưa gửi được vì cả lượt quá nhiều ảnh; Read lại file này riêng, mỗi lượt một ảnh]"
 
 
 def _size(x) -> int:
@@ -115,8 +118,9 @@ def _size(x) -> int:
 
 
 def trim_images(body: bytes, limit: int = None) -> bytes:
-    """Body Kiro vượt limit: thay ảnh (trong tool_result và tin user) bằng dòng chữ, cũ nhất trước, giữ ảnh của tin
-    cuối, tới khi vừa limit. Cặp tool_use/tool_result giữ nguyên. Không vượt / không phải JSON thì trả nguyên body."""
+    """Body Kiro vượt limit: thay ảnh (trong tool_result và tin user) bằng dòng chữ, cũ nhất trước, tới khi vừa limit;
+    hết ảnh cũ mà vẫn vượt thì bỏ tiếp các ảnh đầu của tin cuối, luôn giữ ảnh cuối cùng. Cặp tool_use/tool_result giữ
+    nguyên. Không vượt / không phải JSON thì trả nguyên body."""
     limit = KIRO_MAX_BODY if limit is None else limit
     if len(body) <= limit:
         return body
@@ -127,28 +131,32 @@ def trim_images(body: bytes, limit: int = None) -> bytes:
     msgs = data.get("messages") if isinstance(data, dict) else None
     if not isinstance(msgs, list):
         return body
-    slots = []  # (danh sách chứa, vị trí) của từng block ảnh, theo thứ tự cũ -> mới
-    for m in msgs[:-1]:
-        content = m.get("content") if isinstance(m, dict) and m.get("role") == "user" else None
-        if not isinstance(content, list):
-            continue
-        for j, b in enumerate(content):
-            if not isinstance(b, dict):
+    def image_slots(ms):  # (danh sách chứa, vị trí) của từng block ảnh, theo thứ tự cũ -> mới
+        out = []
+        for m in ms:
+            content = m.get("content") if isinstance(m, dict) and m.get("role") == "user" else None
+            if not isinstance(content, list):
                 continue
-            if b.get("type") == "image":
-                slots.append((content, j))
-            elif b.get("type") == "tool_result" and isinstance(b.get("content"), list):
-                slots += [(b["content"], i) for i, x in enumerate(b["content"])
-                          if isinstance(x, dict) and x.get("type") == "image"]
-    if not slots:
+            for j, b in enumerate(content):
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "image":
+                    out.append((content, j))
+                elif b.get("type") == "tool_result" and isinstance(b.get("content"), list):
+                    out += [(b["content"], i) for i, x in enumerate(b["content"])
+                            if isinstance(x, dict) and x.get("type") == "image"]
+        return out
+    old, last = image_slots(msgs[:-1]), image_slots(msgs[-1:])[:-1]
+    if not old and not last:
         return body
     size = _size(data)
-    gone = {"type": "text", "text": IMG_GONE}
-    for lst, i in slots:
-        if size <= limit:
-            break
-        size -= _size(lst[i]) - _size(gone)
-        lst[i] = dict(gone)
+    for slots, text in ((old, IMG_GONE), (last, IMG_TOO_BIG)):
+        gone = {"type": "text", "text": text}
+        for lst, i in slots:
+            if size <= limit:
+                break
+            size -= _size(lst[i]) - _size(gone)
+            lst[i] = dict(gone)
     return json.dumps(data, ensure_ascii=False).encode()
 
 

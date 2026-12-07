@@ -5,6 +5,16 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-07 — Kiro TOOL_USE_RESULT_MISMATCH do ảnh dải 3 khung; agy được command(*)
+- **Nguyên nhân Kiro lỗi (mọi agent cảnh three.js, ~90 s):** dải `test_sNN_strip.png` 864×512 nặng ~340 KB (~450 KB base64). Agent Read song song 2 dải trong một lượt → body ~1,9 MB, vượt ngưỡng ~900 KB của Kiro → Kiro cắt đầu hội thoại → 400 `TOOL_USE_RESULT_MISMATCH`. Bản sửa cũ (`trim_images`, 700 KB) không cứu được vì nó chỉ bỏ ảnh của các tin *trước*, luôn giữ ảnh của tin cuối — mà cả hai ảnh đều nằm ở tin cuối. Đo từ transcript agent G (`~/.claude/projects/E--Projects-robo-videos-video-20261207-1058/3380d170-….jsonl`).
+- **Sửa:**
+  - `remotion/scripts/robo_render.mjs`: dải ghi thành `test_sNN_strip.jpg` (ffmpeg `-q:v 3`, ~79 KB thay vì 340 KB); brief three (`templates/three/brief_common.md` và bản trong video #5) đổi theo.
+  - `modelfwd.trim_images`: hết ảnh cũ mà vẫn vượt ngưỡng thì bỏ các ảnh đầu của tin cuối, luôn giữ ảnh cuối cùng (dòng chữ nhắc Read lại từng ảnh một). Test mới.
+- **agy:** người dùng cho phép `command(*)` (agy 1.5 không khớp luật hẹp cho `node <script> …` dưới bất kỳ dạng nào). `run_agent.sh` mark `AGY_CMD_ALL`, quyền file vẫn chỉ trong project, vẫn không dùng `--dangerously-skip-permissions`; hash bản `AGY_PERMISSIONS` vào `OLD_RUNNERS`.
+- Test: 463 kiểm tra OK. Runner đã restart; chạy lại agent A–G của video_20261207_1058.
+
+---
+
 ## 2026-12-07 — Chạy thử Short three.js #5 với diễn xuất mới; sửa agy 1.5 và renderer
 
 - **Video `video_20261207_1058`** (Bá Thước #5, 40 s, auto):

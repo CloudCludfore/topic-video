@@ -24,7 +24,7 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-// tuỳ chọn có giá trị: --out <dir> (bắt buộc), --frames <1|3> (test: số khung mỗi shot; 3 → thêm test_sNN_strip.png)
+// tuỳ chọn có giá trị: --out <dir> (bắt buộc), --frames <1|3> (test: số khung mỗi shot; 3 → thêm test_sNN_strip.jpg)
 const opts = {};
 const pos = [];
 {
@@ -198,7 +198,9 @@ if (mode === "test") {
       }
       const [a, b] = times[id];
       const fr = (u) => Math.min(total - 1, Math.max(0, Math.round((a + (b - a) * u) * FPS)));
-      // khung giữa luôn là test_sNN.png; --frames 3 thêm đầu/cuối shot rồi ghép test_sNN_strip.png (đầu | giữa | cuối)
+      // khung giữa luôn là test_sNN.png; --frames 3 thêm đầu/cuối shot rồi ghép test_sNN_strip.jpg (đầu | giữa | cuối)
+      // JPEG: dải PNG ~340 KB (~450 KB base64) — agent đọc 2 dải một lượt là vượt ~900 KB, Kiro cắt hội thoại
+      // và báo TOOL_USE_RESULT_MISMATCH; JPEG q3 chỉ ~50–80 KB
       const shotsAt = nFrames === 3 ? [[0.1, `_${id}_1`], [0.5, ""], [0.9, `_${id}_3`]] : [[0.5, ""]];
       const pngs = [];
       try {
@@ -211,9 +213,9 @@ if (mode === "test") {
         failedLog[id] ??= String(e?.message ?? e);
       }
       if (pngs.length === 3) {
-        const strip = path.join(out, `test_${id}_strip.png`);
+        const strip = path.join(out, `test_${id}_strip.jpg`);
         try {
-          execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-i", pngs[0], "-i", pngs[1], "-i", pngs[2], "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=3`, strip], { stdio: "ignore" });
+          execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-i", pngs[0], "-i", pngs[1], "-i", pngs[2], "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=3`, "-q:v", "3", strip], { stdio: "ignore" });
           say(`strip ${id}: ${strip.split(path.sep).join("/")} (đầu | giữa | cuối shot)`);
         } catch {
           say(`strip ${id}: không ghép được (thiếu ffmpeg?) — xem test_${id}.png`);

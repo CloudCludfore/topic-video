@@ -1093,8 +1093,9 @@ if Path(agents.GIT_BASH).exists():
        and "[--model] [gemini-4-neon-xhigh]" in log and "[--mode] [accept-edits]" in log
        and "Read agents/brief_S.md" in log and "dangerously" not in log, f"lệnh agy sai: {log}")
     _allow = json.loads(re.search(r"\[--settings\] \[(.*?)\] \[--output-format", log).group(1))["permissions"]["allow"]
-    ok(any("Blender 5.1/blender.exe" in a for a in _allow) and "command(python)" in _allow
-       and not any("*" in a for a in _allow), f"quyền agy phải cho Blender/python, không có *: {_allow}")
+    ok("command(*)" in _allow and any(a.startswith("write_file(") for a in _allow)
+       and not any(a.startswith(("write_file(*", "read_file(*")) for a in _allow),
+       f"quyền agy: command(*) (agy 1.5 không khớp luật hẹp cho node <script>), file chỉ trong project: {_allow}")
     _res = json.loads((w / "agents" / "S.json").read_text(encoding="utf-8"))
     ok(_res["result"] == "done s01" and _res["is_error"] is False and _res["num_turns"] == 7 and _res["via"] == "agy",
        f"kết quả agy phải đổi về dạng của claude -p: {_res}")
@@ -1187,6 +1188,12 @@ ok([m["content"][0]["tool_use_id"] for m in _tr["messages"][2::2]] == ["t0", "t1
    "cặp tool_use/tool_result phải giữ nguyên")
 _tr = json.loads(modelfwd.trim_images(json.dumps(_conv([5000, 5000])).encode(), 100))
 ok(_tr["messages"][-1]["content"][0]["content"][0]["type"] == "image", "ảnh của tin cuối phải giữ lại")
+_two = _conv([5000])
+_two["messages"][-1]["content"].append({"type": "tool_result", "tool_use_id": "t9", "content": [_img(5000)]})
+_tr = json.loads(modelfwd.trim_images(json.dumps(_two).encode(), 9_000))
+_last = [b["content"][0] for b in _tr["messages"][-1]["content"]]
+ok([x["type"] for x in _last] == ["text", "image"] and "riêng" in _last[0]["text"],
+   f"tin cuối có 2 ảnh mà vẫn vượt ngưỡng: bỏ ảnh đầu, giữ ảnh cuối (Kiro TOOL_USE_RESULT_MISMATCH): {_last}")
 _old = modelfwd.KIRO_MAX_BODY
 modelfwd.KIRO_MAX_BODY = 8000
 _n0 = len(FWD)
