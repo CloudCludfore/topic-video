@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from projects import (FPS, ProjectError, duration, engine, frames_dir, load_test_status, project_dir,
+from projects import (FPS, ROBO_ROOT, ProjectError, duration, engine, frames_dir, load_test_status, project_dir,
                       save_test_status, shots, state_dir, total_frames)
 
 BLENDER = os.getenv("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe")
@@ -29,6 +29,10 @@ BUILT_RE = re.compile(r"^built (s\d{2})\b")
 FAILED_RE = re.compile(r"^!!! FAILED (s\d{2})\b")
 SAVED_RE = re.compile(r"Saved: '.*?(\d{4})\.png'")
 OUT_TIME_RE = re.compile(r"^out_time_us=(\d+)")
+# Thư mục tạm của tiến trình con (TEMP/TMP/TMPDIR): mỗi job một thư mục <TMP_ROOT>/<job id>, xoá khi job xong.
+# Mặc định nằm cạnh các project (ổ E) để profile Chrome, bundle Remotion, file tạm Blender/agent không làm đầy ổ C.
+TMP_ROOT = Path(os.getenv("ROBO_TMP") or ROBO_ROOT / ".tmp").resolve()
+TMP_STALE_SEC = 3600  # thư mục tạm không thuộc job đang chạy và cũ hơn mức này thì dọn
 
 
 class Busy(RuntimeError):
@@ -60,6 +64,7 @@ class Job:
     log: list = field(default_factory=list)
     log_offset: int = 0  # số dòng đầu đã bỏ khỏi bộ nhớ
     proc: subprocess.Popen | None = None
+    tmp: Path | None = None  # thư mục TEMP riêng của job
     procs: list = field(default_factory=list)  # render full chia khung: mọi tiến trình (proc = cái đầu)
     _lock: object = field(default_factory=threading.Lock)
     _tb_shot: str | None = None
@@ -94,6 +99,38 @@ def _env() -> dict:
     return env
 
 
+def _job_tmp(job: Job) -> dict:
+    """Tạo thư mục tạm riêng cho job (dọn thư mục mồ côi của job cũ trước) và trả env TEMP/TMP/TMPDIR trỏ vào đó."""
+    sweep_tmp()
+    job.tmp = TMP_ROOT / job.id
+    job.tmp.mkdir(parents=True, exist_ok=True)
+    return {"TEMP": str(job.tmp), "TMP": str(job.tmp), "TMPDIR": str(job.tmp)}
+
+
+def _rm_tmp(path: Path | None) -> None:
+    if not path:
+        return
+    for i in range(3):  # Chrome/Blender vừa thoát có thể còn giữ file một lúc
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return
+        time.sleep(1 + i)
+
+
+def sweep_tmp() -> None:
+    """Xoá thư mục tạm còn sót (job bị kill, runner tắt giữa chừng) của các job không còn chạy."""
+    if not TMP_ROOT.is_dir():
+        return
+    live = {j.id for j in JOBS.values() if j.status == "running" or j.finishing}
+    now = time.time()
+    for d in TMP_ROOT.iterdir():
+        try:
+            if d.name not in live and now - d.stat().st_mtime > TMP_STALE_SEC:
+                shutil.rmtree(d, ignore_errors=True) if d.is_dir() else d.unlink()
+        except OSError:
+            pass
+
+
 def _start(job: Job, cmd: list[str], cwd: Path, on_line, env: dict | None = None) -> Job:
     return _start_many(job, [(cmd, env)], cwd, on_line)
 
@@ -103,14 +140,16 @@ def _start_many(job: Job, cmds: list, cwd: Path, on_line) -> Job:
     logdir = state_dir(job.project) / "logs"
     logdir.mkdir(exist_ok=True)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    tmp_env = _job_tmp(job)
     try:
         for cmd, env in cmds:
             job.procs.append(subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                              stdin=subprocess.DEVNULL, env={**_env(), **(env or {})},
+                                              stdin=subprocess.DEVNULL, env={**_env(), **tmp_env, **(env or {})},
                                               creationflags=flags))
     except Exception:
         for p in job.procs:
             _kill(p)
+        _rm_tmp(job.tmp)
         raise
     job.proc = job.procs[0]
     JOBS[job.id] = job
@@ -159,6 +198,7 @@ def _pump(job: Job, proc: subprocess.Popen, k: int, f, left: list, on_line) -> N
     if not last:
         return
     f.close()
+    _rm_tmp(job.tmp)
     job.returncode = job.returncode or 0
     job.ended = time.time()
     job.finishing = True

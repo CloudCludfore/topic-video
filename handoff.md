@@ -5,6 +5,13 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-08 — File tạm của render/agent chuyển sang ổ E, xoá sau mỗi job
+- **Nguyên nhân ổ C đầy:** Remotion/puppeteer tạo `puppeteer_dev_chrome_profile-*` (~19 MB/lần) trong `%TEMP%` và KHÔNG xoá kể cả khi render xong bình thường. Lúc đo còn 65 cái (1,2 GB); scratchpad thử nghiệm của phiên Claude có 3,7 GB. Không còn bundle `remotion-webpack-bundle-*` sót.
+- `robo_runner/jobs.py`: mọi tiến trình con (Blender, node render, agent claude/agy, ffmpeg, TTS, thumbgen) nhận `TEMP`/`TMP`/`TMPDIR` = `<ROBO_ROOT>/.tmp/<job id>` (đổi gốc bằng `ROBO_TMP`). Thư mục bị xoá khi job kết thúc (kể cả lỗi/hủy, thử lại 3 lần nếu file còn bị giữ). Mỗi lần khởi động job, `sweep_tmp()` dọn thư mục mồ côi (>1 giờ, không thuộc job đang chạy). `.tmp` không khớp `PROJECT_RE` nên không lẫn vào danh sách project.
+- `app/remotion_render.py` (`npx remotion render` của topic-video): TEMP riêng `<repo>/.tmp/render-*` (đổi bằng `RENDER_TMP`), xoá trong `finally`.
+- Bundle `remotion/.robo_bundle` (đã ở ổ E) VẪN giữ để render thử nhanh; chỉ rút thời gian dọn bản cũ từ 1 ngày xuống 1 giờ (trước có 9 bản, 345 MB).
+- Kiểm: render s01 của `nha_tun_webgpu_thu` với TEMP trên E → profile Chrome nằm ở E, số profile ở C không đổi. Test 472 OK. Runner cần restart (khi không có job) để áp dụng.
+
 ## 2026-12-08 — @robo3d: cảnh trong nhà tả thực hơn trên WebGPU (WebGL giữ nguyên)
 - `lib/kit.tsx`: `GpuContext`/`useGpu()` (EngineGPU bọc cảnh trong Provider) và `surface(kind, color, rough)` — vật liệu có `userData.surface` ("plaster", "ceiling", "wood", "tile", "fabric", "rug", "woodgrain", "metal"); trên WebGL trông như `plastic`.
 - `lib/sets.tsx`: tường/trần/sàn của RoomShell/Room/Nha/Truong, sofa, thảm, bàn, ghế, giường, cửa gắn loại bề mặt. Chỉ khi WebGPU:

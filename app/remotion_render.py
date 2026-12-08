@@ -1,14 +1,18 @@
 """Dựng video bằng Remotion: Python ghi props.json, rồi gọi `remotion render`."""
 
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from .broll import Beat
 from .config import REMOTION_DIR
 from .tts import Cue
+
+TMP_ROOT = Path(os.getenv("RENDER_TMP") or REMOTION_DIR.parent / ".tmp")
 
 
 @dataclass
@@ -100,12 +104,20 @@ def render_props(props_file: Path, out: Path, template: str = "classic") -> None
     if npx is None:
         raise RuntimeError("Không tìm thấy npx. Cài Node.js để dùng chế độ Remotion.")
     composition = TEMPLATE_COMPOSITIONS.get(template, "ClassicVideo")
-    proc = subprocess.run(
-        [npx, "remotion", "render", "src/index.ts", composition, str(out.resolve()),
-         f"--props={props_file.resolve()}", f"--public-dir={work.resolve()}",
-         "--codec=h264", "--log=error"],
-        cwd=REMOTION_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
+    # TEMP riêng trên cùng ổ với repo: bundle webpack + profile Chrome của Remotion nằm ở đây, xoá sau mỗi lần render
+    # (Remotion bị kill giữa chừng thì không tự dọn, để trong %TEMP% ổ C sẽ đầy dần)
+    TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="render-", dir=TMP_ROOT)
+    env = {**os.environ, "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
+    try:
+        proc = subprocess.run(
+            [npx, "remotion", "render", "src/index.ts", composition, str(out.resolve()),
+             f"--props={props_file.resolve()}", f"--public-dir={work.resolve()}",
+             "--codec=h264", "--log=error"],
+            cwd=REMOTION_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+        )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     if proc.returncode != 0 or not out.exists():
         detail = (proc.stderr or proc.stdout).strip()[-1500:]
         raise RuntimeError(f"Remotion lỗi: {detail}")

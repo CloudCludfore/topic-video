@@ -1280,6 +1280,26 @@ _time.sleep(0.5)
 jobs.cancel(_j.id)
 _wait(_j)
 ok(_j.status == "cancelled" and all(p.poll() is not None for p in _j.procs), "hủy phải dừng mọi phần")
+ok(not (jobs.TMP_ROOT / _j.id).exists(), "hủy job cũng xoá thư mục tạm của job")
+
+# TEMP của tiến trình con trỏ vào <ROBO_ROOT>/.tmp/<job id> (không ở ổ C) và bị xoá khi job xong
+ok(jobs.TMP_ROOT == (TMP / "videos" / ".tmp").resolve(), f"TMP_ROOT nằm trong ROBO_ROOT: {jobs.TMP_ROOT}")
+_stale = jobs.TMP_ROOT / "jobcu00001"
+_stale.mkdir(parents=True, exist_ok=True)
+(_stale / "x.bin").write_bytes(b"0")
+os.utime(_stale, (_time.time() - 2 * jobs.TMP_STALE_SEC,) * 2)
+_fresh = jobs.TMP_ROOT / "jobmoi0001"
+_fresh.mkdir(exist_ok=True)
+_code = ("import os,tempfile,pathlib;t=tempfile.gettempdir();pathlib.Path(t,'rac.bin').write_bytes(b'1');"
+         "print('TMPS', os.environ['TEMP'], os.environ['TMP'], os.environ['TMPDIR'], t, flush=True)")
+_j = Job("tmpjob0001", "mau", "compose", {})
+jobs._start(_j, [sys.executable, "-c", _code], TMP, lambda j, l: None)
+_wait(_j)
+_line = next((l for l in _j.log if l.startswith("TMPS ")), "")
+_want = str(jobs.TMP_ROOT / "tmpjob0001")
+ok(_line.split()[1:] == [_want] * 4, f"TEMP/TMP/TMPDIR/tempfile của tiến trình con = thư mục của job: {_line}")
+ok(not Path(_want).exists(), "job xong thì thư mục tạm của job bị xoá")
+ok(not _stale.exists() and _fresh.exists(), "thư mục tạm mồ côi quá cũ bị dọn, thư mục mới thì giữ")
 
 # ---------- công thức Shorts: độ dài, đuôi video ----------
 import tts_worker  # noqa: E402

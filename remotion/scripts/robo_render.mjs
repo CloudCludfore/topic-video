@@ -220,11 +220,11 @@ if (!fs.existsSync(path.join(bundleDir, "index.html"))) {
   } catch {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  // dọn bundle cũ (mã engine đã đổi) quá 1 ngày
+  // dọn bundle cũ (mã engine đã đổi) quá 1 giờ — render đang dùng bản cũ đã xong từ lâu
   for (const d of fs.readdirSync(BUNDLES)) {
     const p = path.join(BUNDLES, d);
     try {
-      if (p !== bundleDir && Date.now() - fs.statSync(p).mtimeMs > 24 * 3600e3) fs.rmSync(p, { recursive: true, force: true });
+      if (p !== bundleDir && Date.now() - fs.statSync(p).mtimeMs > 3600e3) fs.rmSync(p, { recursive: true, force: true });
     } catch {}
   }
 }

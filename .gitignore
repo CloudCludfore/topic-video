@@ -13,3 +13,6 @@ assets/voice/ref.*
 remotion/src/three/robo/
 remotion/out/
 remotion/.robo_bundle/
+
+# thư mục TEMP của render (app/remotion_render.py)
+.tmp/
