@@ -364,16 +364,17 @@ const browGeo = (hex: string) =>
   });
 
 // ---------------- body: lathe torso/hips, capsule limbs, mitten hands, rounded shoes ----------------
-type BodyGeo = { shirt: THREE.BufferGeometry; pants: THREE.BufferGeometry; pts: THREE.Vector2[]; depth: number; hem: number; collar?: THREE.BufferGeometry; vneck?: THREE.BufferGeometry; belt?: THREE.BufferGeometry };
+type BodyGeo = { shirt: THREE.BufferGeometry; pants: THREE.BufferGeometry; pts: THREE.Vector2[]; depth: number; hem: number; hemR: number; collar?: THREE.BufferGeometry; vneck?: THREE.BufferGeometry; belt?: THREE.BufferGeometry };
 const DEPTH = 0.74;
 const bodyGeo = (look: Look) =>
   bodyCache.get(`${!!look.belt}|${!!look.trim}`) ??
   (() => {
     const hem = look.belt ? 2.3 : 2.05;
-    const { g: shirt, pts } = lathe([[0.98, hem], [0.95, 2.6], [1.03, 3.25], [1.0, 3.7], [0.82, 3.98], [0.45, 4.12], [0.3, 4.16]], DEPTH, 0.011);
-    const { g: pants } = lathe([[0.0, 1.46], [0.55, 1.52], [0.86, 1.7], [0.96, 1.98], [0.95, 2.4]], DEPTH, 0.006);
-    const out: BodyGeo = { shirt, pants, pts, depth: DEPTH, hem };
-    if (look.belt) out.belt = lathe([[0.985, 2.1], [0.995, 2.2], [0.985, 2.31]], DEPTH).g;
+    // bean/pear: soft flared hem, waist pinched above the belt, small belly, shoulders sloping into the neck
+    const { g: shirt, pts } = lathe([[1.0, hem], [0.96, hem + 0.1], [0.9, 2.62], [0.97, 2.97], [0.95, 3.3], [0.85, 3.6], [0.6, 3.9], [0.36, 4.07], [0.28, 4.13]], DEPTH, 0.011);
+    const { g: pants } = lathe([[0.0, 1.6], [0.5, 1.63], [0.84, 1.78], [0.95, 2.02], [0.93, 2.4]], DEPTH, 0.006);
+    const out: BodyGeo = { shirt, pants, pts, depth: DEPTH, hem, hemR: profR(pts, hem) };
+    if (look.belt) out.belt = lathe([[0.955, 2.08], [0.975, 2.19], [0.96, 2.3]], DEPTH).g;
     if (look.trim) {
       out.collar = new THREE.TorusGeometry(0.4, 0.075, 10, 36).rotateX(Math.PI / 2).scale(1, 1, 0.82).translate(0, 4.1, 0);
       const vpath = (s: number) =>
@@ -389,8 +390,15 @@ const bodyGeo = (look: Look) =>
     return out;
   })();
 const bodyCache = new Map<string, BodyGeo>();
-const shoeGeo = () => cached("shoe", () => new THREE.SphereGeometry(1, 24, 16).scale(0.42, 0.25, 0.6).translate(0, -0.84, 0.12));
-const soleGeo = () => cached("sole", () => new THREE.SphereGeometry(1, 24, 10).scale(0.45, 0.075, 0.64).translate(0, -1.035, 0.12));
+// chunky rounded shoes; FOOT = knee → floor (legs are shorter than RobloxChar's: the whole body sits DROP lower)
+const DROP = 0.3;
+const LEG = { thigh: 0.72, shin: 0.6, r: 0.4 };
+const FOOT = 2 - DROP - LEG.thigh;
+const shoeGeo = () => cached("shoe", () => new THREE.SphereGeometry(1, 24, 14).scale(0.48, 0.31, 0.7).translate(0, -FOOT + 0.33, 0.15));
+const soleGeo = () => cached("sole", () => new THREE.SphereGeometry(1, 24, 8).scale(0.51, 0.1, 0.74).translate(0, -FOOT + 0.1, 0.15));
+// tapered open tube (limbs, sleeves): top radius a at y=0, bottom b at y=-len
+const taper = (a: number, b: number, len: number, rad = 16) => cached(`tp|${a}|${b}|${len}|${rad}`, () => new THREE.CylinderGeometry(a, b, len, rad, 2, true).translate(0, -len / 2, 0));
+const finger = (r: number, len: number) => cached(`fg|${r}|${len}`, () => new THREE.CapsuleGeometry(r, len, 3, 8));
 const starGeo = () =>
   cached("star", () => {
     const s = new THREE.Shape();
@@ -403,8 +411,8 @@ const starGeo = () =>
   });
 
 // ---------------- the posed character ----------------
-const ARM = { x: 1.3, y: 3.85, upper: 0.78, fore: 0.62, r: 0.3 };
-const LEG = { thigh: 0.9, shin: 0.72, r: 0.4 };
+const ARM = { x: 0.98, y: 3.62, upper: 0.72, fore: 0.6, r: 0.27, rE: 0.235, rW: 0.2 };
+const HEADK = 1.22; // head enlarged against the body for appeal (on top of look.headScale)
 
 type BodyProps = {
   look: Look; pose: Pose; pos: V3; rotY: number; scale: number; face: Face; blink: boolean; mouth: number; t: number; seed: number;
@@ -426,7 +434,7 @@ const CineBody = (p: BodyProps) => {
   const bg = useMemo(() => bodyGeo(look), [look]);
   const hair = useMemo(() => hairGeo(look), [look]);
   const brow = browGeo(shade(look.hair === "none" ? "#4a2e1e" : look.hairColor, 0.62));
-  const hs = look.headScale ?? 1;
+  const hs = (look.headScale ?? 1) * 1.12; // cine proportions: head ~1.25x the RobloxChar ratio
 
   // ---- face state ----
   const ex = EXPR[p.face] ?? EXPR.smile;
@@ -444,19 +452,31 @@ const CineBody = (p: BodyProps) => {
   // ---- limbs ----
   const arm = (side: 1 | -1, rot: V3 = [0, 0, 0], hand?: ReactNode) => {
     const raise = clamp01(-rot[0] / 1.6) * 0.45 + clamp01(Math.abs(rot[2]) / 2.6) * 0.35;
-    const elbow = -(0.18 + raise); // forearm bends forward: soft, never locked straight
+    const elbow = -(0.22 + raise); // forearm bends forward: soft, never locked straight
+    const open = Math.max(clamp01((Math.abs(rot[2]) - 1.6) / 0.6), clamp01((-rot[0] - 1.3) / 0.4)); // raised arm → open, palm-out hand
+    const curl = lerp(0.8, 0.06, open);
     return (
       <group position={[side * ARM.x, ARM.y, 0]} rotation={rot}>
-        <mesh geometry={ball(0.33)} material={sleeve} castShadow />
-        <mesh geometry={capsule(0.33, 0.32)} material={sleeve} position={[0, -0.24, 0]} castShadow />
-        <mesh geometry={ring(0.33, 0.045)} material={trim} position={[0, -0.52, 0]} />
-        <mesh geometry={capsule(ARM.r, ARM.upper)} material={skin} position={[0, -ARM.upper / 2, 0]} castShadow />
+        <mesh geometry={ball(0.3, 24, 14)} material={sleeve} position={[0, -0.04, 0]} castShadow />
+        <mesh geometry={taper(0.3, 0.3, 0.46, 24)} material={sleeve} castShadow />
+        <mesh geometry={ring(0.3, 0.04)} material={trim} position={[0, -0.46, 0]} />
+        <mesh geometry={taper(ARM.r, ARM.rE, ARM.upper)} material={skin} castShadow />
         <group position={[0, -ARM.upper, 0]} rotation={[elbow, 0, 0]}>
-          <mesh geometry={capsule(ARM.r * 0.93, ARM.fore)} material={skin} position={[0, -ARM.fore / 2, 0]} castShadow />
-          <group position={[0, -ARM.fore - 0.2, 0.02]}>
-            <mesh geometry={ball(1, 20, 14)} material={skin} scale={[0.31, 0.35, 0.25]} castShadow />
-            <mesh geometry={capsule(0.09, 0.14)} material={skin} position={[-side * 0.22, 0.05, 0.12]} rotation={[R(-30), 0, side * R(-35)]} />
-            {hand}
+          <mesh geometry={ball(ARM.rE, 16, 12)} material={skin} castShadow />
+          <mesh geometry={taper(ARM.rE, ARM.rW, ARM.fore)} material={skin} castShadow />
+          <group position={[0, -ARM.fore, 0]} rotation={[0, side * open * 1.45, 0]}>
+            <mesh geometry={ball(ARM.rW, 16, 10)} material={skin} />
+            {/* cartoon hand: flat palm (faces the body), three fingers + thumb on the front edge */}
+            <mesh geometry={ball(1, 16, 12)} material={skin} scale={[0.13, 0.19, 0.2]} position={[0, -0.2, 0]} castShadow />
+            {[-1, 0, 1].map((i) => (
+              <group key={i} position={[0, -0.31, i * 0.1]} rotation={[-i * 0.2 * (0.3 + open), 0, -side * curl * (1 - 0.15 * i)]}>
+                <mesh geometry={finger(0.062, i === 0 ? 0.13 : 0.1)} material={skin} position={[0, -0.09, 0]} castShadow />
+              </group>
+            ))}
+            <group position={[0, -0.15, 0.15]} rotation={[-lerp(0.55, 1.0, open), 0, -side * 0.35 * (1 - open)]}>
+              <mesh geometry={finger(0.068, 0.08)} material={skin} position={[0, -0.08, 0]} castShadow />
+            </group>
+            <group position={[0, -0.2, 0]}>{hand}</group>
           </group>
         </group>
       </group>
@@ -470,11 +490,11 @@ const CineBody = (p: BodyProps) => {
         <mesh geometry={capsule(LEG.r, LEG.thigh)} material={pants} position={[0, -LEG.thigh / 2, 0]} castShadow />
         <group position={[0, -LEG.thigh, 0]} rotation={[knee, 0, 0]}>
           <mesh geometry={capsule(LEG.r * 0.93, LEG.shin)} material={pants} position={[0, -LEG.shin / 2, 0]} castShadow />
-          <mesh geometry={ring(LEG.r * 0.95, 0.05)} material={pants} position={[0, -LEG.shin + 0.1, 0]} />
+          <mesh geometry={ring(LEG.r * 0.95, 0.05)} material={pants} position={[0, -0.4, 0]} />
           <group rotation={[-knee * (p.sitting ? 0 : 0.6), 0, 0]} position={[0, 0, 0]}>
             <mesh geometry={shoeGeo()} material={shoes} castShadow />
             <mesh geometry={soleGeo()} material={mat("plain", CINE_PAL.sole, 0.7)} castShadow />
-            <mesh geometry={ball(1, 16, 8)} material={mat("plain", CINE_PAL.sole, 0.5)} scale={[0.2, 0.03, 0.05]} position={[0, -0.8, 0.66]} rotation={[R(-50), 0, 0]} />
+            <mesh geometry={ball(1, 16, 8)} material={mat("plain", CINE_PAL.sole, 0.5)} scale={[0.22, 0.035, 0.06]} position={[0, -FOOT + 0.27, 0.8]} rotation={[R(-55), 0, 0]} />
           </group>
         </group>
       </group>
@@ -527,6 +547,7 @@ const CineBody = (p: BodyProps) => {
   return (
     <group position={p.pos} rotation={[0, p.rotY, 0]} scale={p.scale} userData={{ robo: { kind: "actor", name: p.name ?? `vai áo ${look.shirt}`, sit: p.sitting, lift: p.lift } }}>
       <group position={[0, p.lift, 0]} scale={[1 / Math.sqrt(p.squash), p.squash, 1 / Math.sqrt(p.squash)]}>
+       <group position={[0, -DROP, 0]}>
         {leg(1, pose.legL)}
         {leg(-1, pose.legR)}
         <mesh geometry={bg.pants} material={pants} castShadow />
@@ -541,7 +562,7 @@ const CineBody = (p: BodyProps) => {
         <group position={[0, 2, 0]} rotation={pose.torso ?? [0, 0, 0]}>
           <group position={[0, -2, 0]}>
             <mesh geometry={bg.shirt} material={shirt} castShadow />
-            <mesh geometry={cached(`hem|${bg.hem}`, () => new THREE.TorusGeometry(0.98, 0.035, 6, 48).rotateX(Math.PI / 2).scale(1, 1, DEPTH).translate(0, bg.hem + 0.02, 0))} material={trim} />
+            <mesh geometry={cached(`hem|${bg.hem}`, () => new THREE.TorusGeometry(bg.hemR, 0.035, 6, 48).rotateX(Math.PI / 2).scale(1, 1, DEPTH).translate(0, bg.hem + 0.02, 0))} material={trim} />
             {bg.collar && <mesh geometry={bg.collar} material={trim} castShadow />}
             {bg.vneck && <mesh geometry={bg.vneck} material={trim} />}
             {look.badge && <mesh geometry={starGeo()} material={mat("metal", CINE_PAL.gold, 0.28)} position={[bx, by, bz]} rotation={[0, bAng, 0]} />}
@@ -551,10 +572,11 @@ const CineBody = (p: BodyProps) => {
             {arm(-1, pose.armR, p.handR)}
             <group position={[0, 4, 0]} rotation={pose.head ?? [0, 0, 0]}>
               <mesh geometry={capsule(0.25, 0.3)} material={skin} position={[0, 0.12, 0]} />
-              <group scale={hs}>{headParts}</group>
+              <group scale={hs * HEADK}>{headParts}</group>
             </group>
           </group>
         </group>
+       </group>
       </group>
     </group>
   );
@@ -648,7 +670,7 @@ export const CineActor = (a: CineActorProps) => {
   if (a.sit !== undefined) {
     pose.legL = pose.legL ?? [R(-80), 0, R(4)];
     pose.legR = pose.legR ?? [R(-80), 0, R(-4)];
-    pos = B(at[0], at[1], a.sit - 1.92 * scale + z);
+    pos = B(at[0], at[1], a.sit - (2 - DROP - LEG.r) * scale + z); // thighs rest on the seat
   }
   return (
     <CineBody
@@ -663,7 +685,8 @@ export const CineActor = (a: CineActorProps) => {
 export const cineTriangles = (look: Look) => {
   const tri = (g?: THREE.BufferGeometry) => (g ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0);
   const b = bodyGeo(look);
-  const limb = 2 * (tri(ball(0.33)) + tri(capsule(0.33, 0.32)) + tri(ring(0.33, 0.045)) + tri(capsule(ARM.r, ARM.upper)) + tri(capsule(ARM.r * 0.93, ARM.fore)) + tri(ball(1, 20, 14)) + tri(capsule(0.09, 0.14)))
+  const hand = tri(ball(ARM.rW, 16, 10)) + tri(ball(1, 16, 12)) + tri(finger(0.062, 0.13)) + 2 * tri(finger(0.062, 0.1)) + tri(finger(0.068, 0.08));
+  const limb = 2 * (tri(ball(0.3, 24, 14)) + tri(taper(0.3, 0.3, 0.46, 24)) + tri(ring(0.3, 0.04)) + tri(taper(ARM.r, ARM.rE, ARM.upper)) + tri(ball(ARM.rE, 16, 12)) + tri(taper(ARM.rE, ARM.rW, ARM.fore)) + hand)
     + 2 * (tri(capsule(LEG.r, LEG.thigh)) + tri(capsule(LEG.r * 0.93, LEG.shin)) + tri(ring(LEG.r * 0.95, 0.05)) + tri(shoeGeo()) + tri(soleGeo()));
   const face = tri(headGeo()) + 2 * (tri(ball(EYE.r, 28, 20)) + 2 * 28 * 10 * 2 + 300 + tri(browGeo("#000000"))) + 600;
   return Math.round(tri(b.shirt) + tri(b.pants) + tri(b.belt) + tri(b.collar) + tri(b.vneck) + limb + face + tri(hairGeo(look)));
