@@ -13,11 +13,11 @@ import { ThreeWebGPUCanvas } from "@remotion/three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three/webgpu";
-import { diffuseColor, float, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, renderOutput, select, toneMapping, uniform, vec3, vec4 } from "three/tsl";
+import { clamp, diffuseColor, dot, float, hash, length, luminance, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, pow, renderOutput, screenCoordinate, screenUV, select, smoothstep, toneMapping, uniform, vec2, vec3, vec4 } from "three/tsl";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { AbsoluteFill, useVideoConfig } from "remotion";
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { Scene, type NamedShot } from "./Engine";
 import { GpuContext, type Surface } from "./lib/kit";
 
@@ -30,6 +30,25 @@ export const GPU_LOOK = {
   aoMix: 0.85, // 0 = tắt AO, 1 = AO đủ
   bloom: { strength: 0.06, radius: 0.3, threshold: 1.4 },
 };
+
+/** Look "cine" (story.json "renderer": "cine"): hình phim hoạt hình — AO đậm hơn, bloom mềm rộng, AgX, chỉnh màu
+ *  lift/gamma/gain + tách tông nhẹ, vignette, hạt phim theo số khung (tất định). Không đụng GPU_LOOK. */
+export const CINE_LOOK = {
+  exposure: 1.0,
+  env: 0.22,
+  shadowRadius: 3,
+  aoRadius: 0.9,
+  aoMix: 0.9,
+  bloom: { strength: 0.16, radius: 0.55, threshold: 0.85 },
+  lift: [0.012, 0.008, 0.016] as const, // nâng đen hơi tím-lạnh
+  gamma: [1.0, 1.01, 1.04] as const, // >1 = nâng trung tông kênh đó (xanh lam hơi nâng → bóng hơi lạnh)
+  gain: [1.03, 1.0, 0.95] as const, // trắng hơi ấm
+  split: 0.035, // tách tông: bóng lạnh / sáng ấm (rất nhẹ)
+  saturation: 1.08,
+  vignette: 0.32,
+  grain: 0.018,
+};
+export type GpuLookName = "cine" | undefined;
 
 
 // ---------- vật liệu thủ tục theo loại bề mặt (userData.surface, xem surface() trong lib/kit.tsx) ----------
@@ -88,13 +107,74 @@ const prepMaterial = (m: THREE.Material) => {
   }
 };
 
-const PostGPU = () => {
+// ---------- hậu kỳ "cine" ----------
+// Thứ tự theo skill exposure-color-grading: HDR (AO, bloom) → MỘT lần tone map (AgX: giữ sắc cam/vàng của nắng ấm
+// trong phòng thay vì bạc sang vàng-trắng như ACES) → chỉnh màu trong miền hiển thị → vignette → hạt phim. Code tự viết.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type N = any;
+const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N) => {
+  const L = CINE_LOOK;
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = THREE.PCFShadowMap;
+  r.toneMappingExposure = L.exposure;
+  const sp = pass(scene, camera, { samples: 4 });
+  sp.setMRT(mrt({ output, normal: normalView, untoned: float(0) }));
+  const col = sp.getTextureNode("output");
+  const depth = sp.getTextureNode("depth");
+  const aoN = ao(depth, sp.getTextureNode("normal"), camera);
+  aoN.radius.value = L.aoRadius;
+  aoN.thickness.value = 1.5;
+  aoN.distanceExponent.value = 1.4;
+  aoN.scale.value = 1.15;
+  const lit = vec4(vec3(col.rgb).mul(mix(float(1), aoN.getTextureNode().r, float(L.aoMix))), float(1));
+  const hdr = lit.add(bloom(lit, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
+  // tone map + chuyển sRGB một lần (renderOutput), rồi chỉnh màu trên giá trị hiển thị 0…1
+  const disp: N = renderOutput(vec4(hdr.rgb, float(1)), THREE.AgXToneMapping, THREE.SRGBColorSpace).rgb;
+  // lift/gamma/gain kiểu ASC: c' = (gain·c + lift·(1−c))^(1/gamma)
+  const lift = vec3(...L.lift);
+  const gain = vec3(...L.gain);
+  const lgg = pow(clamp(disp.mul(gain).add(lift.mul(float(1).sub(disp))), 0, 1), vec3(1 / L.gamma[0], 1 / L.gamma[1], 1 / L.gamma[2]));
+  // tách tông rất nhẹ: theo độ sáng, bóng hơi xanh lam, vùng sáng hơi hổ phách (biên độ nhỏ, không đè màu ánh sáng)
+  const y = luminance(lgg);
+  const split = mix(vec3(-0.6, 0.0, 0.8), vec3(0.7, 0.25, -0.7), smoothstep(0.15, 0.75, y)).mul(L.split).mul(y.mul(float(1).sub(y)).mul(4));
+  const graded = lgg.add(split);
+  // bão hoà có giới hạn: hệ số lớn nhất mà không kênh nào ra ngoài 0…1
+  const yy = luminance(graded);
+  const d = graded.sub(vec3(yy));
+  const up = vec3(1).sub(vec3(yy)).div(d.max(vec3(1e-5)));
+  const dn = vec3(yy).div(d.negate().max(vec3(1e-5)));
+  const lim = up.x.min(up.y).min(up.z).min(dn.x.min(dn.y).min(dn.z));
+  const sat = vec3(yy).add(d.mul(float(L.saturation).min(lim.max(1))));
+  // vignette elip mềm (theo tỉ lệ khung)
+  const c = screenUV.sub(0.5).mul(vec2(1, 1.25));
+  const vig = float(1).sub(smoothstep(0.25, 0.85, length(c)).mul(L.vignette));
+  // hạt phim tất định: băm (toạ độ điểm ảnh, số khung); mạnh hơn ở vùng tối, gần như không có ở vùng sáng
+  const px = screenCoordinate.xy.floor();
+  const seed = px.x.add(px.y.mul(4099)).add(frameU.mul(7919.0)).toUint();
+  const g = hash(seed).sub(0.5).add(hash(seed.add(1013904223)).sub(0.5));
+  const grainAmt = float(L.grain).mul(float(1).sub(dot(sat, vec3(0.33)).mul(0.7)));
+  const fin0 = sat.mul(vig).add(g.mul(grainAmt));
+  // vật toneMapped=false và màu nền: giữ màu gốc (sRGB của màu tuyến tính chưa tone-map)
+  const raw: N = renderOutput(vec4(vec3(col.rgb), float(1)), THREE.NoToneMapping, THREE.SRGBColorSpace).rgb;
+  const mask = select(depth.r.lessThan(0.999999), sp.getTextureNode("untoned").r, bgFlag);
+  const fin = mix(fin0, raw, mask.clamp(0, 1));
+  const p = new THREE.RenderPipeline(r);
+  p.outputColorTransform = false;
+  p.outputNode = vec4(clamp(fin, 0, 1), float(1));
+  return p;
+};
+
+const PostGPU = ({ look }: { look?: GpuLookName }) => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const r = gl as unknown as THREE.WebGPURenderer;
   const bgFlag = useMemo(() => uniform(0), []);
+  const frameU = useMemo(() => uniform(0), []);
+  const frame = useCurrentFrame();
+  frameU.value = frame;
   const pipeline = useMemo(() => {
+    if (look === "cine") return cinePipeline(r, scene, camera, bgFlag, frameU);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMappingExposure = GPU_LOOK.exposure;
@@ -117,25 +197,26 @@ const PostGPU = () => {
     p.outputColorTransform = false;
     p.outputNode = renderOutput(vec4(vec3(fin.rgb), float(1)), THREE.NoToneMapping, THREE.SRGBColorSpace);
     return p;
-  }, [r, scene, camera, bgFlag]);
+  }, [r, scene, camera, bgFlag, frameU, look]);
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(r);
     const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = env;
-    scene.environmentIntensity = GPU_LOOK.env;
+    scene.environmentIntensity = look === "cine" ? CINE_LOOK.env : GPU_LOOK.env;
     return () => {
       scene.environment = null;
       env.dispose();
       pm.dispose();
     };
-  }, [r, scene]);
+  }, [r, scene, look]);
   useEffect(() => () => pipeline.dispose(), [pipeline]);
+  const shadowR = look === "cine" ? CINE_LOOK.shadowRadius : GPU_LOOK.shadowRadius;
   useFrame(() => {
     scene.traverse((o) => {
       const mat = (o as THREE.Mesh).material;
       if (mat) for (const m of Array.isArray(mat) ? mat : [mat]) prepMaterial(m);
       const l = o as THREE.DirectionalLight;
-      if (l.isLight && l.castShadow && l.shadow && l.shadow.radius < GPU_LOOK.shadowRadius) l.shadow.radius = GPU_LOOK.shadowRadius;
+      if (l.isLight && l.castShadow && l.shadow && l.shadow.radius < shadowR) l.shadow.radius = shadowR;
     });
     bgFlag.value = (scene.background as THREE.Color | null)?.isColor ? 1 : 0;
     pipeline.render();
@@ -143,7 +224,7 @@ const PostGPU = () => {
   return null;
 };
 
-export const EngineGPU = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
+export const EngineGPU = ({ shots, check, look }: { shots: NamedShot[]; check?: boolean; look?: GpuLookName }) => {
   const { width, height } = useVideoConfig();
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
@@ -151,7 +232,7 @@ export const EngineGPU = ({ shots, check }: { shots: NamedShot[]; check?: boolea
         <GpuContext.Provider value={true}>
           <Scene shots={shots} check={check} />
         </GpuContext.Provider>
-        <PostGPU />
+        <PostGPU look={look} />
       </ThreeWebGPUCanvas>
     </AbsoluteFill>
   );

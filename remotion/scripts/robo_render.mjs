@@ -66,9 +66,11 @@ try {
 const long = story.length === "long";
 // renderer "webgpu" (project mới): EngineGPU + Chrome cài trên máy (Chrome rút gọn của Remotion thiếu dxil.dll → không
 // tạo được thiết bị WebGPU). Project cũ (không có trường này) vẫn dùng Engine WebGL.
-const gpu = story.renderer === "webgpu";
+// renderer "cine": cùng đường WebGPU (Chrome cài trên máy) nhưng EngineGPU dùng look "cine" (hậu kỳ điện ảnh, xem lib/cine).
+const look = story.renderer === "cine" ? "cine" : undefined;
+const gpu = story.renderer === "webgpu" || look === "cine";
 const CHROME = process.env.ROBO_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
-if (gpu && !fs.existsSync(CHROME)) fail(`renderer webgpu cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
+if (gpu && !fs.existsSync(CHROME)) fail(`renderer ${story.renderer} cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
 const [W, H] = long ? [1280, 720] : [720, 1280];
 const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 0)
 
@@ -238,7 +240,7 @@ const shotSrc = (id) => {
   return compileErrors[id] ? { id, a, b, error: compileErrors[id].join("\n") } : { id, a, b, code: code[id] };
 };
 const props = (list) => ({
-  gpu, shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
+  gpu, ...(look ? { look } : {}), shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
 });
 fs.mkdirSync(out, { recursive: true });
 
