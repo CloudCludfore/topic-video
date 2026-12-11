@@ -12,3 +12,4 @@ export * from "./cine/materials";
 export * from "./cine/shapes";
 export * from "./cine/rooms";
 export * from "./cine/camera";
+export * from "./cine/character";
