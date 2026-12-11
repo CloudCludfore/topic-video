@@ -12,6 +12,9 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { B, R, lerp, smooth } from "./lib/kit";
 import type { Cam, Shot } from "./lib/shot";
+import { camPose, isCine, toThree } from "./lib/cine/camera";
+
+const add3 = (a: [number, number, number], b: [number, number, number]): [number, number, number] => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 export type NamedShot = Shot & { id: string };
 
@@ -20,10 +23,27 @@ const ease = (u: number) => lerp(u, smooth(u), 0.6);
 /** fov dọc khớp Blender (sensor 36 mm, fit AUTO) — đã đo trên cả khung dọc lẫn ngang: 2·atan(18·H/W / lens). */
 export const fovFor = (lens: number, w: number, h: number) => (2 * Math.atan((18 * h) / w / lens) * 180) / Math.PI;
 
-const CameraRig = ({ cam, u, jitter }: { cam: Cam; u: number; jitter: [number, number, number] }) => {
+const CameraRig = ({ cam, u, t, jitter }: { cam: Cam; u: number; t: number; jitter: [number, number, number] }) => {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const { width, height } = useVideoConfig();
   useLayoutEffect(() => {
+    if (cam.path || isCine(cam)) {
+      // trường mới (path / ease / lens1 / roll / handheld / follow): tính trong lib/cine/camera.ts
+      const c = camPose(cam, u, t);
+      const p = toThree(add3(c.p, c.shake.off));
+      const g = toThree(c.g);
+      camera.position.set(p[0] + jitter[0], p[1] + jitter[1], p[2] + jitter[2]);
+      camera.fov = fovFor(c.lens, width, height);
+      camera.near = 0.05;
+      camera.far = 150;
+      camera.up.set(0, 1, 0);
+      camera.lookAt(g[0], g[1], g[2]);
+      camera.rotateY(c.shake.yaw);
+      camera.rotateX(c.shake.pitch);
+      camera.rotateZ(R(c.roll) + c.shake.roll);
+      camera.updateProjectionMatrix();
+      return;
+    }
     const e = ease(u);
     let p: [number, number, number];
     if (cam.orbit) {
@@ -35,12 +55,12 @@ const CameraRig = ({ cam, u, jitter }: { cam: Cam; u: number; jitter: [number, n
     }
     const g = B(lerp(cam.g0[0], cam.g1[0], e), lerp(cam.g0[1], cam.g1[1], e), lerp(cam.g0[2], cam.g1[2], e));
     camera.position.set(p[0] + jitter[0], p[1] + jitter[1], p[2] + jitter[2]);
-    camera.fov = fovFor(cam.lens, width, height);
+    camera.fov = fovFor(cam.lens ?? 35, width, height);
     camera.near = 0.05;
     camera.far = 150;
     camera.lookAt(g[0], g[1], g[2]);
     camera.updateProjectionMatrix();
-  }, [cam, u, jitter, camera, width, height]);
+  }, [cam, u, t, jitter, camera, width, height]);
   return null;
 };
 
@@ -320,7 +340,7 @@ export const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean })
   }
   return (
     <>
-      <CameraRig cam={shot.cam} u={u} jitter={jitter} />
+      <CameraRig cam={shot.cam} u={u} t={t} jitter={jitter} />
       <ShotBoundary key={shot.id} id={shot.id}>
         <ShotBody shot={shot} t={t} />
       </ShotBoundary>
