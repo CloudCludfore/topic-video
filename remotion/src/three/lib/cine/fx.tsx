@@ -6,7 +6,7 @@
 import { useMemo } from "react";
 import * as THREE from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, clamp, exp, faceDirection, float, fract, hash, instanceIndex, materialColor, max, min, mix,
+  abs, attribute, cameraFar, cameraNear, cameraPosition, clamp, perspectiveDepthToViewZ, positionView, viewportDepthTexture, exp, faceDirection, float, fract, hash, instanceIndex, materialColor, max, min, mix,
   modelWorldMatrix, normalize, positionGeometry, positionWorld, pow, sin, smoothstep, transformNormalToView, uniform, uv,
   varying, vec2, vec3, vec4,
 } from "three/tsl";
@@ -192,7 +192,8 @@ export const LightShafts = ({ t, hour = "morning", window: win = CINE_LIVING.win
   const beam = useBeam(hour, win, inset);
   const mesh = useMemo(() => {
     const g = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    // mặt sau + không depthTest: vẽ được cả khi camera đứng trong khối; cắt theo độ sâu cảnh làm trong shader (tScene)
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide, blending: THREE.AdditiveBlending });
     const Minv = uniform(beam.Minv);
     const o = uniform(beam.o);
     const room = roomBox();
@@ -202,8 +203,11 @@ export const LightShafts = ({ t, hour = "morning", window: win = CINE_LIVING.win
     const qd = Minv.mul(dir);
     const inBeam = slab(qc, qd, vec3(0), vec3(1));
     const inRoom = slab(cam, dir, vec3(room.lo.x, room.lo.y, room.lo.z), vec3(room.hi.x, room.hi.y, room.hi.z));
+    // cắt tia ở bề mặt cảnh (độ sâu khung hiện tại): sofa/cây/nhân vật trong khối nắng không bị "xuyên" sương
+    const sceneZ = perspectiveDepthToViewZ(viewportDepthTexture().x, cameraNear, cameraFar);
+    const tScene = positionWorld.sub(cam).length().mul(sceneZ.div(positionView.z));
     const t0 = max(max(inBeam.near, inRoom.near), 0);
-    const t1 = min(inBeam.far, inRoom.far);
+    const t1 = min(min(inBeam.far, inRoom.far), tScene);
     const len = max(t1.sub(t0), 0);
     const STEPS = 8;
     let acc: N = float(0);

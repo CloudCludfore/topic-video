@@ -181,14 +181,27 @@ const hedgeGeo = (() => {
   };
 })();
 const gardenMats = (() => {
-  let m: { ground: THREE.Material; hedge: THREE.Material } | null = null;
+  let m: { ground: THREE.Material; hedge: THREE.Material; canopy: THREE.Material; canopyFar: THREE.Material; backdrop: THREE.Material } | null = null;
   return () => {
     if (m) return m;
     const ground = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
     ground.colorNode = mix(color("#4c7a2c"), color("#79a044"), mx_noise_float(positionWorld.mul(0.3)).mul(0.5).add(0.5));
     const hedge = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
     hedge.colorNode = mix(color("#2f5a24"), color("#5f8f3a"), mx_noise_float(positionWorld.mul(2.2)).mul(0.5).add(0.5));
-    m = { ground, hedge };
+    // tán cây: xanh vàng sáng, tự phát sáng nhẹ (trời hắt) → không sẫm thành mảng đen khi ngược sáng
+    const canopy = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
+    canopy.colorNode = mix(color("#4f8a30"), color("#9cc456"), mx_noise_float(positionWorld.mul(0.9)).mul(0.5).add(0.5));
+    canopy.emissiveNode = color("#5d8f3c").mul(0.25);
+    const canopyFar = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
+    canopyFar.colorNode = mix(color("#6d9a5a"), color("#a9c98a"), mx_noise_float(positionWorld.mul(0.6)).mul(0.5).add(0.5));
+    canopyFar.emissiveNode = color("#8fb5a0").mul(0.35); // phối cảnh khí quyển: xa → nhạt, ngả xanh trời
+    // phông trời: dải màu dọc (chân trời kem ấm → xanh trời), rặng cây xa mờ ở dưới; không nhận đèn → kiểm soát độ sáng
+    const backdrop = new THREE.MeshBasicNodeMaterial();
+    const v = uv().y, u = uv().x;
+    const sky = mix(color("#f4ead2"), color("#8fbbe6"), smoothstep(0.32, 0.85, v));
+    const ridge = smoothstep(0.0, 0.015, sin(u.mul(40)).mul(0.015).add(mx_noise_float(vec3(u.mul(14), 0, 0)).mul(0.03)).add(0.36).sub(v));
+    backdrop.colorNode = mix(sky, color("#93b48c"), ridge).mul(1.25);
+    m = { ground, hedge, canopy, canopyFar, backdrop };
     return m;
   };
 })();
@@ -208,8 +221,35 @@ const Garden = ({ t, wind }: { t: number; wind: number }) => {
       {blobs.map((b, i) => (
         <mesh key={i} geometry={hedgeGeo()} material={m.hedge} position={b.p} scale={b.s} castShadow receiveShadow raycast={noRaycast} />
       ))}
-      <LeafyTree at={[-19, 5]} h={10} seed={3} t={t * (0.6 + w.gust)} />
-      <LeafyTree at={[-25, -5]} h={12} seed={8} t={t * (0.6 + w.gust)} leaf="#5b8f3a" />
+      <SoftTree at={[-19, 4.5]} h={8.5} seed={3} sway={w.sway} mat={m.canopy} />
+      <SoftTree at={[-26, -6]} h={10} seed={8} sway={w.sway * 0.8} mat={m.canopyFar} />
+      <SoftTree at={[-30, 9]} h={11} seed={12} sway={w.sway * 0.7} mat={m.canopyFar} />
+      {/* phông trời + rặng cây xa: dải sáng mềm, không cháy (thay cho SkyDome HDR bị trắng xoá qua ô cửa) */}
+      <mesh position={B(-36, 0, 12)} rotation={[0, Math.PI / 2, 0]} material={m.backdrop} raycast={noRaycast}>
+        <planeGeometry args={[120, 34]} />
+      </mesh>
+    </group>
+  );
+};
+
+/** Cây vườn tròn mềm: thân + tán gồm vài khối lá phồng (không tách lá → không thành mảng rách tối khi nhìn ngược nắng). */
+const SoftTree = ({ at, h, seed, sway, mat }: { at: [number, number]; h: number; seed: number; sway: number; mat: THREE.Material }) => {
+  const puffs = useMemo(() => {
+    const r = rng(seed * 11 + 1);
+    return Array.from({ length: 7 }, (_, i) => {
+      const a = (i / 7) * Math.PI * 2 + r();
+      const rad = i === 0 ? 0 : h * (0.16 + r() * 0.1);
+      return { p: [Math.cos(a) * rad, h * (0.62 + r() * 0.22) + (i === 0 ? h * 0.12 : 0), Math.sin(a) * rad] as V3, s: h * (0.2 + r() * 0.08) };
+    });
+  }, [h, seed]);
+  return (
+    <group position={B(at[0], at[1], 0)} rotation={[sway * 0.02, 0, sway * 0.025]}>
+      <mesh position={[0, h * 0.3, 0]} material={cineMaterial("varnish", "#6b4a32")} castShadow>
+        <cylinderGeometry args={[h * 0.025, h * 0.04, h * 0.6, 10]} />
+      </mesh>
+      {puffs.map((p, i) => (
+        <mesh key={i} geometry={hedgeGeo()} material={mat} position={p.p} scale={p.s} castShadow receiveShadow raycast={noRaycast} />
+      ))}
     </group>
   );
 };

@@ -5,6 +5,19 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — Mode "three.js Điện ảnh": shot mẫu 6 s (agent qua CLIProxy, mình điều phối)
+- Nhánh `feature/cine-mode` (chưa push; push `main` bị bộ phân quyền chặn — người dùng tự push hoặc cho phép). Agent `claude -p` (claude-opus-5.5) qua CLIProxy, script `scratchpad/cine_agent.sh NAME brief [session]`; agent song song chạy trong git worktree riêng `E:/Projects/tv_wt/<tên>` (node_modules là junction) để file viết dở không làm hỏng bundle của agent khác; gộp về bằng merge.
+- Agent và kết quả (renderer `"cine"` trong story.json → WebGPU + look cine):
+  - CINE_BASE/BASE2: `EngineGPU` nhánh cine (AO, bloom, tone map phim, grade, vignette, grain — `CINE_LOOK`), `lib/cine/{style,materials,shapes,rooms}` (`CineLivingRoom` cửa sổ khoét lỗ, nắng in xuống sàn, hằng `CINE_LIVING`).
+  - CINE_ACTOR: `lib/cine/character.tsx` `CineActor` (cùng props/perform() với Actor; ~34–38k tam giác).
+  - CINE_FX: `lib/cine/fx.tsx` Curtain, LightShafts (dừng ở bề mặt theo depth), Dust, CineSteam, leafSwayNode, WaterSurface.
+  - CINE_CAMERA: `Cam` thêm path/lens1/roll/handheld/follow + `lib/cine/camera.ts` (dollyIn, pushInFace, overShoulder, crane, dollyZoom, frame…).
+  - CINE_TOOLING: `robo_render` bắt lỗi WGSL/validation/device lost theo shot (`!!! FAILED` + gợi ý) và cảnh báo `! lệch tông` (độ sáng/bão hoà/cháy).
+  - CINE_SHOT/SHOT2: ghép shot mẫu `cine_mau/three/s01.tsx` (bản sao: `robo_runner/templates/three/cine_sample/s01.tsx`).
+- Đo: anim 181 khung 720×1280 = 42 s (0,23 s/khung). Look webgpu/WebGL cũ không đổi (s10 md5 giống hệt).
+- Lỗi hay gặp: agent dừng giữa chừng ("API Error: 400 orphaned tool_result" qua proxy; hoặc kết thúc lượt sau khi viết kế hoạch) → brief dặn "một tool mỗi lượt, chỉ xem JPG nhỏ, tin nhắn không tool = hết lượt"; tiếp tục bằng `--resume` hoặc agent mới kèm mục "STATE".
+- Còn yếu: hơi trà ở khung cuối nằm dưới chân Tũn; Tũn ngồi hơi mép sofa; bóng song cửa mờ; trần/sàn còn nhiều ở khung đầu.
+
 ## 2026-12-11 — Render thử three.js: lỗi kèm gợi ý sửa; đo xem có nên giữ trình duyệt sống
 - **Đo (1 shot WebGPU, 40%):** tổng 10,2 s = khởi động node ~2 s + mở Chrome 1,1 s + selectComposition 1,1 s + chụp khung 5,4 s; mỗi shot thêm 3–4 s. Giữ Chrome/trang sống giữa các lần (ý "kept-alive session" của vork) chỉ bớt ~4 s/lần ≈ 1 phút cho một agent chạy 19–45 phút (thời gian agent chủ yếu là lượt LLM) → KHÔNG làm daemon.
 - `remotion/scripts/robo_render.mjs`: sau chi tiết `!!! FAILED sNN` in thêm dòng `  → Sửa: …` (tối đa 5): tên không có trong "@robo3d" → tên gần nhất (edit distance trên các export của src/three/lib); thiếu import (hook React / export @robo3d); khai báo trùng / trùng với import; prop không tồn tại → xem API3D.md; `>` trong JSX; ENOSPC → "ổ đầy, đừng render lại".

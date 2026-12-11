@@ -35,16 +35,17 @@ export const GPU_LOOK = {
  *  lift/gamma/gain + tách tông nhẹ, vignette, hạt phim theo số khung (tất định). Không đụng GPU_LOOK. */
 export const CINE_LOOK = {
   exposure: 1.0,
-  env: 0.22,
+  env: 0.18,
   shadowRadius: 3,
   aoRadius: 0.9,
   aoMix: 0.9,
-  bloom: { strength: 0.16, radius: 0.55, threshold: 0.85 },
-  lift: [0.012, 0.008, 0.016] as const, // nâng đen hơi tím-lạnh
-  gamma: [1.0, 1.01, 1.04] as const, // >1 = nâng trung tông kênh đó (xanh lam hơi nâng → bóng hơi lạnh)
-  gain: [1.03, 1.0, 0.95] as const, // trắng hơi ấm
-  split: 0.035, // tách tông: bóng lạnh / sáng ấm (rất nhẹ)
-  saturation: 1.08,
+  // bloom hẹp, ngưỡng cao: chỉ vùng nắng/kính toả, không phủ sương xám cả khung
+  bloom: { strength: 0.07, radius: 0.35, threshold: 1.15 },
+  lift: [0.004, 0.004, 0.012] as const, // đen sâu hơn, hơi lạnh
+  gamma: [0.97, 0.98, 1.03] as const, // trung tông đậm hơn (bớt bạc); xanh lam nhích → bóng lạnh
+  gain: [1.05, 1.0, 0.93] as const, // trắng ấm
+  split: 0.06, // tách tông: bóng lạnh / sáng ấm
+  saturation: 1.2,
   vignette: 0.32,
   grain: 0.018,
 };
