@@ -19,6 +19,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 const REMOTION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const THREE_SRC = path.join(REMOTION, "src", "three");
@@ -306,7 +307,107 @@ const hintFor = (ln) => {
   if ((m = /'([\w$]+)' does not exist in type|Property '([\w$]+)' does not exist on type/.exec(ln)))
     return `Prop/thuộc tính '${m[1] ?? m[2]}' không có — xem chữ ký component trong agents/API3D.md rồi dùng đúng tên prop.`;
   if (/TS1382|Did you mean `\{'>'\}`/.test(ln)) return "Trong JSX, ký tự > ở dạng chữ phải viết {'>'} (hoặc đưa vào chuỗi).";
+  // ---- lỗi GPU / shader WebGPU (EngineGPU bắt qua three + thiết bị GPU) ----
+  if (/Device Lost|device (?:was )?lost|GPUDevice.*lost/i.test(ln))
+    return "Mất thiết bị GPU — thường là lỗi máy/driver, render lại một lần. Nếu lặp lại: shot quá nặng (quá nhiều đèn bóng, vòng lặp dài trong shader, tạo material/geometry mới mỗi khung) — giảm bớt.";
+  if (/out of memory|OutOfMemory|GPUOutOfMemoryError/i.test(ln))
+    return "GPU hết bộ nhớ: đừng tạo geometry/texture/material mới mỗi khung (dùng useMemo), giảm kích thước texture canvas.";
+  if (/cannot (?:be )?(?:initialize|assign)|type mismatch|no matching (?:overload|call)|cannot convert|expected '?\w+'?, found|'(?:f32|i32|u32|vec[234](?:f|i|u)?|bool)' (?:cannot|can't)|invalid (?:type|conversion)/i.test(ln))
+    return "Shader sai kiểu (WGSL): trong TSL dùng float()/int()/vec2()/vec3()/vec4() đúng kiểu, không trộn f32 với vec3; trong wgslFn khai báo kiểu biến khớp giá trị (let k: vec3f = …). Không chắc thì bỏ vật liệu node, dùng meshStandardMaterial.";
+  if (/unresolved (?:identifier|value|call target|type)|undeclared identifier|unknown (?:identifier|function|type)|use of undeclared/i.test(ln))
+    return "Shader dùng tên chưa có (WGSL): kiểm tra tên hàm/biến trong wgslFn (hàm WGSL viết thường: mix, clamp, normalize…; tham số phải khai báo trong fn(...)). Ưu tiên node TSL có sẵn trong \"three/tsl\" thay vì viết WGSL tay.";
+  if (/maxBindGroups|maxSampledTexturesPerShaderStage|maxUniformBuffer|maxStorageBuffer|binding.*(?:limit|exceed)|exceeds? .*limit|too many (?:bindings|uniforms|textures)/i.test(ln))
+    return "Vượt giới hạn binding/uniform/texture của GPU: bớt texture trên một vật liệu, gộp uniform, đừng tạo uniform()/texture() mới trong mỗi khung.";
+  if (/Render pipeline creation failed|pipeline creation failed|Invalid ShaderModule|Invalid RenderPipeline|Uncaptured WebGPU|GPUValidationError/i.test(ln))
+    return "Vật liệu node/shader của shot này không dựng được trên WebGPU (vật ra đen/biến mất). Sửa node TSL/wgslFn theo dòng lỗi ở trên, hoặc thay bằng meshStandardMaterial; tạo material một lần (useMemo), đừng tạo mới mỗi khung.";
+  if (/^TSL:|NodeBuilder:|TSL: /.test(ln))
+    return "Lỗi node TSL: dùng node đúng cách (Fn() phải được gọi, .assign()/.toVar() chỉ trong Fn(), số tham số khớp layout).";
   return null;
+};
+// ---------- lệch tông (render thử): độ sáng / bão hoà / cháy đen-trắng của từng shot so với các shot khác ----------
+// Đọc PNG bằng zlib có sẵn (không thêm gói): chỉ 8 bit RGB/RGBA không interlace — đúng loại Remotion ghi ra. Lấy mẫu
+// mỗi 2 điểm ảnh mỗi 2 hàng (vẫn phải bỏ lọc mọi hàng). Lịch sử: <out>/.style_stats.json (lần render mới nhất mỗi shot).
+const pngStats = (file) => {
+  const buf = fs.readFileSync(file);
+  if (buf.readUInt32BE(0) !== 0x89504e47) return null;
+  let off = 8, w = 0, h = 0, depth = 0, ctype = 0, inter = 0;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString("latin1", off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === "IHDR") [w, h, depth, ctype, inter] = [data.readUInt32BE(0), data.readUInt32BE(4), data[8], data[9], data[12]];
+    else if (type === "IDAT") idat.push(data);
+    else if (type === "IEND") break;
+    off += 12 + len;
+  }
+  if (depth !== 8 || inter !== 0 || (ctype !== 2 && ctype !== 6)) return null;
+  const bpp = ctype === 6 ? 4 : 3;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = w * bpp;
+  let prev = Buffer.alloc(stride);
+  let cur = Buffer.alloc(stride);
+  let n = 0, lum = 0, sat = 0, black = 0, white = 0;
+  for (let y = 0; y < h; y++) {
+    const base = y * (stride + 1);
+    const f = raw[base];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[base + 1 + x];
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      let p;
+      if (f === 0) p = 0;
+      else if (f === 1) p = a;
+      else if (f === 2) p = b;
+      else if (f === 3) p = (a + b) >> 1;
+      else {
+        const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c);
+        p = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      cur[x] = (v + p) & 255;
+    }
+    if (!(y & 1)) {
+      for (let x = 0; x < stride; x += 2 * bpp) {
+        const r = cur[x], g = cur[x + 1], bl = cur[x + 2];
+        const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
+        lum += 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+        if (mx > 0) sat += (mx - mn) / mx;
+        if (mx <= 4) black++;
+        if (mn >= 251) white++;
+        n++;
+      }
+    }
+    [prev, cur] = [cur, prev];
+  }
+  if (!n) return null;
+  const r2 = (x) => Math.round(x * 1000) / 1000;
+  return { lum: r2(lum / n / 255), sat: r2(sat / n), black: r2((100 * black) / n), white: r2((100 * white) / n) };
+};
+const median = (a) => {
+  const s = [...a].sort((x, y) => x - y);
+  return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+// ngưỡng: độ sáng lệch > 35% so với trung vị các shot khác, bão hoà > 40%, cháy đen/trắng > 5% khung (và hơn trung vị ≥ 3%)
+const DRIFT = { lum: 0.35, sat: 0.4, clip: 5 };
+const driftFor = (id, all) => {
+  const others = Object.entries(all).filter(([k]) => k !== id).map(([, v]) => v);
+  const me = all[id];
+  if (!me || others.length < 2) return [];
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const out = [];
+  const ml = median(others.map((o) => o.lum));
+  if (ml > 0.02 && Math.abs(me.lum - ml) / ml > DRIFT.lum)
+    out.push(`${me.lum < ml ? "tối hơn hẳn" : "sáng hơn hẳn"} (shot này độ sáng ${pct(me.lum)}, trung bình ${pct(ml)}) — chỉnh đèn/màu tường cho cùng tông các shot khác`);
+  const ms = median(others.map((o) => o.sat));
+  if (ms > 0.02 && Math.abs(me.sat - ms) / ms > DRIFT.sat)
+    out.push(`${me.sat > ms ? "rực màu quá" : "nhạt màu quá"} (shot này độ bão hoà ${pct(me.sat)}, trung bình ${pct(ms)}) — dùng màu cùng bảng màu các shot khác`);
+  for (const [k, label] of [["black", "cháy đen"], ["white", "cháy trắng"]]) {
+    const mk = median(others.map((o) => o[k] ?? 0));
+    if (me[k] > DRIFT.clip && me[k] - mk >= 3)
+      out.push(`${label} ${me[k].toFixed(1)}% khung (shot này ${me[k].toFixed(1)}%, trung bình ${mk.toFixed(1)}%) — ${k === "black" ? "thêm đèn / bỏ vùng tối kín" : "giảm đèn / bỏ màu trắng phát sáng"}`);
+  }
+  return out;
 };
 const reportFailed = (id, detail) => {
   say(`!!! FAILED ${id}`);
@@ -321,6 +422,15 @@ if (mode === "test") {
   const inputProps = props(renderIds);
   const browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
   const rendered = {};
+  const styleFile = path.join(out, ".style_stats.json");
+  let style = {};
+  try {
+    style = JSON.parse(fs.readFileSync(styleFile, "utf8"));
+  } catch {
+    style = {};
+  }
+  for (const k of Object.keys(style)) if (!allFiles.includes(`${k}.tsx`)) delete style[k]; // shot đã xoá
+  let styleMs = 0;
   try {
     const composition = renderIds.length ? await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, puppeteerInstance: browser }) : null;
     for (const id of renderIds) {
@@ -340,6 +450,16 @@ if (mode === "test") {
       } catch (e) {
         failedLog[id] ??= String(e?.message ?? e);
       }
+      const main = path.join(out, `test_${id}.png`);
+      if (failedLog[id]) delete style[id];
+      else if (pngs.includes(main)) {
+        const t0 = performance.now();
+        try {
+          const st = pngStats(main);
+          if (st) style[id] = st;
+        } catch {}
+        styleMs += performance.now() - t0;
+      }
       if (pngs.length === 3) {
         const strip = path.join(out, `test_${id}_strip.jpg`);
         try {
@@ -356,6 +476,10 @@ if (mode === "test") {
     await browser.close({ silent: true });
   }
   if (agentOut) fs.writeFileSync(countsFile, JSON.stringify(counts));
+  try {
+    fs.writeFileSync(styleFile, JSON.stringify(style));
+  } catch {}
+  if (process.env.ROBO_STYLE_DEBUG) say(`style stats: ${styleMs.toFixed(0)} ms`);
   const tsErrors = await tscDone;
   for (const id of want ?? ids) {
     if (!ids.includes(id)) {
@@ -379,6 +503,7 @@ if (mode === "test") {
     else {
       say(`rendered ${id}`);
       for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
+      for (const w of driftFor(id, style)) say(`  ! lệch tông ${id}: ${w}`);
       if (agentOut) {
         const left = LIMIT - (counts[id] ?? 0);
         say(left > 0 ? `  (${id}: còn ${left} lần render thử)` : `  (${id}: đây là lần render thử CUỐI — giữ bản này, ghi chỗ còn chưa ổn vào progress)`);

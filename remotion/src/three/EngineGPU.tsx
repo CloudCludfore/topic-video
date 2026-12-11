@@ -11,13 +11,13 @@
 // code tự viết.
 import { ThreeWebGPUCanvas } from "@remotion/three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three/webgpu";
 import { diffuseColor, float, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, renderOutput, select, toneMapping, uniform, vec3, vec4 } from "three/tsl";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { AbsoluteFill, useVideoConfig } from "remotion";
+import { AbsoluteFill, useCurrentFrame, useDelayRender, useVideoConfig } from "remotion";
 import { Scene, type NamedShot } from "./Engine";
 import { GpuContext, type Surface } from "./lib/kit";
 
@@ -143,6 +143,98 @@ const PostGPU = () => {
   return null;
 };
 
+// ---------- bắt lỗi GPU theo shot ----------
+// Trên WebGPU, shader TSL/WGSL hỏng, lỗi validation của pipeline hay mất thiết bị KHÔNG ném lỗi trong shot: vật chỉ ra
+// đen/biến mất. three r187 đưa mọi lỗi đó qua hàm error() của nó (pipeline creation failed + dòng WGSL từ
+// getCompilationInfo(), lỗi node TSL, device.onuncapturederror → renderer.onError, device.lost → renderer.onDeviceLost)
+// → móc setConsoleFunction, gắn lỗi cho shot đang render (tính từ khung, như Scene), rồi log "!!! FAILED sNN: …"
+// như lỗi JS của shot. Lỗi pipeline đến bất đồng bộ (popErrorScope): mỗi khung giữ delayRender tới khi GPU chạy xong
+// lệnh của khung đó rồi mới log, để lỗi ra trước khi chụp.
+/** Phần GPUDevice cần dùng (dự án không có @webgpu/types). */
+type GpuDev = {
+  lost: Promise<{ reason?: string; message?: string }>;
+  queue: { onSubmittedWorkDone: () => Promise<void> };
+};
+const gpuErr = { shot: "", buf: new Map<string, string[]>() };
+const pushGpuErr = (msg: string) => {
+  const id = gpuErr.shot;
+  if (!id) return;
+  const a = gpuErr.buf.get(id) ?? [];
+  const m = msg.length > 900 ? `${msg.slice(0, 900)}…` : msg;
+  if (a.length < 8 && !a.includes(m)) a.push(m);
+  gpuErr.buf.set(id, a);
+};
+const flushGpuErr = () => {
+  for (const [id, a] of gpuErr.buf) if (a.length) console.error(`!!! FAILED ${id}: lỗi GPU/shader WebGPU (vật dùng shader này ra đen hoặc biến mất):\n${a.join("\n")}`);
+  gpuErr.buf.clear();
+};
+let hooked = false;
+const hookThreeConsole = () => {
+  if (hooked) return;
+  hooked = true;
+  const prev = THREE.getConsoleFunction();
+  THREE.setConsoleFunction((type, message, ...params) => {
+    if (type === "error") {
+      const extra = params.filter((x) => typeof x === "string" || typeof x === "number").join(" ");
+      pushGpuErr(`${message}${extra ? ` ${extra}` : ""}`);
+    }
+    if (prev) prev(type, message, ...params);
+    else {
+      const st = params[0] as { isStackTrace?: boolean; getError?: (m: string) => unknown } | undefined;
+      if (type === "error" && st?.isStackTrace && st.getError) console.error(st.getError(message));
+      else console[type](message, ...params);
+    }
+  });
+};
+
+const GpuErrors = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
+  const gl = useThree((s) => s.gl);
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { delayRender, continueRender } = useDelayRender();
+  const t = frame / fps;
+  gpuErr.shot = (shots.find((s) => t < s.b) ?? shots[shots.length - 1])?.id ?? "";
+  hookThreeConsole();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const device = (gl as any)?.backend?.device as GpuDev | undefined;
+  useEffect(() => {
+    if (!device) return;
+    let live = true;
+    device.lost.then((info) => {
+      if (live && info.reason !== "destroyed") pushGpuErr(`GPU Device Lost: ${info.message || "không rõ lý do"}`);
+      flushGpuErr();
+    });
+    return () => {
+      live = false;
+    };
+  }, [device]);
+  const pending = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const h = delayRender(`robo: chờ lỗi GPU của khung ${frame}`);
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      flushGpuErr();
+      continueRender(h);
+    };
+    const guard = setTimeout(finish, 10000);
+    pending.current = finish;
+    return finish;
+  }, [frame, delayRender, continueRender]);
+  useFrame(() => {
+    const finish = pending.current;
+    if (!finish) return;
+    pending.current = null;
+    // render thử: chờ thêm chút cho getCompilationInfo() (dòng WGSL lỗi) kịp về; render full chỉ chờ GPU xong
+    const wait = () => setTimeout(finish, check ? 40 : 0);
+    if (device) device.queue.onSubmittedWorkDone().then(wait, wait);
+    else wait();
+  }, 2);
+  return null;
+};
+
 export const EngineGPU = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
   const { width, height } = useVideoConfig();
   return (
@@ -152,6 +244,7 @@ export const EngineGPU = ({ shots, check }: { shots: NamedShot[]; check?: boolea
           <Scene shots={shots} check={check} />
         </GpuContext.Provider>
         <PostGPU />
+        <GpuErrors shots={shots} check={check} />
       </ThreeWebGPUCanvas>
     </AbsoluteFill>
   );
