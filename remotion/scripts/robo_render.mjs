@@ -251,9 +251,69 @@ const onBrowserLog = (log) => {
   if (c) (checks[c[1]] ??= []).push(`${c[2]} ${c[3]}`);
 };
 const ffmpeg = process.env.FFMPEG_EXE || "ffmpeg";
+// ---------- gợi ý sửa kèm lỗi (agent đọc là sửa được ngay, không phải đoán) ----------
+let exportNames = null; // tên export của @robo3d (đọc lười từ src/three/lib)
+const robo3dNames = () => {
+  if (exportNames) return exportNames;
+  exportNames = new Set();
+  for (const f of fs.readdirSync(LIB)) {
+    if (!/\.tsx?$/.test(f)) continue;
+    const text = fs.readFileSync(path.join(LIB, f), "utf8");
+    for (const m of text.matchAll(/^export\s+(?:const|function|class|let|type|interface|enum)\s+([A-Za-z_$][\w$]*)/gm)) exportNames.add(m[1]);
+  }
+  return exportNames;
+};
+const editDist = (a, b) => {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+};
+const nearest = (x) =>
+  [...robo3dNames()]
+    .map((n) => [editDist(x, n) - (n.toLowerCase().includes(x.toLowerCase()) ? 2 : 0), n])
+    .filter(([k]) => k <= Math.max(2, Math.floor(x.length / 2)))
+    .sort((p, q) => p[0] - q[0])
+    .slice(0, 3)
+    .map(([, n]) => n);
+const REACT_NAMES = new Set(["useMemo", "useRef", "useState", "useEffect", "useLayoutEffect", "useCallback", "Fragment"]);
+const hintFor = (ln) => {
+  let m;
+  if (/ENOSPC|no space left on device/i.test(ln))
+    return "Ổ đĩa của máy đầy — lỗi máy, KHÔNG phải lỗi shot. Đừng render thử lại; ghi vào progress để người dùng dọn ổ.";
+  if ((m = /Duplicate identifier '([\w$]+)'|conflicts with local declaration of '([\w$]+)'/.exec(ln)))
+    return `'${m[1] ?? m[2]}' khai báo hai lần (thường: import từ "@robo3d" rồi lại khai báo const ${m[1] ?? m[2]}). Đổi tên biến của bạn hoặc bỏ khỏi import.`;
+  if ((m = /has no exported member (?:named )?'([\w$]+)'/.exec(ln))) {
+    const near = nearest(m[1]);
+    return `"@robo3d" không có '${m[1]}'.${near.length ? ` Có phải: ${near.join(", ")}?` : ""} Danh sách đầy đủ trong agents/API3D.md.`;
+  }
+  if ((m = /Cannot find name '([\w$]+)'|\b([\w$]+) is not defined\b/.exec(ln))) {
+    const x = m[1] ?? m[2];
+    if (REACT_NAMES.has(x)) return `Thêm: import { ${x} } from "react";`;
+    if (robo3dNames().has(x)) return `Thêm ${x} vào import { … } from "@robo3d".`;
+    const near = nearest(x);
+    return `'${x}' chưa được khai báo/import.${near.length ? ` Trong "@robo3d" có: ${near.join(", ")}.` : ""}`;
+  }
+  if ((m = /'([\w$]+)' does not exist in type|Property '([\w$]+)' does not exist on type/.exec(ln)))
+    return `Prop/thuộc tính '${m[1] ?? m[2]}' không có — xem chữ ký component trong agents/API3D.md rồi dùng đúng tên prop.`;
+  if (/TS1382|Did you mean `\{'>'\}`/.test(ln)) return "Trong JSX, ký tự > ở dạng chữ phải viết {'>'} (hoặc đưa vào chuỗi).";
+  return null;
+};
 const reportFailed = (id, detail) => {
   say(`!!! FAILED ${id}`);
-  for (const ln of String(detail).split(/\r?\n/).slice(0, 30)) say(`  ${ln}`);
+  const lines = String(detail).split(/\r?\n/).slice(0, 30);
+  for (const ln of lines) say(`  ${ln}`);
+  const hints = [...new Set(lines.map(hintFor).filter(Boolean))].slice(0, 5);
+  for (const h of hints) say(`  → Sửa: ${h}`);
 };
 
 if (mode === "test") {

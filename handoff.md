@@ -5,6 +5,11 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-11 — Render thử three.js: lỗi kèm gợi ý sửa; đo xem có nên giữ trình duyệt sống
+- **Đo (1 shot WebGPU, 40%):** tổng 10,2 s = khởi động node ~2 s + mở Chrome 1,1 s + selectComposition 1,1 s + chụp khung 5,4 s; mỗi shot thêm 3–4 s. Giữ Chrome/trang sống giữa các lần (ý "kept-alive session" của vork) chỉ bớt ~4 s/lần ≈ 1 phút cho một agent chạy 19–45 phút (thời gian agent chủ yếu là lượt LLM) → KHÔNG làm daemon.
+- `remotion/scripts/robo_render.mjs`: sau chi tiết `!!! FAILED sNN` in thêm dòng `  → Sửa: …` (tối đa 5): tên không có trong "@robo3d" → tên gần nhất (edit distance trên các export của src/three/lib); thiếu import (hook React / export @robo3d); khai báo trùng / trùng với import; prop không tồn tại → xem API3D.md; `>` trong JSX; ENOSPC → "ổ đầy, đừng render lại".
+- Thống kê lỗi của agent `nha_tun_webgpu_thu`: Duplicate identifier (5), ENOSPC (5, đúng lỗi ổ C đầy đã sửa), lỗi cú pháp JSX (2). Test 472 OK.
+
 ## 2026-12-08 — File tạm của render/agent chuyển sang ổ E, xoá sau mỗi job
 - **Nguyên nhân ổ C đầy:** Remotion/puppeteer tạo `puppeteer_dev_chrome_profile-*` (~19 MB/lần) trong `%TEMP%` và KHÔNG xoá kể cả khi render xong bình thường. Lúc đo còn 65 cái (1,2 GB); scratchpad thử nghiệm của phiên Claude có 3,7 GB. Không còn bundle `remotion-webpack-bundle-*` sót.
 - `robo_runner/jobs.py`: mọi tiến trình con (Blender, node render, agent claude/agy, ffmpeg, TTS, thumbgen) nhận `TEMP`/`TMP`/`TMPDIR` = `<ROBO_ROOT>/.tmp/<job id>` (đổi gốc bằng `ROBO_TMP`). Thư mục bị xoá khi job kết thúc (kể cả lỗi/hủy, thử lại 3 lần nếu file còn bị giữ). Mỗi lần khởi động job, `sweep_tmp()` dọn thư mục mồ côi (>1 giờ, không thuộc job đang chạy). `.tmp` không khớp `PROJECT_RE` nên không lẫn vào danh sách project.
