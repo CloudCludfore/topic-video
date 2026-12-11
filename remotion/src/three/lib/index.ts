@@ -7,3 +7,4 @@ export * from "./props";
 export * from "./sets";
 export * from "./shot";
 export * from "./gpu";
+export * from "./cine/character";
