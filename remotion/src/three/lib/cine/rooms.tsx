@@ -26,19 +26,54 @@ const Slab = ({ c, s, kind = "plaster", col = P.plaster, shadow = true, name }: 
 
 // ---------------- kích thước phòng ----------------
 const X0 = -8, X1 = 8, Y0 = -9, Y1 = 8, H = 7.5, T = 0.4; // mặt trong tường; T = bề dày
-const WIN = { y0: -0.5, y1: 3.5, z0: 1.6, z1: 5.6 }; // ô cửa sổ trên tường trái (x = X0)
+const WIN = { y0: -3.0, y1: 2.0, z0: 1.5, z1: 6.0 }; // ô cửa sổ trên tường trái (x = X0)
 const SOFA = { x: -0.5, y: 6.65, w: 6.4, d: 2.4 };
 
+/** Thanh treo rèm (Blender): tâm, dài theo y, bán kính. Rèm (Curtain, agent khác) treo dưới thanh này, phía trong phòng. */
+export const CURTAIN_ROD = {
+  x: X0 + 0.32,
+  y: (WIN.y0 + WIN.y1) / 2,
+  z: WIN.z1 + 0.42,
+  len: WIN.y1 - WIN.y0 + 2.0,
+  r: 0.045,
+  /** mép trên rèm (ngay dưới khoen) */
+  hangZ: WIN.z1 + 0.36,
+  /** khoảng y rèm che khi kéo kín */
+  y0: WIN.y0 - 0.9,
+  y1: WIN.y1 + 0.9,
+};
+
+const sunMorning = sunDir(CINE_SUN.morning.elev, CINE_SUN.morning.az);
+/** Hướng tia nắng buổi sáng (Blender x, y, z — chiều ánh sáng đi, đã chuẩn hoá). */
+const SUNBEAM: V3 = [-sunMorning.x, sunMorning.z, -sunMorning.y]; // three (x, y, z) → Blender (x, −z, y), đảo chiều
+
 /** Thông số phòng CineLivingRoom (Blender): chỗ ngồi sofa (seatL còn trống, nắng chiếu), mặt ngồi cao seatZ,
- *  ô cửa sổ, bàn trà, gợi ý camera. Dùng để đặt nhân vật. */
+ *  ô cửa sổ, bàn trà, gợi ý camera. Dùng để đặt nhân vật / FX. */
 export const CINE_LIVING = {
   seatL: [-1.9, 6.2] as const,
   seatR: [1.0, 6.2] as const,
   seatZ: 1.45,
+  /** chỗ ngồi đầy đủ (x, y, z mặt đệm) */
+  seats: { L: [-1.9, 6.2, 1.45] as const, R: [1.0, 6.2, 1.45] as const },
+  /** tựa lưng sofa: y mặt trước đệm tựa, z giữa đệm tựa */
+  backrest: { y: SOFA.y + SOFA.d / 2 - 0.85, z: 2.15 },
   window: { x: X0, ...WIN },
+  /** tâm ô cửa (mặt tường trong), rộng (theo y), cao (theo z) */
+  windowCenter: [X0, (WIN.y0 + WIN.y1) / 2, (WIN.z0 + WIN.z1) / 2] as const,
+  windowSize: [WIN.y1 - WIN.y0, WIN.z1 - WIN.z0] as const,
   table: [-0.2, 3.4, 1.2] as const,
+  /** mặt bàn trà: tâm (x, y, z mặt) + kích thước (x, y) */
+  tableTop: { c: [-0.2, 3.4, 1.2] as const, size: [3.0, 1.6] as const },
+  /** hướng tia nắng buổi sáng (Blender, chiều ánh sáng đi); sunPatch = tâm vệt nắng trên sàn */
+  sunbeam: SUNBEAM,
+  sunPatch: (() => {
+    const c = [X0, (WIN.y0 + WIN.y1) / 2, (WIN.z0 + WIN.z1) / 2];
+    const k = c[2] / -SUNBEAM[2];
+    return [c[0] + SUNBEAM[0] * k, c[1] + SUNBEAM[1] * k, 0] as const;
+  })(),
+  curtainRod: CURTAIN_ROD,
   bounds: { x0: X0, x1: X1, y0: Y0, y1: Y1, h: H },
-  cam: { p: [4.6, -5.2, 3.6] as V3, g: [-2.4, 6.0, 2.1] as V3, lens: 35 },
+  cam: { p: [7.2, -8.4, 4.6] as V3, g: [-2.8, 1.3, 1.6] as V3, lens: 22 },
 };
 
 // ---------------- vỏ phòng ----------------
@@ -114,6 +149,18 @@ const WindowFrame = () => {
       {/* bậu cửa nhô vào phòng */}
       <RoundedBox size={S(0.6, wy + 0.5, 0.12)} pos={B(X0 + 0.1, cy, WIN.z0 - 0.04)} bevel={0.03} kind="varnish" color={P.cream} />
       <RoundedBox size={S(0.08, wy + 0.3, 0.3)} pos={B(X0 + 0.04, cy, WIN.z0 - 0.25)} bevel={0.02} kind="varnish" color={P.cream} />
+      {/* thanh treo rèm + 2 giá đỡ + 2 núm đầu */}
+      <mesh position={B(CURTAIN_ROD.x, CURTAIN_ROD.y, CURTAIN_ROD.z)} rotation={[Math.PI / 2, 0, 0]} material={cineMaterial("varnish", P.walnut)} castShadow receiveShadow>
+        <cylinderGeometry args={[CURTAIN_ROD.r, CURTAIN_ROD.r, CURTAIN_ROD.len, 14]} />
+      </mesh>
+      {[-1, 1].map((sg) => (
+        <group key={sg}>
+          <mesh position={B(CURTAIN_ROD.x, CURTAIN_ROD.y + (sg * CURTAIN_ROD.len) / 2, CURTAIN_ROD.z)} material={cineMaterial("varnish", P.walnut)} castShadow>
+            <sphereGeometry args={[0.1, 16, 12]} />
+          </mesh>
+          <RoundedBox size={S(0.34, 0.06, 0.08)} pos={B(X0 + 0.17, CURTAIN_ROD.y + sg * (CURTAIN_ROD.len / 2 - 0.4), CURTAIN_ROD.z)} bevel={0.02} kind="varnish" color={P.walnut} />
+        </group>
+      ))}
     </group>
   );
 };
@@ -421,23 +468,27 @@ const RoomLights = ({ hour }: { hour: CineHour }) => {
     <>
       <directionalLight
         position={d.clone().multiplyScalar(30).toArray()}
-        intensity={s.power}
+        intensity={s.power * (night ? 1 : 3.4)}
         color={s.color}
         castShadow
         shadow-mapSize={[4096, 4096]}
-        shadow-camera-left={-15}
-        shadow-camera-right={15}
-        shadow-camera-top={15}
-        shadow-camera-bottom={-15}
+        shadow-camera-left={-14}
+        shadow-camera-right={14}
+        shadow-camera-top={14}
+        shadow-camera-bottom={-14}
         shadow-camera-near={1}
         shadow-camera-far={70}
         shadow-bias={-0.0003}
         shadow-normalBias={0.025}
+        shadow-radius={2}
       />
-      <hemisphereLight args={[s.sky, "#b48a5e", s.fill]} />
-      {/* nắng hắt từ sàn (ấm) + trời hắt qua ô cửa (lạnh) */}
-      <pointLight position={hit.toArray()} color={night ? "#6f7fb0" : "#ffcf9a"} intensity={night ? 3 : 30 * (s.power / 5)} distance={18} decay={1.6} />
-      <pointLight position={B(X0 + 1.2, (WIN.y0 + WIN.y1) / 2, 4.2)} color={s.sky} intensity={night ? 2 : 14} distance={16} decay={1.6} />
+      {/* trời hắt chung: lạnh ở trên, sàn gỗ hắt ấm ở dưới (thấp để bóng còn sâu) */}
+      <hemisphereLight args={[s.sky, "#c08a58", s.fill * 0.4]} />
+      {/* nắng nảy từ vệt sáng trên sàn: ấm, cao ~2.6 và tắt dần rộng → không thành đốm */}
+      <pointLight position={[hit.x, 2.6, hit.z]} color={night ? "#6f7fb0" : "#ffc690"} intensity={night ? 2 : 9 * (s.power / 5)} distance={0} decay={1.2} />
+      {/* trời hắt qua ô cửa: lạnh, sáng tường gần cửa */}
+      <pointLight position={B(X0 + 1.0, (WIN.y0 + WIN.y1) / 2, 4.0)} color={s.sky} intensity={night ? 1.5 : 10} distance={14} decay={1.5} />
+      <pointLight position={B(X0 + 3.2, (WIN.y0 + WIN.y1) / 2 - 2.5, 3.2)} color={s.sky} intensity={night ? 0.5 : 4} distance={16} decay={1.4} />
     </>
   );
 };
