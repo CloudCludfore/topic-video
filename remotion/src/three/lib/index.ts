@@ -11,3 +11,4 @@ export * from "./cine/style";
 export * from "./cine/materials";
 export * from "./cine/shapes";
 export * from "./cine/rooms";
+export * from "./cine/fx";
