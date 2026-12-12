@@ -247,7 +247,7 @@ export const RBX_FACES: RbxFace[] = [
   "angry", "embarrassed", "dizzy", "determined", "thinking", "stern", "sleep",
 ];
 const LAUGH: Expr = { eye: eye({ kind: "happy" }), brow: brow(52, 0.22, 6), mouth: mo("grin", 26, 36), blush: 0.9, talk: (l) => mo("grin", 18 + l * 5, 36) };
-const SHOCK: Expr = { eye: eye({ rx: 24, ry: 30, iris: 0.3 }), brow: brow(40, 0.28, 7, 10), mouth: mo("scream", 24, 24), blush: 0.15, gloom: true, sweat: 1 };
+const SHOCK: Expr = { eye: eye({ rx: 25, ry: 31, iris: 0.3 }), brow: brow(40, 0.28, 7, 10), mouth: mo("scream", 32, 28), blush: 0.15, gloom: true, sweat: 1 };
 const CRY: Expr = { eye: eye({ kind: "squeeze" }), brow: brow(54, 0.62, 0, 10), mouth: mo("wail", 22, 30), blush: 0.7, tears: true };
 const EXPR: Record<RbxFace, Expr> = {
   happy: { eye: eye({ bot: 0.3 }), brow: brow(56, 0.12, 5), mouth: mo("grin", 16, 30), blush: 0.75 },
@@ -261,7 +261,7 @@ const EXPR: Record<RbxFace, Expr> = {
   stern: { eye: eye({ top: 0.3, slant: 0.18, iris: 0.62 }), brow: brow(64, -0.42, 1, 10), mouth: mo("flat", 0, 24), blush: 0 },
   sad: { eye: eye({ top: 0.22, slant: -0.4, iris: 0.62, wet: true }), brow: brow(60, 0.55, -1), mouth: mo("frown", 0, 22), blush: 0.3, gaze: [0, 0.6] },
   angry: { eye: eye({ top: 0.4, slant: 0.6, iris: 0.5 }), brow: brow(70, -0.8, -2, 11), mouth: mo("grit", 14, 24), blush: 0 },
-  panic: { eye: eye({ rx: 23, ry: 29, iris: 0.36 }), brow: brow(44, 0.62, 2, 10), mouth: mo("scream", 28, 30), blush: 0.2, gloom: true, sweat: 3 },
+  panic: { eye: eye({ rx: 25, ry: 31, iris: 0.34 }), brow: brow(42, 0.66, 2, 10), mouth: mo("scream", 40, 28), blush: 0.2, gloom: true, sweat: 3 },
   scared: { eye: eye({ rx: 22, ry: 27, iris: 0.4, wet: true }), brow: brow(48, 0.58, 1, 10), mouth: mo("wobble", 0, 24), blush: 0.15, gloom: true, sweat: 2 },
   worried: { eye: eye({ top: 0.1, slant: -0.25, iris: 0.56 }), brow: brow(54, 0.52, 1), mouth: mo("wobble", 0, 18), blush: 0.3, sweat: 1 },
   crying: CRY,
@@ -518,7 +518,7 @@ const drawMouth = (c: CanvasRenderingContext2D, m: Mouth, MY: number) => {
     }
     default: {
       // filled open mouths: corner height, top-edge control, bottom depth factor
-      const P: Record<string, [number, number, number]> = { grin: [-5, 2, 1.4], open: [0, 3, 1.3], scream: [6, -1, 1.35], wail: [12, -8, 1.2] };
+      const P: Record<string, [number, number, number]> = { grin: [-5, 2, 1.4], open: [0, 3, 1.3], scream: [-2, -10, 1.75], wail: [8, -10, 1.3] };
       const [ck, tk, bk] = P[m.kind] ?? P.open;
       const cy = MY + ck, ty = MY + tk, by = MY + m.open * bk;
       const low = 0.25 * cy + 0.75 * by; // lowest point of the bottom curve
@@ -538,7 +538,7 @@ const drawMouth = (c: CanvasRenderingContext2D, m: Mouth, MY: number) => {
       c.save();
       path();
       c.clip();
-      const teeth = Math.min(9, 3 + m.open * 0.2) * (m.kind === "grin" ? 1.15 : 1);
+      const teeth = Math.min(m.kind === "scream" ? 7 : 9, 3 + m.open * 0.2) * (m.kind === "grin" ? 1.15 : 1);
       c.strokeStyle = RBX.teeth;
       c.lineWidth = teeth * 2;
       c.beginPath();
@@ -546,10 +546,10 @@ const drawMouth = (c: CanvasRenderingContext2D, m: Mouth, MY: number) => {
       c.quadraticCurveTo(128, ty, 128 + w, cy);
       c.stroke();
       if (m.open > 7) {
-        const tr = Math.max(5, m.open * 0.42);
+        const tr = Math.max(5, m.open * (m.kind === "scream" || m.kind === "wail" ? 0.5 : 0.42));
         c.fillStyle = RBX.tongue;
         c.beginPath();
-        c.ellipse(128, low + 2, w * 0.55, tr, 0, 0, Math.PI * 2);
+        c.ellipse(128, low + 2, w * (m.kind === "scream" ? 0.62 : 0.55), tr, 0, 0, Math.PI * 2);
         c.fill();
         c.fillStyle = "rgba(255,170,180,0.6)";
         c.beginPath();
@@ -657,11 +657,14 @@ const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, ba
     c.arc(inner, yIn, b.w * BROW_K * 0.6, 0, Math.PI * 2);
     c.fill();
   });
+  const mm = mouth > 0 ? talkOf(ex, mouth) : ex.mouth;
+  // big open mouths (scream / wail) ride higher so the jaw stays on the face card
+  const lift = mm.kind === "scream" || mm.kind === "wail" ? Math.min(14, mm.open * 0.4) : 0;
   c.save();
-  c.translate(128, MY);
+  c.translate(128, MY - lift);
   c.scale(MOUTH_K, MOUTH_K);
   c.translate(-128, -MY);
-  drawMouth(c, mouth > 0 ? talkOf(ex, mouth) : ex.mouth, MY);
+  drawMouth(c, mm, MY);
   c.restore();
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
