@@ -13,7 +13,7 @@ import { abs, float, fract, materialColor, min, mix, mx_noise_float, normalView,
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, R, type V3 } from "../kit";
-import { type Act, perform } from "../motion";
+import { type Act, type ArmOv, type GestureV2, perform } from "../motion";
 import type { Face, Look, Pose } from "../Roblox";
 import { type Acc, type ActorProps, Cape, HEIGHT, LongHair } from "../actor";
 import { bumpNormal } from "./materials";
@@ -41,7 +41,13 @@ const pl = positionLocal;
 const rim = float(1).sub(normalView.dot(positionViewDirection).clamp(0, 1));
 const nz = (p: N, f: number) => mx_noise_float(vec3(p).mul(f));
 // toy plastic skin: warm light bleeding at grazing angles (fake wrap/subsurface) + a little base warmth
-const SKIN_EM = materialColor.mul(vec3(1.0, 0.5, 0.22)).mul(rim.pow(2.4).mul(0.3).add(0.045));
+// shared toy-plastic gloss (one TSL node for every glossy part): a soft view-space key highlight from upper-left-front
+// (broad lobe + tight hot spot, like a softbox reflection on a vinyl figure) and a thin cool rim. Added as emission so it
+// stays in the standard lighting path (no extra material type).
+const KEY_DIR = vec3(-0.38, 0.62, 0.68).normalize();
+const keyDot = normalView.dot(KEY_DIR).clamp(0, 1);
+const GLOSS_EM = vec3(1.0, 0.97, 0.92).mul(keyDot.pow(18).mul(0.1).add(keyDot.pow(90).mul(0.22))).add(vec3(0.75, 0.85, 1.0).mul(rim.pow(4).mul(0.08)));
+const SKIN_EM = materialColor.mul(vec3(1.0, 0.5, 0.22)).mul(rim.pow(2.4).mul(0.3).add(0.045)).add(GLOSS_EM);
 // cotton: soft weave noise + slow mottling, sheen at grazing angles, tiny bump
 const cottonH = nz(pl, 46).mul(0.6).add(nz(pl, 9).mul(0.4));
 const COTTON_COLOR = materialColor.mul(nz(pl, 46).mul(0.03).add(nz(pl, 2.2).mul(0.045)).add(1)).mul(rim.pow(3).mul(0.22).add(1));
@@ -71,7 +77,7 @@ const hband = smoothstep(0.25, 0.5, ny).mul(float(1).sub(smoothstep(0.55, 0.85, 
 const HAIR_COLOR = vertexColor().mul(streak).mul(hband.mul(streak.sub(0.9).mul(2.5)).mul(0.5).add(1));
 const HAIR_N = bumpNormal(nz(vec3(pl.x.mul(40), pl.y.mul(6), pl.z.mul(40)), 1).mul(0.002));
 
-type Kind = "skin" | "cotton" | "stitch" | "denim" | "leather" | "sole" | "plain" | "gloss" | "metal" | "satin";
+type Kind = "skin" | "cotton" | "stitch" | "denim" | "leather" | "sole" | "plain" | "gloss" | "metal" | "satin" | "drop";
 const matCache = new Map<string, THREE.Material>();
 const mat = (kind: Kind, c: string): THREE.Material => {
   const key = `${kind}|${c}`;
@@ -129,6 +135,13 @@ const mat = (kind: Kind, c: string): THREE.Material => {
     case "metal":
       phys.metalness = 0.85;
       phys.roughness = 0.28;
+      break;
+    case "drop":
+      // water drop / tear: bright cyan body, glassy highlight, glows a little so it reads on yellow skin
+      phys.roughness = 0.08;
+      phys.clearcoat = 1;
+      phys.clearcoatRoughness = 0.04;
+      phys.emissiveNode = materialColor.mul(0.35).add(GLOSS_EM.mul(2.2)).add(vec3(0.6, 0.85, 1).mul(rim.pow(2).mul(0.35)));
       break;
     default:
       phys.roughness = 0.55;
@@ -196,38 +209,377 @@ const starGeo = () =>
 type MP = { g: THREE.BufferGeometry; m: THREE.Material; p?: V3; r?: V3; s?: V3 | number; cast?: boolean };
 const M = ({ g, m, p, r, s, cast = true }: MP) => <mesh geometry={g} material={m} position={p} rotation={r} scale={s} castShadow={cast} receiveShadow />;
 
-// ---------------- face: vector decal drawn once per state, baked into the head material ----------------
-// Canvas space 256×256 covers FACE_W head units, centred FACE_Y below the head centre (like RobloxChar's FaceDecal).
+// ---------------- face v2: expressive vector decal (canvas), baked into the head material by front projection ----------------
+// Canvas 256×256 covers FACE_W head units, centred FACE_Y below the head centre (like RobloxChar's FaceDecal). Eyes: white
+// sclera, gradient iris, pupil, two highlights, skin-coloured lids (smooth blink = quantised lid levels; angry/sad slants),
+// lower-lid squint, lash flick; thick capsule brows; filled mouths with teeth + tongue. Sweat drops, tear streams and dizzy
+// stars are small glossy geometry on the head (FaceFx).
 const FACE_W = 1.05, FACE_Y = -0.04;
 const HEAD_S: V3 = [1.22, 1.18, 1.18];
-const HEAD_R = 0.22;
-type Brow = { y: number; tilt: number; arch: number; w?: number };
-type EyeKind = "oval" | "arc" | "down";
-type MouthKind = "smile" | "open" | "O" | "line" | "flat" | "frown";
-type Talk = { kind: MouthKind; open: number };
-type Expr = { eye: EyeKind; ry: number; brow: Brow; mouth: MouthKind; open: number; talk: (l: number) => Talk };
-/** Four talk levels (mouth 0 = rest, 1 = "m/e" small slit, 2 = "a" mid, 3 = "o/a" wide) scaled per expression. */
-const talk4 = (k: number, round = false) => (l: number): Talk =>
-  l === 1 ? { kind: "open", open: 5 * k } : l === 2 ? { kind: round ? "O" : "open", open: (round ? 14 : 15) * k } : { kind: "open", open: 25 * k };
-/** Faces: the Roblox.tsx set + "sad" and "angry" (brow acting; pass face={"sad" as Face}). Auto-picked during sad/angry acts. */
-export type RbxFace = Face | "sad" | "angry";
-const EXPR: Record<RbxFace, Expr> = {
-  happy: { eye: "arc", ry: 20, brow: { y: 70, tilt: 0.12, arch: 4 }, mouth: "open", open: 28, talk: talk4(1.15) },
-  laugh: { eye: "arc", ry: 20, brow: { y: 64, tilt: 0.16, arch: 5 }, mouth: "open", open: 40, talk: (l) => ({ kind: "open", open: 18 + l * 8 }) },
-  smile: { eye: "oval", ry: 19, brow: { y: 72, tilt: 0.06, arch: 3 }, mouth: "smile", open: 0, talk: talk4(1) },
-  surprised: { eye: "oval", ry: 22, brow: { y: 56, tilt: 0.14, arch: 9 }, mouth: "O", open: 24, talk: (l) => ({ kind: "O", open: 10 + l * 6 }) },
-  shock: { eye: "oval", ry: 25, brow: { y: 50, tilt: 0.24, arch: 10 }, mouth: "O", open: 32, talk: (l) => ({ kind: "O", open: 18 + l * 6 }) },
-  sleep: { eye: "down", ry: 18, brow: { y: 82, tilt: -0.08, arch: 0 }, mouth: "line", open: 0, talk: (l) => (l >= 2 ? { kind: "O", open: 6 + l * 2 } : { kind: "line", open: 0 }) },
-  stern: { eye: "oval", ry: 16, brow: { y: 78, tilt: -0.42, arch: -1, w: 9 }, mouth: "flat", open: 0, talk: talk4(0.8) },
-  sad: { eye: "oval", ry: 17, brow: { y: 70, tilt: 0.55, arch: -2 }, mouth: "frown", open: 0, talk: talk4(0.7, true) },
-  angry: { eye: "oval", ry: 15, brow: { y: 82, tilt: -0.62, arch: -3, w: 10 }, mouth: "frown", open: 0, talk: (l) => ({ kind: "open", open: [0, 8, 15, 22][l] ?? 15 }) },
+const HEAD_R = 0.3;
+type EyeKind = "open" | "happy" | "closed" | "squeeze" | "spiral";
+type Eye = { kind: EyeKind; rx: number; ry: number; iris: number; top: number; slant: number; bot: number; wet?: boolean };
+type Brow = { y: number; tilt: number; arch: number; w: number };
+type MouthKind = "smile" | "grin" | "open" | "scream" | "wail" | "O" | "wobble" | "frown" | "flat" | "line" | "grit" | "side";
+type Mouth = { kind: MouthKind; open: number; w: number };
+type Expr = {
+  eye: Eye; brow: Brow; browR?: Partial<Brow>; mouth: Mouth; talk?: (l: number) => Mouth;
+  blush: number; sweat?: number; tears?: boolean; gloom?: boolean; shy?: boolean; stars?: boolean; gaze?: [number, number];
 };
+const eye = (o: Partial<Eye> = {}): Eye => ({ kind: "open", rx: 21, ry: 25, iris: 0.6, top: 0, slant: 0, bot: 0, ...o });
+const brow = (y: number, tilt: number, arch = 3, w = 9): Brow => ({ y, tilt, arch, w });
+const mo = (kind: MouthKind, open = 0, w = 26): Mouth => ({ kind, open, w });
+const OPEN_KINDS: MouthKind[] = ["grin", "open", "scream", "wail"];
+/** Talk levels (1 = slit, 2 = mid, 3 = wide): open mouths keep their shape and pulse; closed ones open into a talk mouth. */
+const talkOf = (ex: Expr, l: number): Mouth => {
+  if (ex.talk) return ex.talk(l);
+  const m = ex.mouth;
+  if (OPEN_KINDS.includes(m.kind)) return { ...m, open: Math.max(6, m.open) * (0.55 + 0.22 * l) };
+  if (m.kind === "O") return { ...m, open: m.open * (0.6 + 0.2 * l) };
+  return { kind: "open", open: [0, 5, 12, 19][l] ?? 12, w: Math.max(20, m.w * 0.9) };
+};
+/** Faces: the Roblox.tsx set (old names keep working, drawn with the v2 art) + expressive v2 names. Pass face={"panic"}. */
+export type RbxFace =
+  | Face | "sad" | "angry" | "laughing" | "shocked" | "panic" | "scared" | "worried" | "crying" | "cry"
+  | "embarrassed" | "dizzy" | "determined" | "thinking";
+export const RBX_FACES: RbxFace[] = [
+  "happy", "laughing", "smile", "surprised", "shocked", "panic", "scared", "worried", "crying", "sad",
+  "angry", "embarrassed", "dizzy", "determined", "thinking", "stern", "sleep",
+];
+const LAUGH: Expr = { eye: eye({ kind: "happy" }), brow: brow(52, 0.22, 6), mouth: mo("grin", 26, 36), blush: 0.9, talk: (l) => mo("grin", 18 + l * 5, 36) };
+const SHOCK: Expr = { eye: eye({ rx: 25, ry: 31, iris: 0.3 }), brow: brow(40, 0.28, 7, 10), mouth: mo("scream", 32, 28), blush: 0.15, gloom: true, sweat: 1 };
+const CRY: Expr = { eye: eye({ kind: "squeeze" }), brow: brow(54, 0.62, 0, 10), mouth: mo("wail", 22, 30), blush: 0.7, tears: true };
+const EXPR: Record<RbxFace, Expr> = {
+  happy: { eye: eye({ bot: 0.3 }), brow: brow(56, 0.12, 5), mouth: mo("grin", 16, 30), blush: 0.75 },
+  smile: { eye: eye({ bot: 0.14 }), brow: brow(60, 0.06, 4), mouth: mo("smile", 0, 26), blush: 0.55 },
+  laugh: LAUGH,
+  laughing: LAUGH,
+  surprised: { eye: eye({ rx: 22, ry: 28, iris: 0.48 }), brow: brow(44, 0.12, 9), mouth: mo("O", 14), blush: 0.35 },
+  shock: SHOCK,
+  shocked: SHOCK,
+  sleep: { eye: eye({ kind: "closed" }), brow: brow(66, -0.05, 1), mouth: mo("line", 0, 14), blush: 0.4, talk: (l) => (l >= 2 ? mo("O", 6 + l * 2) : mo("line", 0, 14)) },
+  stern: { eye: eye({ top: 0.3, slant: 0.18, iris: 0.62 }), brow: brow(64, -0.42, 1, 10), mouth: mo("flat", 0, 24), blush: 0 },
+  sad: { eye: eye({ top: 0.22, slant: -0.4, iris: 0.62, wet: true }), brow: brow(60, 0.55, -1), mouth: mo("frown", 0, 22), blush: 0.3, gaze: [0, 0.6] },
+  angry: { eye: eye({ top: 0.4, slant: 0.6, iris: 0.5 }), brow: brow(70, -0.8, -2, 11), mouth: mo("grit", 14, 24), blush: 0 },
+  panic: { eye: eye({ rx: 25, ry: 31, iris: 0.34 }), brow: brow(42, 0.66, 2, 10), mouth: mo("scream", 40, 28), blush: 0.2, gloom: true, sweat: 3 },
+  scared: { eye: eye({ rx: 22, ry: 27, iris: 0.4, wet: true }), brow: brow(48, 0.58, 1, 10), mouth: mo("wobble", 0, 24), blush: 0.15, gloom: true, sweat: 2 },
+  worried: { eye: eye({ top: 0.1, slant: -0.25, iris: 0.56 }), brow: brow(54, 0.52, 1), mouth: mo("wobble", 0, 18), blush: 0.3, sweat: 1 },
+  crying: CRY,
+  cry: CRY,
+  embarrassed: { eye: eye({ bot: 0.26, iris: 0.56, top: 0.08 }), brow: brow(56, 0.38, 2), mouth: mo("wobble", 0, 15), blush: 1, shy: true, sweat: 1, gaze: [0.9, 0.5] },
+  dizzy: { eye: eye({ kind: "spiral" }), brow: brow(54, 0.3, 4), mouth: mo("wobble", 0, 22), blush: 0.4, stars: true },
+  determined: { eye: eye({ top: 0.3, slant: 0.42, bot: 0.12, iris: 0.6 }), brow: brow(64, -0.55, 0, 11), mouth: mo("grin", 9, 24), blush: 0.2 },
+  thinking: { eye: eye({ iris: 0.55 }), brow: brow(60, -0.2, 2), browR: { y: 46, tilt: 0.15, arch: 6 }, mouth: mo("side", 0, 14), blush: 0.3, gaze: [0.6, -0.8] },
+};
+const exprOf = (f: RbxFace) => EXPR[f] ?? EXPR.smile;
+
+/** v2 face scale (round 2): target-style BIG eyes / brows / mouths. */
+const EYE_K = 1.56, BROW_K = 1.5, MOUTH_K = 1.75, BROW_DY = -18;
+const drawEye = (c: CanvasRenderingContext2D, cx: number, cy: number, side: number, e: Eye, lid: number, gx: number, gy: number, skin: string) => {
+  const rx = e.rx * EYE_K, ry = e.ry * EYE_K;
+  c.strokeStyle = RBX.ink;
+  const top = 1 - (1 - e.top) * lid;
+  const flick = (fy: number) => {
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.moveTo(cx + side * rx * 0.86, fy + 1);
+    c.lineTo(cx + side * (rx + 6), fy - 5);
+    c.stroke();
+  };
+  if (e.kind === "closed" || (e.kind === "open" && top > 0.86)) {
+    c.lineWidth = 6.5;
+    c.beginPath();
+    c.moveTo(cx - rx, cy + 2);
+    c.quadraticCurveTo(cx, cy + 13, cx + rx, cy + 2);
+    c.stroke();
+    flick(cy + 4);
+    return;
+  }
+  if (e.kind === "happy") {
+    c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(cx - rx, cy + 7);
+    c.quadraticCurveTo(cx, cy - 18, cx + rx, cy + 7);
+    c.stroke();
+    return;
+  }
+  if (e.kind === "squeeze") {
+    const d = -side; // tip points toward the nose: > <
+    c.lineWidth = 7.5;
+    c.beginPath();
+    c.moveTo(cx - d * rx * 0.75, cy - ry * 0.5);
+    c.lineTo(cx + d * rx * 0.7, cy + 1);
+    c.lineTo(cx - d * rx * 0.75, cy + ry * 0.5);
+    c.stroke();
+    return;
+  }
+  if (e.kind === "spiral") {
+    c.lineWidth = 4.2;
+    c.beginPath();
+    for (let k = 0; k <= 64; k++) {
+      const a = (k / 64) * Math.PI * 5 * side, r = (k / 64) * rx;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * (ry / rx);
+      if (k) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    }
+    c.stroke();
+    return;
+  }
+  const sclera = (grow = 0) => {
+    c.beginPath();
+    c.ellipse(cx, cy, rx + grow, ry + grow, 0, 0, Math.PI * 2);
+  };
+  sclera();
+  const sg = c.createLinearGradient(0, cy - ry, 0, cy + ry);
+  sg.addColorStop(0, "#d6d2e2");
+  sg.addColorStop(0.34, "#ffffff");
+  sg.addColorStop(1, "#f4f2f8");
+  c.fillStyle = sg;
+  c.fill();
+  c.save();
+  sclera();
+  c.clip();
+  const ir = rx * e.iris;
+  const ix = cx + gx * (rx - ir) * 0.85, iy = cy + ry * 0.06 + gy * (ry - ir) * 0.6;
+  const ig = c.createLinearGradient(0, iy - ir, 0, iy + ir);
+  ig.addColorStop(0, "#0c0705");
+  ig.addColorStop(0.6, "#22140c");
+  ig.addColorStop(1, "#4a301c");
+  c.fillStyle = ig;
+  c.beginPath();
+  c.arc(ix, iy, ir, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = "#070404";
+  c.beginPath();
+  c.arc(ix, iy - ir * 0.05, ir * 0.52, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = "#ffffff";
+  c.beginPath();
+  c.ellipse(ix - ir * 0.34, iy - ir * 0.38, Math.max(2.2, ir * 0.36), Math.max(1.9, ir * 0.3), -0.5, 0, Math.PI * 2);
+  c.fill();
+  c.beginPath();
+  c.arc(ix + ir * 0.38, iy + ir * 0.4, Math.max(1.2, ir * 0.14), 0, Math.PI * 2);
+  c.fill();
+  if (e.wet) {
+    c.fillStyle = "rgba(140,200,255,0.78)";
+    c.beginPath();
+    c.ellipse(cx, cy + ry * 0.98, rx * 0.95, ry * 0.3, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.arc(ix + ir * 0.05, iy - ir * 0.72, Math.max(1, ir * 0.1), 0, Math.PI * 2);
+    c.fill();
+  }
+  c.restore();
+  c.lineWidth = 5.2;
+  sclera();
+  c.stroke();
+  // lids (skin colour), clipped to the eye
+  const x0 = cx - rx - 4, x1 = cx + rx + 4;
+  const base = cy - ry + 2 * ry * top;
+  const yl = (x: number) => base + e.slant * (x - cx) * -side;
+  c.save();
+  sclera(3);
+  c.clip();
+  if (top > 0.02) {
+    c.fillStyle = skin;
+    c.beginPath();
+    c.moveTo(x0, cy - ry - 8);
+    c.lineTo(x1, cy - ry - 8);
+    c.lineTo(x1, yl(x1));
+    c.lineTo(x0, yl(x0));
+    c.closePath();
+    c.fill();
+    c.lineWidth = 6;
+    c.beginPath();
+    c.moveTo(x0, yl(x0));
+    c.lineTo(x1, yl(x1));
+    c.stroke();
+  }
+  if (e.bot > 0) {
+    const yb = cy + ry - 2 * ry * e.bot;
+    c.fillStyle = skin;
+    c.beginPath();
+    c.moveTo(x0, cy + ry + 8);
+    c.lineTo(x0, yb + 6);
+    c.quadraticCurveTo(cx, yb - 8, x1, yb + 6);
+    c.lineTo(x1, cy + ry + 8);
+    c.closePath();
+    c.fill();
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(x0, yb + 6);
+    c.quadraticCurveTo(cx, yb - 8, x1, yb + 6);
+    c.stroke();
+  }
+  c.restore();
+  if (top <= 0.02) {
+    c.lineWidth = 6.5;
+    c.beginPath();
+    c.ellipse(cx, cy, rx, ry, 0, Math.PI * 1.1, Math.PI * 1.9);
+    c.stroke();
+  }
+  flick(top > 0.02 ? Math.min(yl(cx + side * rx * 0.86), cy) : cy - ry * 0.55);
+};
+
+const drawMouth = (c: CanvasRenderingContext2D, m: Mouth, MY: number) => {
+  const w = m.w;
+  c.strokeStyle = RBX.ink;
+  const line = (lw: number, f: () => void) => {
+    c.lineWidth = lw;
+    c.beginPath();
+    f();
+    c.stroke();
+  };
+  switch (m.kind) {
+    case "smile":
+      return line(7.5, () => {
+        c.moveTo(128 - w, MY - 3);
+        c.quadraticCurveTo(128, MY + 17, 128 + w, MY - 3);
+      });
+    case "frown":
+      return line(7, () => {
+        c.moveTo(128 - w, MY + 15);
+        c.quadraticCurveTo(128, MY - 4, 128 + w, MY + 15);
+      });
+    case "flat":
+      return line(8, () => {
+        c.moveTo(128 - w, MY + 7);
+        c.quadraticCurveTo(128, MY + 4, 128 + w, MY + 6);
+      });
+    case "line":
+      return line(6, () => {
+        c.moveTo(128 - w, MY + 8);
+        c.quadraticCurveTo(128, MY + 5, 128 + w, MY + 8);
+      });
+    case "side":
+      return line(6, () => {
+        c.moveTo(124 - w * 0.3, MY + 8);
+        c.quadraticCurveTo(128 + w * 0.5, MY + 10, 128 + w * 1.4, MY + 1);
+      });
+    case "wobble":
+      return line(6.5, () => {
+        for (let k = 0; k <= 28; k++) {
+          const x = 128 - w + (2 * w * k) / 28, y = MY + 7 + 3.4 * Math.sin((k / 28) * Math.PI * 4);
+          if (k) c.lineTo(x, y);
+          else c.moveTo(x, y);
+        }
+      });
+    case "O": {
+      const rx = 8 + m.open * 0.4, ry = Math.max(4, m.open * 0.85), cy = MY + 10;
+      const path = () => {
+        c.beginPath();
+        c.ellipse(128, cy, rx, ry, 0, 0, Math.PI * 2);
+      };
+      path();
+      c.fillStyle = RBX.mouth;
+      c.fill();
+      c.save();
+      path();
+      c.clip();
+      c.fillStyle = RBX.tongue;
+      c.beginPath();
+      c.ellipse(128, cy + ry * 0.78, rx * 0.75, ry * 0.5, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+      c.lineWidth = 4;
+      path();
+      c.stroke();
+      return;
+    }
+    case "grit": {
+      const h = Math.max(8, m.open), y0 = MY + 2;
+      const path = () => {
+        c.beginPath();
+        c.roundRect(128 - w, y0, 2 * w, h, h * 0.42);
+      };
+      path();
+      c.fillStyle = RBX.teeth;
+      c.fill();
+      c.save();
+      path();
+      c.clip();
+      c.strokeStyle = "#8c7f78";
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.moveTo(128 - w, y0 + h / 2);
+      c.lineTo(128 + w, y0 + h / 2);
+      for (const x of [-0.5, -0.17, 0.17, 0.5]) {
+        c.moveTo(128 + x * w, y0);
+        c.lineTo(128 + x * w, y0 + h);
+      }
+      c.stroke();
+      c.restore();
+      c.strokeStyle = RBX.ink;
+      c.lineWidth = 4;
+      path();
+      c.stroke();
+      return;
+    }
+    default: {
+      // filled open mouths: corner height, top-edge control, bottom depth factor
+      const P: Record<string, [number, number, number]> = { grin: [-5, 2, 1.4], open: [0, 3, 1.3], scream: [-2, -10, 1.75], wail: [8, -10, 1.3] };
+      const [ck, tk, bk] = P[m.kind] ?? P.open;
+      const cy = MY + ck, ty = MY + tk, by = MY + m.open * bk;
+      const low = 0.25 * cy + 0.75 * by; // lowest point of the bottom curve
+      const path = () => {
+        c.beginPath();
+        c.moveTo(128 - w, cy);
+        c.quadraticCurveTo(128, ty, 128 + w, cy);
+        c.bezierCurveTo(128 + w * 0.92, by, 128 - w * 0.92, by, 128 - w, cy);
+        c.closePath();
+      };
+      path();
+      const g = c.createRadialGradient(128, (ty + low) / 2, 2, 128, (ty + low) / 2, w);
+      g.addColorStop(0, "#5c1822");
+      g.addColorStop(1, "#2a0a10");
+      c.fillStyle = g;
+      c.fill();
+      c.save();
+      path();
+      c.clip();
+      const teeth = Math.min(m.kind === "scream" ? 7 : 9, 3 + m.open * 0.2) * (m.kind === "grin" ? 1.15 : 1);
+      c.strokeStyle = RBX.teeth;
+      c.lineWidth = teeth * 2;
+      c.beginPath();
+      c.moveTo(128 - w, cy);
+      c.quadraticCurveTo(128, ty, 128 + w, cy);
+      c.stroke();
+      if (m.open > 7) {
+        const tr = Math.max(5, m.open * (m.kind === "scream" || m.kind === "wail" ? 0.5 : 0.42));
+        c.fillStyle = RBX.tongue;
+        c.beginPath();
+        c.ellipse(128, low + 2, w * (m.kind === "scream" ? 0.62 : 0.55), tr, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = "rgba(255,170,180,0.6)";
+        c.beginPath();
+        c.ellipse(128 - w * 0.15, low - tr * 0.45, w * 0.18, tr * 0.22, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = "rgba(150,40,60,0.7)";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(128, low - tr * 0.7);
+        c.lineTo(128, low + 1);
+        c.stroke();
+      }
+      c.restore();
+      c.strokeStyle = RBX.ink;
+      c.lineWidth = 4.2;
+      path();
+      c.stroke();
+    }
+  }
+};
+
+/** Lid openness levels (1 open … 0 shut): smooth blinks step through these; textures are cached per level. */
+const LIDS = [1, 0.62, 0.3, 0];
+const quantLid = (v: number) => LIDS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), 1);
 const faceTexCache = new Map<string, THREE.CanvasTexture>();
-const faceTexture = (skin: string, face: RbxFace, blink: boolean, mouth: number, bags: boolean, brow: string) => {
-  const key = `${skin}|${face}|${blink}|${mouth}|${bags}|${brow}`;
+const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, bags: boolean, browC: string, gx: number, gy: number) => {
+  const key = `${skin}|${face}|${lid}|${mouth}|${bags}|${browC}|${gx}|${gy}`;
   const hit = faceTexCache.get(key);
   if (hit) return hit;
-  const ex = EXPR[face] ?? EXPR.smile;
+  const ex = exprOf(face);
   const cv = document.createElement("canvas");
   cv.width = cv.height = 1024;
   const c = cv.getContext("2d")!;
@@ -236,166 +588,84 @@ const faceTexture = (skin: string, face: RbxFace, blink: boolean, mouth: number,
   c.fillRect(0, 0, 256, 256);
   c.lineCap = "round";
   c.lineJoin = "round";
-  const EX = [86, 170], EY = 106;
-  // blush (soft radial)
-  for (const x of [56, 200]) {
-    c.save();
-    c.translate(x, 146);
-    c.scale(1, 0.58);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 24);
-    g.addColorStop(0, "rgba(255,105,120,0.55)");
-    g.addColorStop(1, "rgba(255,105,120,0)");
+  const EX = [78, 178], EY = 102, MY = 164;
+  // pallor + gloom lines (panic / fear)
+  if (ex.gloom) {
+    const g = c.createLinearGradient(0, 0, 0, 60);
+    g.addColorStop(0, "rgba(96,110,235,0.5)");
+    g.addColorStop(1, "rgba(96,110,235,0)");
     c.fillStyle = g;
-    c.beginPath();
-    c.arc(0, 0, 24, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-  }
-  if (bags)
-    for (const x of EX) {
-      c.fillStyle = "rgba(92,54,104,0.55)";
+    c.fillRect(0, 0, 256, 60);
+    c.strokeStyle = "rgba(66,82,205,0.7)";
+    c.lineWidth = 4.5;
+    [76, 104, 132, 160, 188].forEach((x, i) => {
       c.beginPath();
-      c.ellipse(x, EY + 30, 20, 6, 0, 0, Math.PI * 2);
-      c.fill();
-    }
-  // eyes
-  const stroke = (w: number) => {
-    c.strokeStyle = RBX.ink;
-    c.lineWidth = w;
-  };
-  const eyeKind: EyeKind = blink && ex.eye === "oval" ? "down" : ex.eye;
-  for (const [i, x] of EX.entries()) {
-    if (eyeKind === "oval") {
-      const rx = 14.5, ry = ex.ry;
-      const g = c.createLinearGradient(0, EY - ry, 0, EY + ry);
-      g.addColorStop(0, "#0e0908");
-      g.addColorStop(0.7, "#22160f");
-      g.addColorStop(1, "#4a3122");
+      c.moveTo(x, 2);
+      c.lineTo(x, 16 + (i % 2) * 7);
+      c.stroke();
+    });
+  }
+  // blush (soft radial) + embarrassed hatching
+  if (ex.blush > 0)
+    for (const x of [46, 210]) {
+      c.save();
+      c.translate(x, 150);
+      c.scale(1, 0.55);
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 25);
+      g.addColorStop(0, `rgba(255,92,118,${0.62 * ex.blush})`);
+      g.addColorStop(1, "rgba(255,92,118,0)");
       c.fillStyle = g;
       c.beginPath();
-      c.ellipse(x, EY, rx, ry, 0, 0, Math.PI * 2);
+      c.arc(0, 0, 25, 0, Math.PI * 2);
       c.fill();
-      c.fillStyle = "#ffffff";
-      c.beginPath();
-      c.ellipse(x - rx * 0.32, EY - ry * 0.42, rx * 0.36, rx * 0.4, -0.3, 0, Math.PI * 2);
-      c.fill();
-      c.beginPath();
-      c.arc(x + rx * 0.36, EY + ry * 0.4, rx * 0.15, 0, Math.PI * 2);
-      c.fill();
-    } else if (eyeKind === "arc") {
-      // happy ^ ^ (blink just flattens them a touch)
-      stroke(9);
-      c.beginPath();
-      if (blink) {
-        c.moveTo(x - 18, EY + 4);
-        c.quadraticCurveTo(x, EY - 6, x + 18, EY + 4);
-      } else c.arc(x, EY + 12, 19, Math.PI * 1.14, Math.PI * 1.86);
-      c.stroke();
-    } else {
-      stroke(8);
-      c.beginPath();
-      c.moveTo(x - 17, EY);
-      c.quadraticCurveTo(x, EY + 11, x + 17, EY);
-      c.stroke();
-      // lashes on closed lids
-      stroke(4);
-      const side = i === 0 ? -1 : 1;
-      c.beginPath();
-      c.moveTo(x + side * 16, EY + 1);
-      c.lineTo(x + side * 21, EY - 3);
-      c.stroke();
+      c.restore();
+      if (ex.shy) {
+        c.strokeStyle = "rgba(214,48,78,0.85)";
+        c.lineWidth = 3;
+        for (const j of [-1, 0, 1]) {
+          c.beginPath();
+          c.moveTo(x + j * 10 - 3, 157);
+          c.lineTo(x + j * 10 + 4, 143);
+          c.stroke();
+        }
+      }
     }
-  }
-  // brows: tapered arcs, tilt > 0 lifts the inner end (worried/happy), < 0 frowns
-  const b = ex.brow;
-  for (const [i, x] of EX.entries()) {
-    const side = i === 0 ? -1 : 1;
-    const inner = x - side * 15, outer = x + side * 15;
-    const yIn = b.y - b.tilt * 30, yOut = b.y + b.tilt * 4;
-    c.fillStyle = brow;
-    c.beginPath();
-    const w = b.w ?? 7;
-    c.moveTo(outer, yOut + w * 0.25);
-    c.quadraticCurveTo(x, (yIn + yOut) / 2 - b.arch - w * 0.6, inner, yIn - w * 0.5);
-    c.quadraticCurveTo(inner - side * 2, yIn + w * 0.5, inner - side * 0.5, yIn + w * 0.55);
-    c.quadraticCurveTo(x, (yIn + yOut) / 2 - b.arch + w * 0.45, outer, yOut + w * 0.25);
-    c.fill();
-  }
-  // mouth
-  const m = mouth > 0 ? ex.talk(mouth) : { kind: ex.mouth, open: ex.open };
-  const MY = 156;
-  if (m.kind === "smile") {
-    stroke(9);
-    c.beginPath();
-    c.arc(128, MY - 12, 34, Math.PI * 0.2, Math.PI * 0.8);
-    c.stroke();
-  } else if (m.kind === "line") {
-    stroke(7);
-    c.beginPath();
-    c.moveTo(112, MY + 16);
-    c.quadraticCurveTo(128, MY + 11, 144, MY + 16);
-    c.stroke();
-  } else if (m.kind === "frown") {
-    stroke(8);
-    c.beginPath();
-    c.moveTo(106, MY + 22);
-    c.quadraticCurveTo(128, MY + 6, 150, MY + 22);
-    c.stroke();
-  } else if (m.kind === "flat") {
-    stroke(9);
-    c.beginPath();
-    c.moveTo(102, MY + 16);
-    c.quadraticCurveTo(128, MY + 12, 154, MY + 14);
-    c.stroke();
-  } else if (m.kind === "open") {
-    const w = 40 + Math.min(8, m.open * 0.15), o = m.open;
-    const path = () => {
+  if (bags)
+    for (const x of EX) {
+      c.fillStyle = "rgba(92,54,104,0.5)";
       c.beginPath();
-      c.moveTo(128 - w, MY);
-      c.quadraticCurveTo(128, MY + 6, 128 + w, MY);
-      c.quadraticCurveTo(128 + w * 0.9, MY + o * 1.25, 128, MY + o * 1.15);
-      c.quadraticCurveTo(128 - w * 0.9, MY + o * 1.25, 128 - w, MY);
-      c.closePath();
-    };
-    path();
-    c.fillStyle = RBX.mouth;
-    c.fill();
-    c.save();
-    path();
-    c.clip();
-    c.fillStyle = RBX.teeth;
+      c.ellipse(x, EY + 44, 26, 6, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+  const [dgx, dgy] = ex.gaze ?? [0, 0];
+  EX.forEach((x, i) => drawEye(c, x, EY, i === 0 ? -1 : 1, ex.eye, lid, gx === 0 && dgx ? dgx : gx, gy === 0 && dgy ? dgy : gy, skin));
+  // brows: thick capsule strokes; tilt > 0 lifts the inner end (worried / scared), < 0 frowns
+  c.strokeStyle = browC;
+  c.fillStyle = browC;
+  EX.forEach((x, i) => {
+    const side = i === 0 ? -1 : 1;
+    const b = { ...ex.brow, ...(side > 0 ? ex.browR : {}) };
+    const inner = x - side * 27, outer = x + side * 27;
+    const by = b.y + BROW_DY;
+    const yIn = by - b.tilt * 26, yOut = by + b.tilt * 8;
+    c.lineWidth = b.w * BROW_K;
     c.beginPath();
-    c.roundRect(128 - w * 0.78, MY - 2, w * 1.56, Math.min(8, 2 + o * 0.28), 3);
-    c.fill();
-    c.fillStyle = RBX.tongue;
-    c.beginPath();
-    c.ellipse(128, MY + o * 1.12, w * 0.5, o * 0.5, 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-    path();
-    stroke(3.2);
+    c.moveTo(outer, yOut);
+    c.quadraticCurveTo(x, (yIn + yOut) / 2 - b.arch * 1.3, inner, yIn);
     c.stroke();
-  } else {
-    const rx = 12 + m.open * 0.25, ry = m.open;
-    const cy = MY + 18;
-    c.fillStyle = RBX.mouth;
     c.beginPath();
-    c.ellipse(128, cy, rx, ry, 0, 0, Math.PI * 2);
+    c.arc(inner, yIn, b.w * BROW_K * 0.6, 0, Math.PI * 2);
     c.fill();
-    c.save();
-    c.beginPath();
-    c.ellipse(128, cy, rx, ry, 0, 0, Math.PI * 2);
-    c.clip();
-    c.fillStyle = RBX.tongue;
-    c.beginPath();
-    c.ellipse(128, cy + ry * 0.75, rx * 0.75, ry * 0.5, 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-    stroke(3.2);
-    c.beginPath();
-    c.ellipse(128, cy, rx, ry, 0, 0, Math.PI * 2);
-    c.stroke();
-  }
+  });
+  const mm = mouth > 0 ? talkOf(ex, mouth) : ex.mouth;
+  // big open mouths (scream / wail) ride higher so the jaw stays on the face card
+  const lift = mm.kind === "scream" || mm.kind === "wail" ? Math.min(14, mm.open * 0.4) : 0;
+  c.save();
+  c.translate(128, MY - lift);
+  c.scale(MOUTH_K, MOUTH_K);
+  c.translate(-128, -MY);
+  drawMouth(c, mm, MY);
+  c.restore();
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -408,9 +678,9 @@ const headMatCache = new Map<string, THREE.Material>();
 const headMat = (skin: string, tex: THREE.Texture, key: string) => {
   let m = headMatCache.get(key);
   if (m) return m;
-  const s = new THREE.MeshPhysicalNodeMaterial({ color: skin, roughness: 0.36 });
-  s.clearcoat = 0.35;
-  s.clearcoatRoughness = 0.28;
+  const s = new THREE.MeshPhysicalNodeMaterial({ color: skin, roughness: 0.32 });
+  s.clearcoat = 0.4;
+  s.clearcoatRoughness = 0.22;
   const fu = pl.x.div(FACE_W).add(0.5);
   const fv = pl.y.sub(FACE_Y).div(FACE_W).add(0.5);
   const inside = step(0.001, fu).mul(step(fu, 0.999)).mul(step(0.001, fv)).mul(step(fv, 0.999)).mul(smoothstep(0.3, 0.42, pl.z));
@@ -420,6 +690,46 @@ const headMat = (skin: string, tex: THREE.Texture, key: string) => {
   m = s;
   headMatCache.set(key, m);
   return m;
+};
+
+// ---------------- face fx: sweat drops, tear streams, dizzy stars (small glossy geometry on the head) ----------------
+const dropGeo = () =>
+  cached("teardrop", () => {
+    const g = new THREE.SphereGeometry(1, 20, 14);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      if (y <= 0) continue;
+      const k = 1 - 0.82 * y ** 0.8;
+      p.setXYZ(i, p.getX(i) * k, y * 1.55, p.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+const SWEAT_AT: [number, number, number, number][] = [[0.5, 0.26, 0.56, -0.25], [-0.52, 0.1, 0.55, 0.2], [0.04, 0.4, 0.6, -0.1]];
+const FaceFx = ({ face, t }: { face: RbxFace; t: number }) => {
+  const ex = exprOf(face);
+  const dm = mat("drop", "#8fd6ff");
+  const out: ReactNode[] = [];
+  for (let i = 0; i < (ex.sweat ?? 0); i++) {
+    const [x, y, z, rz] = SWEAT_AT[i % SWEAT_AT.length];
+    const ph = (t * 0.45 + i * 0.37) % 1;
+    const s = 0.095 * (0.45 + 0.65 * Math.min(1, ph / 0.12) * Math.min(1, (1 - ph) / 0.2));
+    out.push(<M key={`s${i}`} g={dropGeo()} m={dm} p={[x, y - ph * 0.16, z]} r={[0, 0, rz]} s={[s, s, s * 0.6]} cast={false} />);
+  }
+  if (ex.tears)
+    for (const x of [-0.19, 0.19]) {
+      out.push(<M key={`t${x}`} g={rbox([0.085, 0.3, 0.04], 0.02, 2)} m={dm} p={[x, -0.2, 0.585]} cast={false} />);
+      const ph = (t * 1.1 + (x > 0 ? 0.5 : 0)) % 1;
+      const s = 0.05 * (0.4 + 0.6 * Math.min(1, ph / 0.15));
+      out.push(<M key={`d${x}`} g={dropGeo()} m={dm} p={[x, -0.36 - ph * 0.3, 0.6 + ph * 0.08]} s={[s, s, s * 0.7]} cast={false} />);
+    }
+  if (ex.stars)
+    for (let i = 0; i < 3; i++) {
+      const a = t * 2.4 + (i * 2 * Math.PI) / 3;
+      out.push(<M key={`st${i}`} g={starGeo()} m={mat("gloss", RBX.gold)} p={[Math.cos(a) * 0.72, 1.0 + 0.06 * Math.sin(a * 2), Math.sin(a) * 0.72]} r={[0, -a, 0]} s={0.9} cast={false} />);
+    }
+  return <>{out}</>;
 };
 
 // ---------------- hair: bevelled block clumps merged into one vertex-coloured mesh per (style, colours) ----------------
@@ -614,6 +924,8 @@ type BodyProps = {
   look: Look; pose: Pose; pos: V3; rotY: number; scale: number; face: RbxFace; blink: boolean; mouth: number;
   name?: string; sitting: boolean; lift: number; squash: number; acc: Acc;
   head?: ReactNode; body?: ReactNode; hip?: ReactNode; handR?: ReactNode; handL?: ReactNode;
+  /** v2: lid openness 0..1, gaze x/y (−1..1), time (face fx), arm overrides from v2 gestures */
+  lid: number; gx: number; gy: number; t: number; ovL?: ArmOv; ovR?: ArmOv;
 };
 const KNEE = 0.95; // hip → knee; knee → floor 1.05
 const HSK = 1.06; // cine: head a touch bigger than RobloxChar (on top of look.headScale)
@@ -631,12 +943,18 @@ const RobloxBody = (p: BodyProps) => {
   const sole = mat("sole", RBX.sole);
   const trimC = look.trim ?? shade(look.shirt, 0.8);
   const browC = shade(look.hair === "none" ? "#4a2e1e" : look.hairColor, look.hair === "gray" ? 0.7 : 0.5);
-  const fkey = `${skinC}|${p.face}|${p.blink}|${p.mouth}|${!!look.bags}|${browC}`;
-  const headM = headMat(skinC, faceTexture(skinC, p.face, p.blink, Math.max(0, Math.min(3, p.mouth)), !!look.bags, browC), fkey);
+  const lid = quantLid(p.blink ? Math.min(p.lid, 0) : p.lid);
+  const gx = Math.round(Math.max(-1, Math.min(1, p.gx)) * 2) / 2, gy = Math.round(Math.max(-1, Math.min(1, p.gy)) * 2) / 2;
+  const mth = Math.max(0, Math.min(3, p.mouth));
+  const fkey = `${skinC}|${p.face}|${lid}|${mth}|${!!look.bags}|${browC}|${gx}|${gy}`;
+  const headM = headMat(skinC, faceTexture(skinC, p.face, lid, mth, !!look.bags, browC, gx, gy), fkey);
   const hs = (look.headScale ?? 1) * HSK;
 
   const arm = (side: 1 | -1, rot: V3 = [0, 0, 0], hand?: ReactNode) => {
-    const { elbow, mode } = armRig(rot);
+    const rig = armRig(rot);
+    const ov = side === 1 ? p.ovL : p.ovR;
+    const elbow = ov ? rig.elbow + (ov.elbow - rig.elbow) * ov.w : rig.elbow;
+    const mode: HandMode = ov?.hand && ov.w > 0.5 ? ov.hand : rig.mode;
     const inner = -side; // toward the body midline (local x)
     return (
       <group position={[side * 1.5, 3.95, 0]} rotation={rot}>
@@ -683,6 +1001,7 @@ const RobloxBody = (p: BodyProps) => {
       <M g={rbox(HEAD_S, HEAD_R, 5)} m={headM} />
       <mesh geometry={hairGeo(look)} material={hairMat()} castShadow receiveShadow />
       <RbxHeadAcc acc={acc} sitting={p.sitting} />
+      <FaceFx face={p.face} t={p.t} />
       {p.head}
     </group>
   );
@@ -806,7 +1125,10 @@ const seedOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0
 const SEAT = 2 - 0.49 + 0.06;
 
 /** CineActor style="roblox": same props/acts as Actor; the classic Roblox figure as a premium cine toy. */
-export const CineRobloxActor = (a: ActorProps) => {
+/** Extra CineActor props (roblox style): gaze = eye direction, x −1 (character's right / screen left when facing camera)
+ *  … 1, optional y −1 (down) … 1 (up). Without it, v2 gestures drive the gaze (fidget glances, think looks up). */
+export type RbxActorExtra = { gaze?: number | [number, number] };
+export const CineRobloxActor = (a: ActorProps & RbxActorExtra) => {
   const scale = (a.scale ?? 1) * HEIGHT;
   const z = a.at[2] ?? 0;
   let at: [number, number, number] = [a.at[0], a.at[1], z];
@@ -814,23 +1136,32 @@ export const CineRobloxActor = (a: ActorProps) => {
   let pose: Pose = a.pose ?? {};
   const seed = a.seed ?? seedOf(a.look.shirt + a.look.hairColor);
   let live = { blink: false, mouth: 0, lift: 0, squash: 1 };
+  let v2: { lid: number; gaze?: number; ovL?: ArmOv; ovR?: ArmOv; cue?: GestureV2 } = { lid: 1 };
   if (a.t !== undefined) {
     const pf = perform(a.t, { at, rotz, pose, acts: (a.act ?? []) as Act[], idle: a.idle !== false, seed, sitting: a.sit !== undefined, scale });
     at = pf.at;
     rotz = pf.rotz;
     pose = pf.pose;
     live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash };
+    v2 = { lid: pf.lid ?? (pf.blink ? 0 : 1), gaze: pf.gaze, ovL: pf.elbowL, ovR: pf.elbowR, cue: pf.cue };
   }
   pose = { ...pose };
   // brow acting: emotional gestures pick a matching face while active (explicit a.face always wins)
   let face: RbxFace = (a.face ?? a.look.face ?? "smile") as RbxFace;
   if (a.face === undefined && a.t !== undefined) {
-    const AUTO: Record<string, RbxFace> = { sad: "sad", cry: "sad", stomp: "angry", crossArms: "stern", jolt: "shock", scared: "surprised", laugh: "laugh", facepalm: "sleep" };
+    const AUTO: Record<string, RbxFace> = {
+      sad: "sad", cry: "crying", stomp: "angry", crossArms: "stern", jolt: "shocked", scared: "scared", laugh: "laughing", facepalm: "embarrassed",
+      handsOnHead: "panic", cheer: "happy", think: "determined",
+      panic: "panic", palmFace: "embarrassed", shiver: "scared", jumpScare: "shocked", slumpOnDesk: "worried", hooray: "laughing", thinkChin: "determined", nervousFidget: "worried",
+    };
     for (const ac of (a.act ?? []) as Act[]) {
       const f = AUTO[ac.do];
       if (f && a.t >= ac.from + 0.08 && a.t <= (("to" in ac && ac.to) || ac.from + 0.75) - 0.05) face = f;
     }
   }
+  const gz = a.gaze === undefined ? [v2.gaze ?? 0, v2.cue === "thinkChin" ? 0.6 : 0] : typeof a.gaze === "number" ? [a.gaze, 0] : a.gaze;
+  // gaze is quantised (5 × 3 steps) so face textures stay cached
+  const gx = Math.round(Math.max(-1, Math.min(1, gz[0])) * 2) / 2, gy = Math.round(Math.max(-1, Math.min(1, gz[1])));
   let pos: V3 = B(at[0], at[1], z);
   if (a.sit !== undefined) {
     pose.legL = pose.legL ?? [R(-80), 0, R(4)];
@@ -842,6 +1173,7 @@ export const CineRobloxActor = (a: ActorProps) => {
       look={a.look} pose={pose} pos={pos} rotY={R(rotz)} scale={scale} face={face} blink={live.blink} mouth={live.mouth}
       name={a.name} sitting={a.sit !== undefined} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
       head={a.head} body={a.body} hip={a.hip} handR={a.handR} handL={a.handL}
+      lid={v2.lid} gx={gx} gy={gy} t={a.t ?? 0} ovL={v2.ovL} ovR={v2.ovR}
     />
   );
 };
