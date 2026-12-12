@@ -135,9 +135,18 @@ export const poseKeys = (t: number, k: [number, Pose | PoseName, Ease?][], e: Ea
 
 // ---------------- động tác ----------------
 /** Động tác có sẵn (from/to = giây tuyệt đối). Tay phải mặc định; side: "L" để dùng tay trái. */
-export type Gesture =
+type Gesture0 =
   | "wave" | "cheer" | "point" | "pointUp" | "raiseHand" | "shrug" | "facepalm" | "think" | "clap" | "nod" | "headShake"
   | "laugh" | "jolt" | "cry" | "present" | "crossArms" | "handsOnHead" | "scared" | "sad" | "proud" | "bow" | "dance" | "stomp";
+/** Động tác diễn xuất v2 (có rung/thở phụ theo t, khuỷu tay + dáng bàn tay riêng, gợi ý biểu cảm cho CineActor roblox):
+ *  panic = hai tay ôm đầu hoảng loạn; palmFace = úp tay lên mặt; shiver = ôm người run cầm cập; jumpScare = giật nảy người
+ *  rồi co rúm; slumpOnDesk = gục xuống bàn (khi ngồi); hooray = nhảy reo hai nắm tay; thinkChin = chống cằm suy nghĩ;
+ *  nervousFidget = xoắn tay bồn chồn, liếc ngang. */
+export type GestureV2 = "panic" | "palmFace" | "shiver" | "jumpScare" | "slumpOnDesk" | "hooray" | "thinkChin" | "nervousFidget";
+export type Gesture = Gesture0 | GestureV2;
+const V2: readonly string[] = ["panic", "palmFace", "shiver", "jumpScare", "slumpOnDesk", "hooray", "thinkChin", "nervousFidget"];
+/** Ghi đè khuỷu tay (rad, gập ra trước) + dáng bàn tay cho một cánh tay; w = trọng số trộn của động tác. */
+export type ArmOv = { elbow: number; w: number; hand?: "relax" | "open" | "point" | "fist" };
 export type Act =
   | { do: "walk" | "run" | "tiptoe"; from: number; to: number; path: [number, number][]; face?: number } // đi theo path (Blender x,y; điểm đầu = chỗ đang đứng); face = rotz khi tới nơi
   | { do: "turn"; from: number; to: number; rotz: number } // xoay người tới rotz (độ)
@@ -152,10 +161,88 @@ const hash = (n: number) => {
 };
 const osc = (t: number, hz: number, ph = 0) => Math.sin(2 * Math.PI * hz * t + ph);
 
-type Out = { pose: Pose; lift?: number; squash?: number };
+type Out = { pose: Pose; lift?: number; squash?: number; elbowL?: number; elbowR?: number; handL?: ArmOv["hand"]; handR?: ArmOv["hand"]; gaze?: number };
+const D = (v: V3): V3 => [R(v[0]), R(v[1]), R(v[2])];
+/** Động tác v2: tư thế đã giải ngược để bàn tay chạm đúng chỗ (đầu, mặt, cằm, bàn), cộng rung/thở phụ theo d. */
+const gestureV2 = (g: GestureV2, d: number): Out => {
+  const tr = (hz: number, a: number, ph = 0) => R(a) * osc(d, hz, ph);
+  switch (g) {
+    case "panic": {
+      // ôm đầu: lắc đầu nhanh, tay run, người lắc lư, thở gấp
+      const sh = tr(7.5, 2.2), sway = tr(1.6, 4);
+      return {
+        pose: {
+          armL: [R(-140) + tr(9, 3), R(-50) + tr(8, 2, 1), R(5)], armR: [R(-140) + tr(9, 3, 2), R(50) + tr(8, 2, 3), R(-5)],
+          head: [R(4) + tr(3.1, 2), R(9) * osc(d, 2.3) + sh, R(5) * osc(d, 1.6, 1)], torso: [R(-4) + tr(2.2, 2), sway * 0.6, R(3) * osc(d, 1.6)],
+        },
+        elbowL: R(105), elbowR: R(105), handL: "open", handR: "open", lift: 0.03 * Math.abs(osc(d, 3.2)),
+      };
+    }
+    case "palmFace":
+      return {
+        pose: { armR: [R(-112) + tr(0.7, 2), R(-10), R(50)], armL: [R(-4), 0, R(6)], head: [R(14) + tr(0.5, 2), R(-8), R(-5) + tr(0.35, 3)], torso: [R(6) + tr(0.32, 1.5), 0, 0] },
+        elbowR: R(18), handR: "open",
+      };
+    case "shiver": {
+      // ôm lấy người, run bần bật (biên độ nhỏ, tần số cao) + răng va
+      const s = tr(13, 1.6), s2 = tr(11, 1.4, 1);
+      return {
+        pose: { armL: [R(-62) + s, R(-40), R(-45)], armR: [R(-62) + s2, R(40), R(45)], head: [R(8) + s2, s, R(2) * osc(d, 9)], torso: [R(8) + s * 0.5, s2 * 0.5, s * 0.6] },
+        elbowL: R(70), elbowR: R(70), handL: "fist", handR: "fist", squash: 0.97 + 0.01 * osc(d, 13),
+      };
+    }
+    case "jumpScare": {
+      // bật nảy (0–0.3 s), tay bung ra; rồi co rúm ôm đầu lùi, run
+      const k = ease.outBack(clamp01(d / 0.18));
+      const cower = ease.inOut(clamp01((d - 0.45) / 0.35));
+      const jolt: Pose = { torso: [R(-16) * k, 0, 0], head: [R(-14) * k, 0, 0], armL: [R(-50) * k, 0, R(95) * k], armR: [R(-50) * k, 0, R(-95) * k] };
+      const curl: Pose = {
+        torso: [R(14) + tr(10, 1.5), 0, 0], head: [R(12) + tr(9, 2), tr(8, 2), 0],
+        armL: [R(-140) + tr(10, 3), R(-50), R(5)], armR: [R(-140) + tr(10, 3, 1), R(50), R(-5)],
+      };
+      return {
+        pose: mixPose(jolt, curl, cower), lift: 0.6 * Math.max(0, Math.sin(Math.PI * clamp01(d / 0.36))),
+        squash: d < 0.36 ? 1.1 : 0.93 + 0.04 * Math.exp(-6 * (d - 0.36)) * Math.cos(16 * (d - 0.36)),
+        elbowL: lerp(R(10), R(105), cower), elbowR: lerp(R(10), R(105), cower), handL: "open", handR: "open",
+      };
+    }
+    case "slumpOnDesk": {
+      // gục lên bàn: hai tay khoanh trên mặt bàn, đầu gục, thở dài chậm (vai nhô lên xuống)
+      const br = osc(d, 0.28);
+      return {
+        pose: { torso: [R(38) + R(2.5) * br, R(2) * osc(d, 0.13), 0], head: [R(24) + R(2) * br, R(-8), R(10)], armL: [R(-65), 0, R(-55)], armR: [R(-65), 0, R(55)] },
+        elbowL: R(90), elbowR: R(90), handL: "relax", handR: "relax",
+      };
+    }
+    case "hooray": {
+      // nhảy reo: hai nắm tay đấm lên trời theo nhịp, người bật nảy
+      const b = Math.abs(osc(d, 1.8));
+      return {
+        pose: { armL: [R(-20) + tr(3.6, 8), 0, R(140) + R(18) * b], armR: [R(-20) + tr(3.6, 8, 1), 0, R(-140) - R(18) * b], head: [R(-14) + tr(3.6, 3), 0, tr(1.8, 4)], torso: [R(-6), tr(1.8, 4), 0], legL: [R(-10) * b, 0, 0], legR: [R(8) * b, 0, 0] },
+        elbowL: R(35) + R(20) * b, elbowR: R(35) + R(20) * b, handL: "fist", handR: "fist", lift: 0.35 * b, squash: 1 + 0.05 * (b - 0.5),
+      };
+    }
+    case "thinkChin":
+      // chống cằm, đầu nghiêng, gõ ngón (tay hơi nhấp), mắt liếc lên
+      return {
+        pose: { armR: [R(-65) + tr(1.3, 2), R(10), R(55)], armL: [R(-45), R(-40), R(-40)], head: [R(-8) + tr(0.4, 2), R(10) + tr(0.25, 4), R(10)], torso: [R(4), 0, 0] },
+        elbowR: R(55) + tr(1.3, 4), elbowL: R(80), handR: "fist", handL: "relax", gaze: 0.6,
+      };
+    case "nervousFidget": {
+      // xoắn hai tay trước bụng, nhún vai, liếc trái phải
+      const f = osc(d, 2.6);
+      return {
+        pose: { armL: [R(-60) + R(6) * f, R(-40), R(-45)], armR: [R(-60) - R(6) * f, R(40), R(45)], head: [R(6), R(14) * Math.sign(osc(d, 0.6)) * clamp01(Math.abs(osc(d, 0.6)) * 3), R(2) * f], torso: [R(3), R(3) * osc(d, 0.6), 0] },
+        elbowL: R(45) + R(8) * f, elbowR: R(45) - R(8) * f, handL: "fist", handR: "fist", lift: 0.03 * Math.abs(osc(d, 1.3)),
+        gaze: Math.sign(osc(d, 0.6)) * clamp01(Math.abs(osc(d, 0.6)) * 3),
+      };
+    }
+  }
+};
 /** Tư thế của một động tác ở thời điểm d (giây kể từ from), trước khi trộn trọng số. */
 const gesture = (g: Gesture, d: number): Out => {
-  switch (g) {
+  if (V2.includes(g)) return gestureV2(g as GestureV2, d);
+  switch (g as Gesture0) {
     case "wave":
       return { pose: { armR: [R(-10), 0, R(-150) + R(18) * osc(d, 2.6)], head: [0, 0, R(-5)] } };
     case "cheer":
@@ -207,7 +294,7 @@ const gesture = (g: Gesture, d: number): Out => {
     case "proud":
     case "bow":
       // giữ tư thế + "sống" nhẹ để không đứng hình
-      return { pose: addPose(POSES[g] as Pose, { head: [R(2) * osc(d, 0.7), R(2) * osc(d, 0.45), 0], armR: [R(2) * osc(d, 0.9), 0, 0] }) };
+      return { pose: addPose(POSES[g as PoseName] as Pose, { head: [R(2) * osc(d, 0.7), R(2) * osc(d, 0.45), 0], armR: [R(2) * osc(d, 0.9), 0, 0] }) };
   }
 };
 
@@ -241,7 +328,12 @@ const travel = (u: number, r = 0.18) => {
 };
 
 // ---------------- tổng hợp ----------------
-export type Performance = { at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean };
+export type Performance = {
+  at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean;
+  /** v2 (tuỳ chọn): ghi đè khuỷu tay/bàn tay của động tác v2 đang chạy (trái/phải theo nhân vật), hướng liếc mắt −1..1,
+   *  độ mở mi 0..1 (chớp mắt mượt), động tác v2 mạnh nhất lúc này (để chọn biểu cảm). */
+  elbowL?: ArmOv; elbowR?: ArmOv; gaze?: number; lid?: number; cue?: GestureV2;
+};
 
 /** Tính diễn xuất ở thời điểm t: vị trí, hướng, tư thế, nhún/nhảy, miệng, chớp mắt.
  *  scale = scale đã nhân HEIGHT (để đổi độ cao Blender sang đơn vị gốc của nhân vật). */
@@ -256,6 +348,9 @@ export const perform = (
   let lift = 0;
   let squash = 1;
   let mouth = 0;
+  let elbowL: ArmOv | undefined, elbowR: ArmOv | undefined, gaze: number | undefined, cue: GestureV2 | undefined;
+  let cueW = 0;
+  let lid = 1;
   const acts = [...o.acts].sort((p, q) => p.from - q.from);
 
   // 1) di chuyển + xoay theo thứ tự thời gian
@@ -333,6 +428,19 @@ export const perform = (
     pose = mixPose(pose, o.sitting ? { ...gp, legL: undefined, legR: undefined } : gp, w);
     if (g.lift) lift += g.lift * w;
     if (g.squash) squash *= lerp(1, g.squash, w);
+    // v2: khuỷu tay / bàn tay / liếc mắt của động tác (lật trái↔phải theo side), động tác mạnh nhất = cue biểu cảm
+    if (V2.includes(ga.do)) {
+      const mir = ga.side === "L";
+      const eL = mir ? g.elbowR : g.elbowL, eR = mir ? g.elbowL : g.elbowR;
+      const hL = mir ? g.handR : g.handL, hR = mir ? g.handL : g.handR;
+      if (eL !== undefined && w > (elbowL?.w ?? 0)) elbowL = { elbow: eL, w, hand: hL };
+      if (eR !== undefined && w > (elbowR?.w ?? 0)) elbowR = { elbow: eR, w, hand: hR };
+      if (g.gaze !== undefined) gaze = lerp(gaze ?? 0, mir ? -g.gaze : g.gaze, w);
+      if (w > cueW) {
+        cueW = w;
+        cue = ga.do as GestureV2;
+      }
+    }
   }
 
   // 3) "sống" khi đứng yên: thở, đung đưa, chớp mắt (cộng thêm, rất nhỏ)
@@ -352,6 +460,9 @@ export const perform = (
     const k = Math.floor((t + hash(o.seed + 3) * per) / per);
     const tb = k * per - hash(o.seed + 3) * per + per * (0.2 + 0.6 * hash(k + o.seed * 7));
     blink = t >= tb && t < tb + 0.12;
+    // độ mở mi mượt: khép 0.05 s → nhắm 0.04 s → mở 0.09 s quanh cùng nhịp chớp (blink vẫn như cũ)
+    const db = t - (tb - 0.03);
+    lid = db < 0 || db > 0.18 ? 1 : db < 0.05 ? 1 - db / 0.05 : db < 0.09 ? 0 : (db - 0.09) / 0.09;
   }
-  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink };
+  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink, elbowL, elbowR, gaze, lid, cue };
 };
