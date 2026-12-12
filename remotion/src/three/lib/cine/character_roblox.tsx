@@ -273,8 +273,10 @@ const EXPR: Record<RbxFace, Expr> = {
 };
 const exprOf = (f: RbxFace) => EXPR[f] ?? EXPR.smile;
 
+/** v2 face scale (round 2): target-style BIG eyes / brows / mouths. */
+const EYE_K = 1.56, BROW_K = 1.5, MOUTH_K = 1.75, BROW_DY = -18;
 const drawEye = (c: CanvasRenderingContext2D, cx: number, cy: number, side: number, e: Eye, lid: number, gx: number, gy: number, skin: string) => {
-  const { rx, ry } = e;
+  const rx = e.rx * EYE_K, ry = e.ry * EYE_K;
   c.strokeStyle = RBX.ink;
   const top = 1 - (1 - e.top) * lid;
   const flick = (fy: number) => {
@@ -340,9 +342,9 @@ const drawEye = (c: CanvasRenderingContext2D, cx: number, cy: number, side: numb
   const ir = rx * e.iris;
   const ix = cx + gx * (rx - ir) * 0.85, iy = cy + ry * 0.06 + gy * (ry - ir) * 0.6;
   const ig = c.createLinearGradient(0, iy - ir, 0, iy + ir);
-  ig.addColorStop(0, "#1a0f0a");
-  ig.addColorStop(0.55, "#3a2414");
-  ig.addColorStop(1, "#8f5d32");
+  ig.addColorStop(0, "#0c0705");
+  ig.addColorStop(0.6, "#22140c");
+  ig.addColorStop(1, "#4a301c");
   c.fillStyle = ig;
   c.beginPath();
   c.arc(ix, iy, ir, 0, Math.PI * 2);
@@ -369,7 +371,7 @@ const drawEye = (c: CanvasRenderingContext2D, cx: number, cy: number, side: numb
     c.fill();
   }
   c.restore();
-  c.lineWidth = 3.6;
+  c.lineWidth = 5.2;
   sclera();
   c.stroke();
   // lids (skin colour), clipped to the eye
@@ -586,28 +588,28 @@ const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, ba
   c.fillRect(0, 0, 256, 256);
   c.lineCap = "round";
   c.lineJoin = "round";
-  const EX = [86, 170], EY = 104, MY = 166;
+  const EX = [78, 178], EY = 102, MY = 164;
   // pallor + gloom lines (panic / fear)
   if (ex.gloom) {
-    const g = c.createLinearGradient(0, 0, 0, 74);
-    g.addColorStop(0, "rgba(96,110,235,0.45)");
+    const g = c.createLinearGradient(0, 0, 0, 60);
+    g.addColorStop(0, "rgba(96,110,235,0.5)");
     g.addColorStop(1, "rgba(96,110,235,0)");
     c.fillStyle = g;
-    c.fillRect(0, 0, 256, 74);
+    c.fillRect(0, 0, 256, 60);
     c.strokeStyle = "rgba(66,82,205,0.7)";
     c.lineWidth = 4.5;
     [76, 104, 132, 160, 188].forEach((x, i) => {
       c.beginPath();
-      c.moveTo(x, 8);
-      c.lineTo(x, 28 + (i % 2) * 9);
+      c.moveTo(x, 2);
+      c.lineTo(x, 16 + (i % 2) * 7);
       c.stroke();
     });
   }
   // blush (soft radial) + embarrassed hatching
   if (ex.blush > 0)
-    for (const x of [58, 198]) {
+    for (const x of [46, 210]) {
       c.save();
-      c.translate(x, 141);
+      c.translate(x, 150);
       c.scale(1, 0.55);
       const g = c.createRadialGradient(0, 0, 0, 0, 0, 25);
       g.addColorStop(0, `rgba(255,92,118,${0.62 * ex.blush})`);
@@ -622,8 +624,8 @@ const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, ba
         c.lineWidth = 3;
         for (const j of [-1, 0, 1]) {
           c.beginPath();
-          c.moveTo(x + j * 10 - 3, 148);
-          c.lineTo(x + j * 10 + 4, 134);
+          c.moveTo(x + j * 10 - 3, 157);
+          c.lineTo(x + j * 10 + 4, 143);
           c.stroke();
         }
       }
@@ -632,7 +634,7 @@ const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, ba
     for (const x of EX) {
       c.fillStyle = "rgba(92,54,104,0.5)";
       c.beginPath();
-      c.ellipse(x, EY + 33, 20, 5.5, 0, 0, Math.PI * 2);
+      c.ellipse(x, EY + 44, 26, 6, 0, 0, Math.PI * 2);
       c.fill();
     }
   const [dgx, dgy] = ex.gaze ?? [0, 0];
@@ -643,18 +645,24 @@ const faceTexture = (skin: string, face: RbxFace, lid: number, mouth: number, ba
   EX.forEach((x, i) => {
     const side = i === 0 ? -1 : 1;
     const b = { ...ex.brow, ...(side > 0 ? ex.browR : {}) };
-    const inner = x - side * 19, outer = x + side * 19;
-    const yIn = b.y - b.tilt * 22, yOut = b.y + b.tilt * 6;
-    c.lineWidth = b.w;
+    const inner = x - side * 27, outer = x + side * 27;
+    const by = b.y + BROW_DY;
+    const yIn = by - b.tilt * 26, yOut = by + b.tilt * 8;
+    c.lineWidth = b.w * BROW_K;
     c.beginPath();
     c.moveTo(outer, yOut);
-    c.quadraticCurveTo(x, (yIn + yOut) / 2 - b.arch, inner, yIn);
+    c.quadraticCurveTo(x, (yIn + yOut) / 2 - b.arch * 1.3, inner, yIn);
     c.stroke();
     c.beginPath();
-    c.arc(inner, yIn, b.w * 0.6, 0, Math.PI * 2);
+    c.arc(inner, yIn, b.w * BROW_K * 0.6, 0, Math.PI * 2);
     c.fill();
   });
+  c.save();
+  c.translate(128, MY);
+  c.scale(MOUTH_K, MOUTH_K);
+  c.translate(-128, -MY);
   drawMouth(c, mouth > 0 ? talkOf(ex, mouth) : ex.mouth, MY);
+  c.restore();
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -695,7 +703,7 @@ const dropGeo = () =>
     g.computeVertexNormals();
     return g;
   });
-const SWEAT_AT: [number, number, number, number][] = [[0.45, 0.2, 0.575, -0.25], [-0.47, 0.05, 0.565, 0.2], [0.26, 0.33, 0.6, -0.1]];
+const SWEAT_AT: [number, number, number, number][] = [[0.5, 0.26, 0.56, -0.25], [-0.52, 0.1, 0.55, 0.2], [0.04, 0.4, 0.6, -0.1]];
 const FaceFx = ({ face, t }: { face: RbxFace; t: number }) => {
   const ex = exprOf(face);
   const dm = mat("drop", "#8fd6ff");
@@ -703,7 +711,7 @@ const FaceFx = ({ face, t }: { face: RbxFace; t: number }) => {
   for (let i = 0; i < (ex.sweat ?? 0); i++) {
     const [x, y, z, rz] = SWEAT_AT[i % SWEAT_AT.length];
     const ph = (t * 0.45 + i * 0.37) % 1;
-    const s = 0.058 * (0.35 + 0.65 * Math.min(1, ph / 0.12) * Math.min(1, (1 - ph) / 0.2));
+    const s = 0.095 * (0.45 + 0.65 * Math.min(1, ph / 0.12) * Math.min(1, (1 - ph) / 0.2));
     out.push(<M key={`s${i}`} g={dropGeo()} m={dm} p={[x, y - ph * 0.16, z]} r={[0, 0, rz]} s={[s, s, s * 0.6]} cast={false} />);
   }
   if (ex.tears)
