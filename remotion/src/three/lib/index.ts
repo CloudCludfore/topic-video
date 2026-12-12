@@ -19,3 +19,4 @@ export * from "./cine/sets";
 export * from "./cine/yard";
 export * from "./cine/water";
 export * from "./cine/lake";
+export * from "./cine/emote";
