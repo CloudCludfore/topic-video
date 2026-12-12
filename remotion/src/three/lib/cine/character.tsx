@@ -649,11 +649,11 @@ const CineRuler = () => (
 const seedOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) / 97;
 
 /** Props of CineActor: ActorProps (look, at, rotz, t, act, pose, face, acc, scale, sit, name, idle, seed, attachments)
- *  + style: "toon" (default, soft rounded toy) | "roblox" (classic blocky Roblox figure as a premium bevelled cine toy). */
+ *  + style: "roblox" (default, classic blocky Roblox figure as a premium bevelled cine toy) | "toon" (soft rounded toy). */
 export type CineActorProps = ActorProps & { style?: "toon" | "roblox" };
 
 /** Cinematic toy-style actor, drop-in for <Actor> (WebGPU projects only): same props, same perform() acts/poses. */
-export const CineActor = ({ style, ...a }: CineActorProps) => (style === "roblox" ? <CineRobloxActor {...a} /> : <CineToonActor {...a} />);
+export const CineActor = ({ style = "roblox", ...a }: CineActorProps) => (style === "toon" ? <CineToonActor {...a} /> : <CineRobloxActor {...a} />);
 
 const CineToonActor = (a: ActorProps) => {
   const scale = (a.scale ?? 1) * HEIGHT;

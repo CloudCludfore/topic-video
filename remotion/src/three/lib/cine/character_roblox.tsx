@@ -9,7 +9,7 @@
 // transforms change and the head material is swapped between cached face states.
 import type { ReactNode } from "react";
 import * as THREE from "three/webgpu";
-import { abs, float, fract, materialColor, mix, mx_noise_float, normalView, positionLocal, positionViewDirection, sin, smoothstep, step, texture, uv, vec2, vec3, vertexColor } from "three/tsl";
+import { abs, float, fract, materialColor, min, mix, mx_noise_float, normalView, positionLocal, positionViewDirection, sin, smoothstep, step, texture, uv, vec2, vec3, vertexColor } from "three/tsl";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, R, type V3 } from "../kit";
@@ -57,8 +57,10 @@ const lineK = float(1).sub(smoothstep(0.03, 0.065, abs(vv.sub(0.22)))).add(float
 const dashU = fract(pl.x.add(pl.z).mul(10));
 const dash = smoothstep(0.2, 0.3, dashU).mul(float(1).sub(smoothstep(0.7, 0.8, dashU)));
 const stitchK = lineK.mul(dash).clamp(0, 1);
-const STITCH_COLOR = mix(COTTON_COLOR, materialColor.mul(1.3).add(0.06), stitchK.mul(0.55));
-const STITCH_N = bumpNormal(cottonH.mul(0.0012).add(stitchK.mul(0.004)));
+// seam groove right next to each band edge (a sunken fold line, so the seam reads in the lighting, not only in colour)
+const edgeK = float(1).sub(smoothstep(0.0, 0.09, min(vv, float(1).sub(vv))));
+const STITCH_COLOR = mix(COTTON_COLOR, materialColor.mul(1.3).add(0.06), stitchK.mul(0.55)).mul(float(1).sub(edgeK.mul(0.18)));
+const STITCH_N = bumpNormal(cottonH.mul(0.0012).add(stitchK.mul(0.009)).sub(edgeK.mul(0.012)));
 // rubber sole: matte with fine grain; side tread lines along the sole height
 const SOLE_COLOR = materialColor.mul(nz(pl, 60).mul(0.04).add(1));
 const SOLE_N = bumpNormal(nz(pl, 60).mul(0.0012).add(smoothstep(0.6, 0.95, sin(pl.y.mul(160))).mul(0.002)));
@@ -201,19 +203,27 @@ const HEAD_S: V3 = [1.22, 1.18, 1.18];
 const HEAD_R = 0.22;
 type Brow = { y: number; tilt: number; arch: number; w?: number };
 type EyeKind = "oval" | "arc" | "down";
-type MouthKind = "smile" | "open" | "O" | "line" | "flat";
-type Expr = { eye: EyeKind; ry: number; brow: Brow; mouth: MouthKind; open: number; talk: (l: number) => { kind: MouthKind; open: number } };
-const EXPR: Record<Face, Expr> = {
-  happy: { eye: "arc", ry: 20, brow: { y: 70, tilt: 0.12, arch: 4 }, mouth: "open", open: 28, talk: (l) => ({ kind: "open", open: 12 + l * 9 }) },
-  laugh: { eye: "arc", ry: 20, brow: { y: 64, tilt: 0.16, arch: 5 }, mouth: "open", open: 40, talk: (l) => ({ kind: "open", open: 26 + l * 7 }) },
-  smile: { eye: "oval", ry: 19, brow: { y: 72, tilt: 0.06, arch: 3 }, mouth: "smile", open: 0, talk: (l) => ({ kind: "open", open: 8 + l * 9 }) },
-  surprised: { eye: "oval", ry: 22, brow: { y: 58, tilt: 0.1, arch: 7 }, mouth: "O", open: 24, talk: (l) => ({ kind: "O", open: 14 + l * 5 }) },
-  shock: { eye: "oval", ry: 25, brow: { y: 52, tilt: 0.2, arch: 8 }, mouth: "O", open: 32, talk: (l) => ({ kind: "O", open: 20 + l * 5 }) },
-  sleep: { eye: "down", ry: 18, brow: { y: 80, tilt: -0.05, arch: 1 }, mouth: "line", open: 0, talk: () => ({ kind: "line", open: 0 }) },
-  stern: { eye: "oval", ry: 16, brow: { y: 78, tilt: -0.42, arch: -1, w: 9 }, mouth: "flat", open: 0, talk: (l) => ({ kind: "open", open: 6 + l * 7 }) },
+type MouthKind = "smile" | "open" | "O" | "line" | "flat" | "frown";
+type Talk = { kind: MouthKind; open: number };
+type Expr = { eye: EyeKind; ry: number; brow: Brow; mouth: MouthKind; open: number; talk: (l: number) => Talk };
+/** Four talk levels (mouth 0 = rest, 1 = "m/e" small slit, 2 = "a" mid, 3 = "o/a" wide) scaled per expression. */
+const talk4 = (k: number, round = false) => (l: number): Talk =>
+  l === 1 ? { kind: "open", open: 5 * k } : l === 2 ? { kind: round ? "O" : "open", open: (round ? 14 : 15) * k } : { kind: "open", open: 25 * k };
+/** Faces: the Roblox.tsx set + "sad" and "angry" (brow acting; pass face={"sad" as Face}). Auto-picked during sad/angry acts. */
+export type RbxFace = Face | "sad" | "angry";
+const EXPR: Record<RbxFace, Expr> = {
+  happy: { eye: "arc", ry: 20, brow: { y: 70, tilt: 0.12, arch: 4 }, mouth: "open", open: 28, talk: talk4(1.15) },
+  laugh: { eye: "arc", ry: 20, brow: { y: 64, tilt: 0.16, arch: 5 }, mouth: "open", open: 40, talk: (l) => ({ kind: "open", open: 18 + l * 8 }) },
+  smile: { eye: "oval", ry: 19, brow: { y: 72, tilt: 0.06, arch: 3 }, mouth: "smile", open: 0, talk: talk4(1) },
+  surprised: { eye: "oval", ry: 22, brow: { y: 56, tilt: 0.14, arch: 9 }, mouth: "O", open: 24, talk: (l) => ({ kind: "O", open: 10 + l * 6 }) },
+  shock: { eye: "oval", ry: 25, brow: { y: 50, tilt: 0.24, arch: 10 }, mouth: "O", open: 32, talk: (l) => ({ kind: "O", open: 18 + l * 6 }) },
+  sleep: { eye: "down", ry: 18, brow: { y: 82, tilt: -0.08, arch: 0 }, mouth: "line", open: 0, talk: (l) => (l >= 2 ? { kind: "O", open: 6 + l * 2 } : { kind: "line", open: 0 }) },
+  stern: { eye: "oval", ry: 16, brow: { y: 78, tilt: -0.42, arch: -1, w: 9 }, mouth: "flat", open: 0, talk: talk4(0.8) },
+  sad: { eye: "oval", ry: 17, brow: { y: 70, tilt: 0.55, arch: -2 }, mouth: "frown", open: 0, talk: talk4(0.7, true) },
+  angry: { eye: "oval", ry: 15, brow: { y: 82, tilt: -0.62, arch: -3, w: 10 }, mouth: "frown", open: 0, talk: (l) => ({ kind: "open", open: [0, 8, 15, 22][l] ?? 15 }) },
 };
 const faceTexCache = new Map<string, THREE.CanvasTexture>();
-const faceTexture = (skin: string, face: Face, blink: boolean, mouth: number, bags: boolean, brow: string) => {
+const faceTexture = (skin: string, face: RbxFace, blink: boolean, mouth: number, bags: boolean, brow: string) => {
   const key = `${skin}|${face}|${blink}|${mouth}|${bags}|${brow}`;
   const hit = faceTexCache.get(key);
   if (hit) return hit;
@@ -324,6 +334,12 @@ const faceTexture = (skin: string, face: Face, blink: boolean, mouth: number, ba
     c.beginPath();
     c.moveTo(112, MY + 16);
     c.quadraticCurveTo(128, MY + 11, 144, MY + 16);
+    c.stroke();
+  } else if (m.kind === "frown") {
+    stroke(8);
+    c.beginPath();
+    c.moveTo(106, MY + 22);
+    c.quadraticCurveTo(128, MY + 6, 150, MY + 22);
     c.stroke();
   } else if (m.kind === "flat") {
     stroke(9);
@@ -481,11 +497,22 @@ const hairGeo = (look: Look) =>
       }
       case "short":
         capHair(0.6);
+        // side-swept crown: layered clumps fanning from a left part, sideburns, nape tufts
+        [[-0.36, 0.08], [-0.08, 0.02], [0.2, -0.04], [0.44, -0.1]].forEach(([x, rz], i) =>
+          blk([0.36, 0.2, 0.62], [x, 0.76 - i * 0.012, 0.12 - i * 0.04], 0.09, [R(-10), R(8), rz * 3], base, light),
+        );
+        blk([0.06, 0.05, 0.9], [-0.22, 0.79, 0.05], 0.02, [0, 0, 0], dark); // part line groove (dark ridge)
+        for (const s of [-1, 1]) blk([0.12, 0.3, 0.2], [s * 0.66, 0.16, 0.28], 0.05, [0, 0, 0], dark, base);
+        [-0.4, 0, 0.4].forEach((x) => blk([0.34, 0.24, 0.16], [x, 0.0, -0.66], 0.07, [R(14), 0, 0], dark, base));
         break;
       case "gray":
         capHair(0.9, true, false);
         blk([1.1, 0.2, 0.3], [0, 0.66, 0.5], 0.08, [R(-14), 0, 0], base, light);
         [-0.3, 0.05, 0.36].forEach((x, i) => blk([0.34, 0.16, 0.28], [x, 0.74, 0.3 - i * 0.02], 0.07, [R(-8), R(10), R(-6)], base, light));
+        // combed-back ridges over the crown and fuller temple tufts (older, neat look)
+        [-0.42, -0.14, 0.14, 0.42].forEach((x) => blk([0.2, 0.1, 0.95], [x, 0.78, -0.12], 0.045, [R(-6), 0, 0], base, light));
+        for (const s of [-1, 1]) blk([0.2, 0.36, 0.42], [s * 0.66, 0.3, 0.18], 0.08, [0, 0, s * R(-8)], dark, light);
+        [-0.36, 0, 0.36].forEach((x) => blk([0.34, 0.16, 0.14], [x, -0.02, -0.66], 0.06, [R(10), 0, 0], dark, base));
         break;
       case "bob":
         blk([1.4, 0.36, 1.4], [0, 0.58, -0.02], 0.16, [0, 0, 0], dark, base);
@@ -493,6 +520,9 @@ const hairGeo = (look: Look) =>
         blk([1.4, 1.1, 0.26], [0, 0.08, -0.62], 0.1, [0, 0, 0], dark, base);
         blk([1.2, 0.24, 0.2], [0, 0.42, 0.6], 0.08, [0, 0, R(-6)], base, light);
         P.push({ g: ball(0.36), p: [0, 0.72, -0.55], c0: base, c1: light, from: 0.5 });
+        // bob: inward-curled ends at the jaw and split fringe clumps
+        for (const s of [-1, 1]) blk([0.3, 0.2, 1.2], [s * 0.6, -0.42, -0.02], 0.09, [0, 0, s * R(18)], dark, base);
+        [-0.36, -0.12, 0.12, 0.36].forEach((x, i) => blk([0.26, 0.3, 0.16], [x, 0.36 - (i % 2) * 0.04, 0.66], 0.07, [R(-8), 0, R(x * -18)], base, light));
         break;
       case "pigtails":
         capHair(0.5);
@@ -502,6 +532,8 @@ const hairGeo = (look: Look) =>
           const at = (y: number) => o.clone().add(new THREE.Vector3(0, y, 0).applyEuler(new THREE.Euler(...rot))).toArray() as V3;
           P.push({ g: cached("tail", () => tapered([0.4, 0.92, 0.4], 0.12, 0.45).clone().rotateZ(Math.PI)), p: at(0), r: rot, c0: light, c1: base, from: 0 });
           P.push({ g: rcyl(0.17, 0.17, 0.14, 0.05, 20), p: at(0.06), r: rot, c0: "#ff4d8b" });
+          // a second, flicked clump at the tail tip so each pigtail reads as sculpted bunches
+          P.push({ g: cached("tailTip", () => tapered([0.26, 0.42, 0.26], 0.08, 0.7).clone().rotateZ(Math.PI)), p: at(-0.82), r: [0, 0, s * R(-48)], c0: base, c1: dark, from: 0 });
         }
         break;
       case "cap":
@@ -523,9 +555,63 @@ const hairGeo = (look: Look) =>
     return merged ?? new THREE.BufferGeometry();
   });
 
+// ---------------- arm rig: elbow bend + hand shape inferred from the shoulder rotation ----------------
+type HandMode = "relax" | "open" | "point" | "fist";
+const sstep = (a: number, b: number, x: number) => {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+/** Elbow angle (rad, forearm folds forward) and hand shape for a shoulder rotation [x, y, z] (Pose convention). */
+const armRig = (rot: V3): { elbow: number; mode: HandMode } => {
+  const fwd = Math.max(0, -rot[0]); // forward raise
+  const side = Math.abs(rot[2]); // sideways raise
+  // natural slight bend; swinging/gesturing forward bends more; a fully extended reach (point, overhead) straightens
+  const reach = Math.max(sstep(R(62), R(88), fwd), sstep(R(100), R(140), side));
+  const elbow = R(8) + Math.min(fwd, R(55)) * 0.5 * (1 - reach) + (rot[0] > 0 ? rot[0] * 0.15 : 0);
+  let mode: HandMode = "relax";
+  if (side > R(110) || fwd > R(140)) mode = "open"; // wave, cheer, raise hand, arms up
+  else if (fwd > R(82) && fwd < R(100) && side < R(12)) mode = "point"; // point straight ahead
+  else if (fwd > R(100) && side > R(25)) mode = "fist"; // think / facepalm / hands on head: hand at the face
+  else if (fwd > R(55) || side > R(60)) mode = "open"; // present, clap, shrug, arms out
+  return { elbow, mode };
+};
+/** Blocky toy hand under the forearm (forearm bottom at y = -0.62 in elbow space). inner = ±1 toward the body (local x). */
+const RbxHand = ({ mode, inner, skin }: { mode: HandMode; inner: number; skin: THREE.Material }) => {
+  const y = -0.78;
+  switch (mode) {
+    case "point":
+      return (
+        <>
+          <M g={rbox([0.84, 0.34, 0.78], 0.13, 2)} m={skin} p={[0, y, -0.04]} />
+          <M g={rbox([0.24, 0.42, 0.24], 0.1, 2)} m={skin} p={[inner * 0.18, y - 0.3, 0.2]} />
+          <M g={rbox([0.2, 0.26, 0.24], 0.09, 2)} m={skin} p={[inner * 0.4, y - 0.02, 0.24]} r={[0, 0, inner * R(25)]} />
+        </>
+      );
+    case "open":
+      return (
+        <>
+          <M g={rbox([0.86, 0.3, 0.6], 0.12, 2)} m={skin} p={[0, y, 0]} />
+          {[-0.28, -0.09, 0.1, 0.29].map((x, i) => (
+            <M key={i} g={rbox([0.17, 0.3, 0.42], 0.08, 2)} m={skin} p={[x * 1.05 - inner * 0.02, y - 0.24, 0]} r={[0, 0, (x - 0.01) * -0.55]} />
+          ))}
+          <M g={rbox([0.2, 0.32, 0.26], 0.09, 2)} m={skin} p={[inner * 0.47, y - 0.04, 0.08]} r={[0, 0, inner * R(-38)]} />
+        </>
+      );
+    case "fist":
+      return <M g={rbox([0.86, 0.4, 0.84], 0.17, 2)} m={skin} p={[0, y - 0.03, 0]} />;
+    default:
+      return (
+        <>
+          <M g={rbox([0.84, 0.36, 0.76], 0.15, 2)} m={skin} p={[0, y, 0]} />
+          <M g={rbox([0.22, 0.26, 0.26], 0.09, 2)} m={skin} p={[inner * 0.38, y - 0.04, 0.26]} />
+        </>
+      );
+  }
+};
+
 // ---------------- the posed figure ----------------
 type BodyProps = {
-  look: Look; pose: Pose; pos: V3; rotY: number; scale: number; face: Face; blink: boolean; mouth: number;
+  look: Look; pose: Pose; pos: V3; rotY: number; scale: number; face: RbxFace; blink: boolean; mouth: number;
   name?: string; sitting: boolean; lift: number; squash: number; acc: Acc;
   head?: ReactNode; body?: ReactNode; hip?: ReactNode; handR?: ReactNode; handL?: ReactNode;
 };
@@ -549,16 +635,28 @@ const RobloxBody = (p: BodyProps) => {
   const headM = headMat(skinC, faceTexture(skinC, p.face, p.blink, Math.max(0, Math.min(3, p.mouth)), !!look.bags, browC), fkey);
   const hs = (look.headScale ?? 1) * HSK;
 
-  const arm = (side: 1 | -1, rot: V3 = [0, 0, 0], hand?: ReactNode) => (
-    <group position={[side * 1.5, 3.95, 0]} rotation={rot}>
-      <M g={rbox([0.98, 0.74, 0.98], 0.11)} m={sleeve} p={[0, -0.37, 0]} />
-      <M g={rbox([1.01, 0.13, 1.01], 0.05, 2)} m={mat("stitch", shade(sleeveC, 0.88))} p={[0, -0.7, 0]} />
-      <M g={rbox([0.92, 1.3, 0.92], 0.15, 4)} m={skin} p={[0, -1.34, 0]} />
-      {hand && <group position={[0, -2, 0]}>{hand}</group>}
-    </group>
-  );
+  const arm = (side: 1 | -1, rot: V3 = [0, 0, 0], hand?: ReactNode) => {
+    const { elbow, mode } = armRig(rot);
+    const inner = -side; // toward the body midline (local x)
+    return (
+      <group position={[side * 1.5, 3.95, 0]} rotation={rot}>
+        <M g={rbox([0.98, 0.74, 0.98], 0.11)} m={sleeve} p={[0, -0.37, 0]} />
+        <M g={rbox([1.01, 0.13, 1.01], 0.05, 2)} m={mat("stitch", shade(sleeveC, 0.88))} p={[0, -0.7, 0]} />
+        <M g={rbox([0.92, 0.42, 0.92], 0.12)} m={skin} p={[0, -0.92, 0]} />
+        {/* elbow: rounded hinge so the bend never opens a gap */}
+        <M g={rcyl(0.455, 0.455, 0.9, 0.12, 24)} m={skin} p={[0, -1.08, 0]} r={[0, 0, Math.PI / 2]} cast={false} />
+        <group position={[0, -1.08, 0]} rotation={[-elbow, 0, 0]}>
+          <M g={rbox([0.9, 0.62, 0.9], 0.13)} m={skin} p={[0, -0.31, 0]} />
+          <RbxHand mode={mode} inner={inner} skin={skin} />
+          {hand && <group position={[0, -0.92, 0]}>{hand}</group>}
+        </group>
+      </group>
+    );
+  };
   const leg = (side: 1 | -1, rot: V3 = [0, 0, 0]) => {
-    const knee = p.sitting ? Math.min(R(85), Math.max(0, -rot[0])) : 0;
+    // knee: seat bend when sitting; when walking/running/jumping the knee folds with the thigh swing
+    // (trailing leg folds most, like toe-off; leading leg stays almost straight)
+    const knee = p.sitting ? Math.min(R(85), Math.max(0, -rot[0])) : Math.min(R(60), Math.max(0, rot[0]) * 0.75 + Math.max(0, -rot[0]) * 0.22);
     return (
       <group position={[side * 0.5, 2, 0]} rotation={rot}>
         <M g={rbox([0.97, 1.0, 0.97], 0.1)} m={pants} p={[0, -0.48, 0]} />
@@ -724,6 +822,15 @@ export const CineRobloxActor = (a: ActorProps) => {
     live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash };
   }
   pose = { ...pose };
+  // brow acting: emotional gestures pick a matching face while active (explicit a.face always wins)
+  let face: RbxFace = (a.face ?? a.look.face ?? "smile") as RbxFace;
+  if (a.face === undefined && a.t !== undefined) {
+    const AUTO: Record<string, RbxFace> = { sad: "sad", cry: "sad", stomp: "angry", crossArms: "stern", jolt: "shock", scared: "surprised", laugh: "laugh", facepalm: "sleep" };
+    for (const ac of (a.act ?? []) as Act[]) {
+      const f = AUTO[ac.do];
+      if (f && a.t >= ac.from + 0.08 && a.t <= (("to" in ac && ac.to) || ac.from + 0.75) - 0.05) face = f;
+    }
+  }
   let pos: V3 = B(at[0], at[1], z);
   if (a.sit !== undefined) {
     pose.legL = pose.legL ?? [R(-80), 0, R(4)];
@@ -732,7 +839,7 @@ export const CineRobloxActor = (a: ActorProps) => {
   }
   return (
     <RobloxBody
-      look={a.look} pose={pose} pos={pos} rotY={R(rotz)} scale={scale} face={a.face ?? a.look.face} blink={live.blink} mouth={live.mouth}
+      look={a.look} pose={pose} pos={pos} rotY={R(rotz)} scale={scale} face={face} blink={live.blink} mouth={live.mouth}
       name={a.name} sitting={a.sit !== undefined} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
       head={a.head} body={a.body} hip={a.hip} handR={a.handR} handL={a.handL}
     />
@@ -742,7 +849,10 @@ export const CineRobloxActor = (a: ActorProps) => {
 /** Triangle count of one roblox-style CineActor (geometry only, without accessories). */
 export const robloxTriangles = (look: Look) => {
   const tri = (g?: THREE.BufferGeometry) => (g ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0);
-  const arm = tri(rbox([0.98, 0.74, 0.98], 0.11)) + tri(rbox([1.01, 0.13, 1.01], 0.05, 2)) + tri(rbox([0.92, 1.3, 0.92], 0.15, 4));
+  // arm with the largest hand ("open": palm + 4 fingers + thumb)
+  const arm = tri(rbox([0.98, 0.74, 0.98], 0.11)) + tri(rbox([1.01, 0.13, 1.01], 0.05, 2)) + tri(rbox([0.92, 0.42, 0.92], 0.12))
+    + tri(rcyl(0.455, 0.455, 0.9, 0.12, 24)) + tri(rbox([0.9, 0.62, 0.9], 0.13))
+    + tri(rbox([0.86, 0.3, 0.6], 0.12, 2)) + 4 * tri(rbox([0.17, 0.3, 0.42], 0.08, 2)) + tri(rbox([0.2, 0.32, 0.26], 0.09, 2));
   const leg = tri(rbox([0.97, 1.0, 0.97], 0.1)) + tri(rbox([0.3, 0.3, 0.03], 0.012, 2)) + tri(rbox([0.34, 0.34, 0.03], 0.012, 2)) + tri(rcyl(0.47, 0.47, 0.93, 0.08, 24))
     + tri(rbox([0.95, 0.62, 0.95], 0.1)) + tri(rbox([0.99, 0.11, 0.99], 0.045, 2)) + tri(rbox([1.0, 0.34, 1.06], 0.12)) + tri(rbox([0.9, 0.22, 0.3], 0.1))
     + tri(rbox([0.74, 0.06, 0.04], 0.02, 2)) + tri(rbox([1.02, 0.07, 0.5], 0.03, 2)) + tri(rbox([1.05, 0.15, 1.14], 0.06));
