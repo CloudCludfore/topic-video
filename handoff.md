@@ -5,6 +5,11 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — CineActor kiểu "Roblox điện ảnh" (`style="roblox"`)
+- Người dùng muốn giữ thiết kế nhân vật Roblox trong look điện ảnh. Agent CINE_ROBLOX (CLIProxy) thêm `lib/cine/character_roblox.tsx`: dáng/khớp đúng RobloxChar, khối bo cạnh, vải có đường may, denim, đế cao su, da nhựa đồ chơi (wrap light), tóc khối có sheen, mặt decal vẽ canvas (chớp mắt, lông mày, khẩu hình theo talk). 21–29k tam giác/nhân vật. `style` mặc định "toon" không đổi (s01 md5 giống hệt).
+- Shot mẫu thứ hai: `cine_mau/three/s02.tsx` (Tũn + Mẹ trên sofa, bản sao `robo_runner/templates/three/cine_sample/s02_roblox.tsx`). Render 361 khung (2 shot) = 71 s ≈ 0,2 s/khung.
+- Còn yếu: ảnh dàn vai s03 nhân vật nhỏ/nhiều sàn; đường may mờ khi xa; tóc khối đơn giản.
+
 ## 2026-12-12 — Mode "three.js Điện ảnh": shot mẫu 6 s (agent qua CLIProxy, mình điều phối)
 - Nhánh `feature/cine-mode` (chưa push; push `main` bị bộ phân quyền chặn — người dùng tự push hoặc cho phép). Agent `claude -p` (claude-opus-5.5) qua CLIProxy, script `scratchpad/cine_agent.sh NAME brief [session]`; agent song song chạy trong git worktree riêng `E:/Projects/tv_wt/<tên>` (node_modules là junction) để file viết dở không làm hỏng bundle của agent khác; gộp về bằng merge.
 - Agent và kết quả (renderer `"cine"` trong story.json → WebGPU + look cine):
