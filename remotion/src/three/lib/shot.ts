@@ -28,7 +28,7 @@ type CamExtra = {
   follow?: CamFollow;
   /** chỉ look "cine": điểm lấy nét (Blender) hoặc hàm theo t → bật DOF (nền/tiền cảnh nhoè bokeh). Thiếu = không DOF. */
   focus?: BV | ((t: number) => BV);
-  /** độ mở ống kính cho DOF (mặc định 1; 0.5 = nhoè ít, 2 = nhoè mạnh, vùng nét mỏng). */
+  /** độ mở ống kính cho DOF, nên 0.6–1.5 (mặc định 1: nền ở 2× khoảng nét nhoè mềm mà vẫn đọc được; ≥2 = nhoè đậm, vùng nét mỏng). */
   aperture?: number;
 };
 

@@ -13,7 +13,7 @@ import { ThreeWebGPUCanvas } from "@remotion/three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three/webgpu";
-import { cameraFar, cameraNear, clamp, diffuseColor, perspectiveDepthToViewZ, screenSize, dot, float, hash, length, luminance, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, pow, renderOutput, screenCoordinate, screenUV, select, smoothstep, toneMapping, uniform, vec2, vec3, vec4 } from "three/tsl";
+import { clamp, cos, diffuseColor, fract, perspectiveDepthToViewZ, rtt, sin, dot, float, hash, length, luminance, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, pow, renderOutput, screenCoordinate, screenUV, select, smoothstep, toneMapping, uniform, vec2, vec3, vec4 } from "three/tsl";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -114,7 +114,7 @@ const prepMaterial = (m: THREE.Material) => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type N = any;
 /** Uniform DOF của look "cine" (đặt mỗi khung từ camera.userData.roboDof). */
-type DofU = { dist: N; range: N; bokeh: N };
+type DofU = { dist: N; k: N; maxPx: N; texel: N };
 const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N, dofU?: DofU) => {
   const L = CINE_LOOK;
   r.shadowMap.enabled = true;
@@ -131,35 +131,62 @@ const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE
   aoN.scale.value = 1.15;
   const aoT = aoN.getTextureNode();
   const lit = vec4(vec3(col.rgb).mul(mix(float(1), aoT.r, float(L.aoMix))), float(1));
-  const hdr0 = lit.add(bloom(lit, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
-  // DOF (chỉ khi shot có focus): gom mẫu đĩa (góc vàng) trên màu của pass, bán kính theo CoC từ viewZ thật của depth.
-  // Không dùng DepthOfFieldNode của three: nó lấy kích thước từ RTT đầu vào (khung đầu tab = 1×1) → cả khung một màu.
-  // Mẫu chỉ được góp khi CoC của chính nó phủ tới (hoặc nằm sau tâm) → vật nét không loang quầng lên nền nhoè.
-  let hdr: N = hdr0;
+  // DOF (chỉ khi shot có focus) trên màu HDR TRƯỚC bloom/tone map. Không dùng DepthOfFieldNode của three: nó lấy kích
+  // thước từ RTT đầu vào (khung đầu tab = 1×1) → cả khung một màu. Ba bước:
+  //   1) prep (nửa phân giải): màu HDR + CoC có dấu (thin-lens: k·(1 − f/z), âm = gần hơn mặt nét), đơn vị điểm ảnh nửa;
+  //   2) gather (nửa phân giải): đĩa Vogel 64 mẫu, xoay theo nhiễu interleaved-gradient của toạ độ điểm ảnh (tất định,
+  //      không nhấp nháy giữa các khung); mẫu chỉ góp khi đĩa CoC của chính nó phủ tới tâm, mẫu nằm SAU tâm bị giới
+  //      hạn bởi CoC của tâm → vật nét không loang lên nền, nền không loang lên vật nét;
+  //   3) ghép (đủ phân giải): nâng cỡ tent 4 mẫu có trọng số theo độ gần CoC (bilateral), trộn với màu nét theo CoC.
+  let lit2: N = lit;
   if (dofU) {
     // near/far của camera cảnh (cameraNear/cameraFar trong pass hậu kỳ là của camera quad toàn màn → z sai)
     const pc = camera as THREE.PerspectiveCamera;
     const zAt = (uv: N): N => perspectiveDepthToViewZ(depth.sample(uv).r, float(pc.near), float(pc.far)).negate();
-    const cocAt = (z: N): N => smoothstep(0, dofU.range, z.sub(dofU.dist).abs());
-    const z0: N = zAt(screenUV);
-    const c0: N = cocAt(z0);
-    const asp: N = vec2(screenSize.y.div(screenSize.x), 1);
-    const R: N = c0.mul(dofU.bokeh);
+    // vùng nét ±15% quanh khoảng lấy nét (cả nhân vật nét, không chỉ mặt phẳng đầu), ra ngoài mới nhoè dần
+    const cocAt = (z: N): N => {
+      const e: N = float(1).sub(dofU.dist.div(z));
+      return clamp(e.abs().sub(0.15).max(0).mul(e.sign()).mul(dofU.k), -1, 1).mul(dofU.maxPx);
+    };
     const litAt = (uv: N): N => vec3(col.sample(uv).rgb).mul(mix(float(1), aoT.sample(uv).r, float(L.aoMix)));
-    let acc: N = vec3(lit.rgb);
+    const prep: N = rtt(vec4(litAt(screenUV), cocAt(zAt(screenUV))), null, null, { resolutionScale: 0.5 });
+    // gather
+    const p0: N = prep.sample(screenUV);
+    const cc: N = p0.a;
+    const R: N = cc.abs();
+    const px: N = screenCoordinate.xy.floor();
+    const ign: N = fract(fract(dot(px, vec2(0.06711056, 0.00583715))).mul(52.9829189)).mul(6.2831853);
+    const cs: N = cos(ign), sn: N = sin(ign);
+    let acc: N = vec3(p0.rgb);
     let ws: N = float(1);
-    const TAPS = 28;
+    const TAPS = 64;
     for (let i = 0; i < TAPS; i++) {
       const a = i * 2.39996323, rr = Math.sqrt((i + 0.5) / TAPS);
-      const uv: N = screenUV.add(asp.mul(vec2(Math.cos(a) * rr, Math.sin(a) * rr)).mul(R));
-      const z: N = zAt(uv);
-      const w: N = clamp(cocAt(z).sub(rr).mul(5).add(1), 0, 1).max(select(z.greaterThan(z0), c0, float(0)));
-      acc = acc.add(litAt(uv).mul(w));
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      const off: N = vec2(cs.mul(x).sub(sn.mul(y)), sn.mul(x).add(cs.mul(y))).mul(R);
+      const s: N = prep.sample(screenUV.add(off.mul(dofU.texel)));
+      const cv: N = select(s.a.greaterThan(cc), s.a.abs().min(R), s.a.abs());
+      // điểm sáng (HDR > 1.5) nặng hơn chút → đốm bokeh rõ, không làm loá cả vùng
+      const boost: N = luminance(s.rgb).sub(1.5).max(0).mul(0.4).min(2).add(1);
+      const w: N = clamp(cv.sub(R.mul(rr)).add(1), 0, 1).mul(boost);
+      acc = acc.add(s.rgb.mul(w));
       ws = ws.add(w);
     }
-    const blurred: N = acc.div(ws);
-    hdr = vec4(blurred.add(hdr0.rgb.sub(lit.rgb)), float(1));
+    const blurT: N = rtt(vec4(acc.div(ws), cc), null, null, { resolutionScale: 0.5 });
+    // ghép đủ phân giải
+    const cF: N = cocAt(zAt(screenUV));
+    let bAcc: N = vec3(0);
+    let bW: N = float(0);
+    for (const [ox, oy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+      const b: N = blurT.sample(screenUV.add(dofU.texel.mul(vec2(ox, oy))));
+      const w: N = float(1).div(b.a.sub(cF).abs().add(0.3));
+      bAcc = bAcc.add(b.rgb.mul(w));
+      bW = bW.add(w);
+    }
+    const t: N = smoothstep(0.4, 1.4, cF.abs());
+    lit2 = vec4(mix(vec3(lit.rgb), bAcc.div(bW), t), float(1));
   }
+  const hdr: N = lit2.add(bloom(lit2, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
   // tone map + chuyển sRGB một lần (renderOutput), rồi chỉnh màu trên giá trị hiển thị 0…1
   const disp: N = renderOutput(vec4(hdr.rgb, float(1)), THREE.AgXToneMapping, THREE.SRGBColorSpace).rgb;
   // lift/gamma/gain kiểu ASC: c' = (gain·c + lift·(1−c))^(1/gamma)
@@ -205,7 +232,7 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
   const frameU = useMemo(() => uniform(0), []);
   const frame = useCurrentFrame();
   frameU.value = frame;
-  const dofU = useMemo<DofU>(() => ({ dist: uniform(5), range: uniform(3), bokeh: uniform(1) }), []);
+  const dofU = useMemo<DofU>(() => ({ dist: uniform(5), k: uniform(1), maxPx: uniform(8), texel: uniform(new THREE.Vector2(1 / 960, 1 / 540)) }), []);
   // pipeline có DOF chỉ dựng khi shot đầu tiên có focus cần tới (shot không focus dùng đúng pipeline cũ → điểm ảnh y hệt)
   const dofPipe = useRef<THREE.RenderPipeline | null>(null);
   useEffect(() => () => {
@@ -265,9 +292,13 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
       const dist = Math.max(0.3, -v.z);
       const ap = Math.max(0.05, fd.aperture);
       dofU.dist.value = dist;
-      // vùng chuyển nét → nhoè hẳn (m): tỉ lệ khoảng lấy nét, hẹp lại khi mở khẩu lớn; bokeh = bán kính đĩa (phần chiều cao khung)
-      dofU.range.value = (dist * 0.9) / ap;
-      dofU.bokeh.value = 0.014 * Math.sqrt(ap); // bán kính đĩa lớn nhất, theo chiều cao khung (uv)
+      // CoC thin-lens: k·(1 − f/z), nhoè hẳn khi |1 − f/z| ≥ 1/k (ap = 1 → nền ở 2× khoảng nét đã nhoè hết)
+      dofU.k.value = 2 * ap;
+      // bán kính đĩa lớn nhất: 1.6% chiều cao khung, đổi ra điểm ảnh nửa phân giải
+      const sz = r.getDrawingBufferSize(new THREE.Vector2());
+      const hw = Math.max(1, Math.floor(sz.x / 2)), hh = Math.max(1, Math.floor(sz.y / 2));
+      dofU.maxPx.value = Math.min(24, 0.016 * Math.sqrt(ap) * hh);
+      (dofU.texel.value as THREE.Vector2).set(1 / hw, 1 / hh);
       dofPipe.current ??= cinePipeline(r, scene, camera, bgFlag, frameU, dofU);
       dofPipe.current.render();
     } else pipeline.render();
