@@ -30,7 +30,7 @@ export default {
       <Dust t={t} hour="morning" />
       <CineSteam t={t} at={CINE_TEA} height={1.5} width={0.42} opacity={0.7} />
       <CineActor
-        name="Tũn" look={TUN} scale={0.8} t={t} at={[sx, sy]} rotz={24} sit={sz}
+        name="Tũn" style="toon" look={TUN} scale={0.8} t={t} at={[sx, sy]} rotz={24} sit={sz}
         act={[
           { do: "wave", from: 0.8, to: 2.0 },
           { do: "talk", from: 2.4, to: 5.4 },
