@@ -20,6 +20,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { AbsoluteFill, useCurrentFrame, useDelayRender, useVideoConfig } from "remotion";
 import { Scene, type NamedShot } from "./Engine";
 import { GpuContext, type Surface } from "./lib/kit";
+import { CineLookContext, type CineLook } from "./lib/cine/style";
 
 /** Tham số hình — chỉnh ở đây, agent không đụng. */
 export const GPU_LOOK = {
@@ -48,8 +49,32 @@ export const CINE_LOOK = {
   saturation: 1.2,
   vignette: 0.32,
   grain: 0.018,
+  tone: THREE.AgXToneMapping as THREE.ToneMapping,
+  contrast: 0,
+};
+/** Look "bright" của renderer "cine" (story.json "cine_look": "bright"): ban ngày high-key kiểu quảng cáo đồ chơi —
+ *  phơi sáng cao, AO nhẹ, Neutral tone map (giữ màu đậm, trắng sạch), không tách tông/vignette/hạt; S-curve nhẹ cho khỏi xám. */
+type V3n = readonly [number, number, number];
+export type CineLookParams = Omit<typeof CINE_LOOK, "lift" | "gamma" | "gain"> & { lift: V3n; gamma: V3n; gain: V3n };
+export const BRIGHT_LOOK: CineLookParams = {
+  exposure: 1.08,
+  env: 0.38,
+  shadowRadius: 6,
+  aoRadius: 0.55,
+  aoMix: 0.55,
+  bloom: { strength: 0.05, radius: 0.4, threshold: 1.3 },
+  lift: [0, 0, 0] as const,
+  gamma: [1, 1, 1] as const,
+  gain: [1.0, 1.0, 0.99] as const,
+  split: 0,
+  saturation: 1.18,
+  vignette: 0.06,
+  grain: 0,
+  tone: THREE.NeutralToneMapping,
+  contrast: 0.12,
 };
 export type GpuLookName = "cine" | undefined;
+export type CineLookName = CineLook;
 
 
 // ---------- vật liệu thủ tục theo loại bề mặt (userData.surface, xem surface() trong lib/kit.tsx) ----------
@@ -115,8 +140,7 @@ const prepMaterial = (m: THREE.Material) => {
 type N = any;
 /** Uniform DOF của look "cine" (đặt mỗi khung từ camera.userData.roboDof). */
 type DofU = { dist: N; k: N; maxPx: N; texel: N };
-const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N, dofU?: DofU) => {
-  const L = CINE_LOOK;
+const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N, dofU?: DofU, L: CineLookParams = CINE_LOOK) => {
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFShadowMap;
   r.toneMappingExposure = L.exposure;
@@ -188,7 +212,9 @@ const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE
   }
   const hdr: N = lit2.add(bloom(lit2, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
   // tone map + chuyển sRGB một lần (renderOutput), rồi chỉnh màu trên giá trị hiển thị 0…1
-  const disp: N = renderOutput(vec4(hdr.rgb, float(1)), THREE.AgXToneMapping, THREE.SRGBColorSpace).rgb;
+  const disp0: N = renderOutput(vec4(hdr.rgb, float(1)), L.tone, THREE.SRGBColorSpace).rgb;
+  // S-curve nhẹ quanh trung tông (chỉ look có contrast > 0; film = 0 → shader y hệt cũ): khỏi xám khi phơi sáng cao
+  const disp: N = L.contrast > 0 ? mix(disp0, smoothstep(0, 1, disp0), float(L.contrast)) : disp0;
   // lift/gamma/gain kiểu ASC: c' = (gain·c + lift·(1−c))^(1/gamma)
   const lift = vec3(...L.lift);
   const gain = vec3(...L.gain);
@@ -223,7 +249,7 @@ const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE
   return p;
 };
 
-const PostGPU = ({ look }: { look?: GpuLookName }) => {
+const PostGPU = ({ look, cineLook = "film" }: { look?: GpuLookName; cineLook?: CineLook }) => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
@@ -235,10 +261,17 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
   const dofU = useMemo<DofU>(() => ({ dist: uniform(5), k: uniform(1), maxPx: uniform(8), texel: uniform(new THREE.Vector2(1 / 960, 1 / 540)) }), []);
   // pipeline có DOF chỉ dựng khi shot đầu tiên có focus cần tới (shot không focus dùng đúng pipeline cũ → điểm ảnh y hệt)
   const dofPipe = useRef<THREE.RenderPipeline | null>(null);
+  // look "bright": pipeline riêng, dựng khi shot đầu tiên cần tới (look "film" giữ đúng pipeline cũ)
+  const brightPipe = useRef<{ plain?: THREE.RenderPipeline; dof?: THREE.RenderPipeline }>({});
   useEffect(() => () => {
     dofPipe.current?.dispose();
     dofPipe.current = null;
+    brightPipe.current.plain?.dispose();
+    brightPipe.current.dof?.dispose();
+    brightPipe.current = {};
   }, [r, scene, camera, look]);
+  const bright = look === "cine" && cineLook === "bright";
+  const L = bright ? BRIGHT_LOOK : CINE_LOOK;
   const pipeline = useMemo(() => {
     if (look === "cine") return cinePipeline(r, scene, camera, bgFlag, frameU);
     r.shadowMap.enabled = true;
@@ -276,7 +309,7 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
     };
   }, [r, scene, look]);
   useEffect(() => () => pipeline.dispose(), [pipeline]);
-  const shadowR = look === "cine" ? CINE_LOOK.shadowRadius : GPU_LOOK.shadowRadius;
+  const shadowR = look === "cine" ? L.shadowRadius : GPU_LOOK.shadowRadius;
   useFrame(() => {
     scene.traverse((o) => {
       const mat = (o as THREE.Mesh).material;
@@ -284,6 +317,11 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
       const l = o as THREE.DirectionalLight;
       if (l.isLight && l.castShadow && l.shadow && l.shadow.radius < shadowR) l.shadow.radius = shadowR;
     });
+    if (look === "cine") {
+      // look theo shot (shot ghi đè được) → môi trường + phơi sáng đặt mỗi khung
+      if (scene.environment) scene.environmentIntensity = L.env;
+      r.toneMappingExposure = L.exposure;
+    }
     bgFlag.value = (scene.background as THREE.Color | null)?.isColor ? 1 : 0;
     const fd = look === "cine" ? (camera.userData.roboDof as { p: [number, number, number]; aperture: number } | null | undefined) : null;
     if (fd) {
@@ -299,8 +337,16 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
       const hw = Math.max(1, Math.floor(sz.x / 2)), hh = Math.max(1, Math.floor(sz.y / 2));
       dofU.maxPx.value = Math.min(24, 0.016 * Math.sqrt(ap) * hh);
       (dofU.texel.value as THREE.Vector2).set(1 / hw, 1 / hh);
-      dofPipe.current ??= cinePipeline(r, scene, camera, bgFlag, frameU, dofU);
-      dofPipe.current.render();
+      if (bright) {
+        brightPipe.current.dof ??= cinePipeline(r, scene, camera, bgFlag, frameU, dofU, BRIGHT_LOOK);
+        brightPipe.current.dof.render();
+      } else {
+        dofPipe.current ??= cinePipeline(r, scene, camera, bgFlag, frameU, dofU);
+        dofPipe.current.render();
+      }
+    } else if (bright) {
+      brightPipe.current.plain ??= cinePipeline(r, scene, camera, bgFlag, frameU, undefined, BRIGHT_LOOK);
+      brightPipe.current.plain.render();
     } else pipeline.render();
   }, 1);
   return null;
@@ -398,15 +444,23 @@ const GpuErrors = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) =>
   return null;
 };
 
-export const EngineGPU = ({ shots, check, look }: { shots: NamedShot[]; check?: boolean; look?: GpuLookName }) => {
-  const { width, height } = useVideoConfig();
+export const EngineGPU = ({ shots, check, look, cineLook }: { shots: NamedShot[]; check?: boolean; look?: GpuLookName; cineLook?: CineLook }) => {
+  const { width, height, fps } = useVideoConfig();
+  const frame = useCurrentFrame();
+  // look của shot đang chạy: shot ghi đè bằng export default { …, look: "bright" | "film" }, không thì theo story.json
+  const t = frame / fps;
+  const cur = shots.find((s) => t < s.b) ?? shots[shots.length - 1];
+  const shotLook = (cur as unknown as { look?: CineLook } | undefined)?.look;
+  const cl: CineLook = look === "cine" ? (shotLook === "bright" || shotLook === "film" ? shotLook : cineLook ?? "film") : "film";
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <ThreeWebGPUCanvas width={width} height={height} shadows camera={{ fov: 50, near: 0.05, far: 150, position: [0, 4, 10] }}>
         <GpuContext.Provider value={true}>
-          <Scene shots={shots} check={check} />
+          <CineLookContext.Provider value={cl}>
+            <Scene shots={shots} check={check} />
+          </CineLookContext.Provider>
         </GpuContext.Provider>
-        <PostGPU look={look} />
+        <PostGPU look={look} cineLook={cl} />
         <GpuErrors shots={shots} check={check} />
       </ThreeWebGPUCanvas>
     </AbsoluteFill>

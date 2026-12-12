@@ -7,7 +7,7 @@ import { color, float, mix, mx_noise_float, positionWorld, sin, smoothstep, uv, 
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, rng, type V3 } from "../kit";
 import { LeafyTree, SkyDome, sunDir } from "../gpu";
-import { CINE_PALETTE as P, CINE_SUN, GLOW, pick, shade, wind as windAt, type CineHour } from "./style";
+import { CINE_PALETTE as P, CINE_SUN, GLOW, pick, shade, useCineLook, wind as windAt, type CineHour } from "./style";
 import { cineMaterial, type CineMatKind } from "./materials";
 import { Cushion, Lathe, LeafCluster, RoundedBox, RoundedCylinder } from "./shapes";
 
@@ -495,7 +495,42 @@ const FloorLamp = ({ on }: { on: boolean }) => {
 };
 
 // ---------------- ánh sáng ----------------
-const RoomLights = ({ hour }: { hour: CineHour }) => {
+const RoomLights = ({ hour }: { hour: CineHour }) =>
+  useCineLook() === "bright" && hour !== "night" ? <BrightLivingLights hour={hour} /> : <FilmLivingLights hour={hour} />;
+
+/** Look "bright": nắng chỉ còn vệt dịu, trời + nảy gỗ ấm mạnh (cảm giác GI), key lớn mềm từ phía cửa sổ, fill từ camera. */
+const BrightLivingLights = ({ hour }: { hour: CineHour }) => {
+  const s = CINE_SUN[hour];
+  const d = sunDir(s.elev, s.az);
+  const wy = (WIN.y0 + WIN.y1) / 2;
+  return (
+    <>
+      <directionalLight
+        position={d.clone().multiplyScalar(30).toArray()}
+        intensity={s.power * 1.5}
+        color="#fff1dc"
+        castShadow
+        shadow-mapSize={[4096, 4096]}
+        shadow-camera-left={-14}
+        shadow-camera-right={14}
+        shadow-camera-top={14}
+        shadow-camera-bottom={-14}
+        shadow-camera-near={1}
+        shadow-camera-far={70}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.025}
+        shadow-radius={6}
+      />
+      <hemisphereLight args={["#eef4ff", "#e2a86e", 1.55]} />
+      <directionalLight position={B(X0 - 12, wy - 6, 12)} intensity={1.5} color="#fff6ea" />
+      <pointLight position={B(X0 + 1.4, wy, (WIN.z0 + WIN.z1) / 2)} color="#f4f8ff" intensity={14} distance={18} decay={1.3} />
+      <directionalLight position={B(4, -18, 8)} intensity={0.9} color="#fff4e6" />
+      <pointLight position={B(0, 0, 0.6)} color="#ffcf98" intensity={10} distance={0} decay={1.0} />
+    </>
+  );
+};
+
+const FilmLivingLights = ({ hour }: { hour: CineHour }) => {
   const s = CINE_SUN[hour];
   const d = sunDir(s.elev, s.az);
   const night = hour === "night";

@@ -2,6 +2,7 @@
 // character.tsx / fx.tsx dựng trên file này — giữ API gọn, mọi thứ tất định theo t (không đồng hồ thật, không random).
 // Toạ độ: hàm JS nhận Blender (x, y); hàm TSL nhận vị trí three (positionWorld) và tự đổi trục.
 import { float, mx_fractal_noise_float, mx_noise_float, sin, vec3 } from "three/tsl";
+import { createContext, useContext } from "react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type N = any;
@@ -132,3 +133,10 @@ export const CINE_SUN: Record<CineHour, { elev: number; az: number; color: strin
   afternoon: { elev: 40, az: -80, color: "#fff0dc", power: 4.6, sky: "#c4dcff", fill: 0.38 },
   night: { elev: 30, az: -70, color: "#8fa8ff", power: 0.35, sky: "#26305a", fill: 0.08 },
 };
+
+// ---------------- look (story.json "cine_look" / shot.look) ----------------
+/** Look của series cine: "film" (mặc định: nắng gắt, bóng sâu, sương) hoặc "bright" (sáng sạch kiểu quảng cáo đồ chơi:
+ *  fill trời + nảy sàn mạnh, nắng chỉ thành vệt dịu, không sương/tia nắng). EngineGPU đặt context; rig ánh sáng đọc. */
+export type CineLook = "film" | "bright";
+export const CineLookContext = createContext<CineLook>("film");
+export const useCineLook = () => useContext(CineLookContext);

@@ -13,7 +13,7 @@ import {
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, rng, type V3 } from "../kit";
 import { SkyDome, sunDir } from "../gpu";
-import { shade, windNode, WIND } from "./style";
+import { shade, useCineLook, windNode, WIND } from "./style";
 import { leafSwayNode } from "./fx";
 import { causticsNode, cineShoreDist, cineWaterDepth, CineWater, waveSlopeNode, type CineWaterShape } from "./water";
 
@@ -495,11 +495,12 @@ const LakeLights = () => {
   const d = sunDir(SUN.elev, SUN.az);
   const tgt = B(-6, 10, 0);
   const span = 34;
+  const br = useCineLook() === "bright";
   return (
     <>
       <directionalLight
         position={[tgt[0] + d.x * 60, d.y * 60, tgt[2] + d.z * 60]}
-        intensity={SUN.power}
+        intensity={br ? SUN.power * 0.75 : SUN.power}
         color={SUN.color}
         castShadow
         shadow-mapSize={[4096, 4096]}
@@ -519,10 +520,10 @@ const LakeLights = () => {
           }
         }}
       />
-      {/* trời hắt lạnh, yếu → bóng dưới cầu/tán cây đen sâu, nắng ấm tách rõ */}
-      <hemisphereLight args={["#8fb4e8", "#3a4026", 0.42]} />
+      {/* film: trời hắt lạnh, yếu → bóng dưới cầu/tán cây đen sâu, nắng ấm tách rõ; bright: trời + nảy cỏ mạnh, bóng nhạt */}
+      <hemisphereLight args={br ? ["#e6f0ff", "#b9c48a", 1.5] : ["#8fb4e8", "#3a4026", 0.42]} />
       {/* fill phía camera: mặt nhân vật ngược nắng không đen (lạnh nhẹ) */}
-      <directionalLight position={B(10, -40, 12)} intensity={0.5} color="#dfe8ff" />
+      <directionalLight position={B(10, -40, 12)} intensity={br ? 1.1 : 0.5} color={br ? "#fff4e6" : "#dfe8ff"} />
     </>
   );
 };
@@ -677,7 +678,10 @@ export const CineLakeside = ({ t, wind = 0.6, mist = 1, shafts = 1, rings, refle
 }) => {
   lT.value = t;
   lW.value = wind;
-  useMist(mist);
+  // look "bright": không sương/tia nắng (khung sạch, trong)
+  const br = useCineLook() === "bright";
+  if (br) shafts = 0;
+  useMist(br ? 0 : mist);
   const sun = useMemo(() => ({ dir: sunDir(SUN.elev, SUN.az), color: SUN.color, power: 1.4 }), []);
   return (
     <>

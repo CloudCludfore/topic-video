@@ -70,6 +70,11 @@ const long = story.length === "long";
 // renderer "cine": cùng đường WebGPU (Chrome cài trên máy) nhưng EngineGPU dùng look "cine" (hậu kỳ điện ảnh, xem lib/cine).
 const look = story.renderer === "cine" ? "cine" : undefined;
 const gpu = story.renderer === "webgpu" || look === "cine";
+// chỉ renderer "cine": story.json "cine_look" = "film" (mặc định) | "bright" (ban ngày sáng sạch kiểu quảng cáo đồ chơi);
+// ROBO_CINE_LOOK ghi đè (so sánh nhanh hai look). Shot có thể ghi đè riêng: export default { …, look: "bright" }.
+const cineLookRaw = process.env.ROBO_CINE_LOOK || story.cine_look;
+if (cineLookRaw && !["film", "bright"].includes(cineLookRaw)) fail(`cine_look phải là "film" hoặc "bright", không phải ${JSON.stringify(cineLookRaw)}`);
+const cineLook = look === "cine" && cineLookRaw === "bright" ? "bright" : undefined;
 const CHROME = process.env.ROBO_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 if (gpu && !fs.existsSync(CHROME)) fail(`renderer ${story.renderer} cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
 const [W, H] = long ? [1280, 720] : [720, 1280];
@@ -241,7 +246,7 @@ const shotSrc = (id) => {
   return compileErrors[id] ? { id, a, b, error: compileErrors[id].join("\n") } : { id, a, b, code: code[id] };
 };
 const props = (list) => ({
-  gpu, ...(look ? { look } : {}), shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
+  gpu, ...(look ? { look } : {}), ...(cineLook ? { cineLook } : {}), shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
 });
 fs.mkdirSync(out, { recursive: true });
 

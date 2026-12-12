@@ -8,7 +8,7 @@ import { color, float, mix, mx_noise_float, positionWorld, sin, smoothstep, unif
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, R, rng, textTexture, type V3 } from "../kit";
 import { SkyDome, sunDir } from "../gpu";
-import { CINE_PALETTE as P, CINE_SUN, GLOW, pick, shade, wind as windAt, type CineHour } from "./style";
+import { CINE_PALETTE as P, CINE_SUN, GLOW, pick, shade, useCineLook, wind as windAt, type CineHour } from "./style";
 import { cineMaterial, type CineMatKind } from "./materials";
 import { Cushion, Lathe, LeafCluster, RoundedBox, RoundedCylinder } from "./shapes";
 import { CineSteam, Curtain, leafSwayNode } from "./fx";
@@ -139,7 +139,56 @@ const WindowFrame = ({ x0, w, rod }: { x0: number; w: Win; rod: boolean }) => {
 // =====================================================================================================================
 // ánh sáng phòng: nắng qua cửa (bóng khung), nảy ấm từ vệt nắng, trời hắt qua cửa; đêm: đèn thực tế ấm
 // =====================================================================================================================
-const RoomLights = ({ hour, b, wins, lamps = [] }: { hour: CineSetHour; b: Bounds; wins: Win[]; lamps?: V3[] }) => {
+const RoomLights = (p: { hour: CineSetHour; b: Bounds; wins: Win[]; lamps?: V3[] }) =>
+  useCineLook() === "bright" && p.hour !== "night" ? <BrightRoomLights {...p} /> : <FilmRoomLights {...p} />;
+
+/** Look "bright" (ban ngày high-key): nắng chỉ còn vệt dịu, trời + nảy ấm từ sàn mạnh (cảm giác GI), key lớn mềm từ phía
+ *  cửa sổ, fill trắng từ phía camera → bóng nhạt, mặt nhân vật sáng đều. Không đổ bóng ngoài nắng. */
+const BrightRoomLights = ({ hour, b, wins }: { hour: CineSetHour; b: Bounds; wins: Win[]; lamps?: V3[] }) => {
+  const s = CINE_SET_SUN[hour];
+  const d = sunDir(s.elev, s.az);
+  const span = Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.8;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const tgt = B(cx, cy, 0);
+  return (
+    <>
+      <directionalLight
+        position={[tgt[0] + d.x * 30, d.y * 30, tgt[2] + d.z * 30]}
+        intensity={s.power * 1.5}
+        color="#fff1dc"
+        castShadow
+        shadow-mapSize={[4096, 4096]}
+        shadow-camera-left={-span}
+        shadow-camera-right={span}
+        shadow-camera-top={span}
+        shadow-camera-bottom={-span}
+        shadow-camera-near={1}
+        shadow-camera-far={80}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.025}
+        shadow-radius={6}
+        ref={(l: THREE.DirectionalLight | null) => {
+          if (l) {
+            l.target.position.set(...tgt);
+            l.target.updateMatrixWorld();
+          }
+        }}
+      />
+      {/* trời trắng-xanh trên, nảy gỗ ấm dưới: nâng mọi bóng */}
+      <hemisphereLight args={["#f2f6ff", "#d8b48e", 1.15]} />
+      {/* key lớn mềm từ phía cửa sổ (không bóng) */}
+      <directionalLight position={B(b.x0 - 12, cy - 6, b.h + 4)} intensity={1.5} color="#fff6ea" />
+      {wins.map((ww, i) => (
+        <pointLight key={i} position={B(b.x0 + 1.4, (ww.y0 + ww.y1) / 2, (ww.z0 + ww.z1) / 2)} color="#f4f8ff" intensity={14} distance={18} decay={1.3} />
+      ))}
+      {/* fill trắng từ phía camera + nảy ấm từ sàn lên mặt */}
+      <directionalLight position={B(cx + 6, b.y0 - 10, b.h)} intensity={0.9} color="#fff4e6" />
+      <pointLight position={B(cx, cy - 2, 0.6)} color="#ffdcb4" intensity={5} distance={0} decay={1.0} />
+    </>
+  );
+};
+
+const FilmRoomLights = ({ hour, b, wins, lamps = [] }: { hour: CineSetHour; b: Bounds; wins: Win[]; lamps?: V3[] }) => {
   const s = CINE_SET_SUN[hour];
   const d = sunDir(s.elev, s.az);
   const night = hour === "night";

@@ -12,7 +12,7 @@ import {
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, R, rng, type V3 } from "../kit";
 import { SkyDome, sunDir } from "../gpu";
-import { CINE_PALETTE as P, GLOW, shade, wind as windAt, windNode, WIND } from "./style";
+import { CINE_PALETTE as P, GLOW, shade, useCineLook, wind as windAt, windNode, WIND } from "./style";
 import { cineMaterial } from "./materials";
 import { roundedBoxGeo, RoundedBox, RoundedCylinder } from "./shapes";
 import { leafSwayNode } from "./fx";
@@ -270,11 +270,13 @@ const YardLights = ({ hour }: { hour: CineSetHour }) => {
   const tgt = B(0, 0, 0);
   const span = 30;
   const lit = hour === "evening" || hour === "night";
+  // look "bright" (ban ngày): nắng dịu hơn, bóng mềm; trời + fill mạnh → bóng nhạt, màu sạch
+  const br = useCineLook() === "bright" && hour !== "night";
   return (
     <>
       <directionalLight
         position={[tgt[0] + d.x * 50, d.y * 50, tgt[2] + d.z * 50]}
-        intensity={s.power}
+        intensity={br ? s.power * 0.7 : s.power}
         color={s.color}
         castShadow
         shadow-mapSize={[4096, 4096]}
@@ -286,7 +288,7 @@ const YardLights = ({ hour }: { hour: CineSetHour }) => {
         shadow-camera-far={120}
         shadow-bias={-0.0003}
         shadow-normalBias={0.04}
-        shadow-radius={3}
+        shadow-radius={br ? 6 : 3}
         ref={(l: THREE.DirectionalLight | null) => {
           if (l) {
             l.target.position.set(...tgt);
@@ -294,9 +296,9 @@ const YardLights = ({ hour }: { hour: CineSetHour }) => {
           }
         }}
       />
-      <hemisphereLight args={[s.sky, s.ground, s.fill]} />
+      <hemisphereLight args={br ? ["#e8f1ff", "#c9b48a", Math.max(1.4, s.fill * 2.2)] : [s.sky, s.ground, s.fill]} />
       {/* fill dịu phía camera (không bóng) → mặt nhân vật/mặt tiền ngược sáng không đen */}
-      <directionalLight position={B(-20, -40, 14)} intensity={hour === "night" ? 0.25 : 0.55} color={hour === "night" ? "#8fa4e0" : "#ffe9d0"} />
+      <directionalLight position={B(-20, -40, 14)} intensity={br ? 1.1 : hour === "night" ? 0.25 : 0.55} color={hour === "night" ? "#8fa4e0" : "#ffe9d0"} />
       {lit && (
         <>
           <pointLight position={B(LAMP[0], LAMP[1] - 0.9, LAMP[2])} color={P.lamp} intensity={hour === "night" ? 70 : 45} distance={30} decay={1.7} />
