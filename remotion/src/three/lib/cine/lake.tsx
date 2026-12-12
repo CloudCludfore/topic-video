@@ -8,14 +8,14 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three/webgpu";
 import {
   attribute, cameraPosition, color, cos, exp, float, fog, length, mix, mx_noise_float, normalWorld, positionGeometry,
-  positionLocal, positionWorld, sin, smoothstep, uniform, uv, vec3,
+  positionLocal, positionWorld, smoothstep, uniform, uv, vec3,
 } from "three/tsl";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { B, R, rng, type V3 } from "../kit";
+import { B, rng, type V3 } from "../kit";
 import { SkyDome, sunDir } from "../gpu";
 import { shade, windNode, WIND } from "./style";
 import { leafSwayNode } from "./fx";
-import { causticsNode, cineShoreDist, cineWaterDepth, CineWater, type CineWaterShape } from "./water";
+import { causticsNode, cineShoreDist, cineWaterDepth, CineWater, waveSlopeNode, type CineWaterShape } from "./water";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type N = any;
@@ -27,7 +27,7 @@ const noRaycast = () => {};
 const LAKE: CineWaterShape = { at: [0, 12, 0], size: [56, 38], shape: "ellipse", depth: 3.2, bank: 6, wobble: 0.07 };
 const DECK_Z = 1.25;
 const PIER = { x0: -30, x1: -7, y: 8, w: 3.0 };
-const SUN = { elev: 11, az: 148, color: "#ffd9a8", power: 4.4 };
+const SUN = { elev: 11, az: 148, color: "#ffcf96", power: 6.0 };
 const TREES = [
   { at: [-21, 15] as [number, number], h: 17, lean: [0.42, 0.1] as [number, number], seed: 4, leaf: "#5b8c36" },
   { at: [-14, 26] as [number, number], h: 19, lean: [0.2, -0.32] as [number, number], seed: 9, leaf: "#4f8034" },
@@ -79,10 +79,16 @@ const groundZ = (x: number, y: number) => {
 // =====================================================================================================================
 const groundMat = once(() => {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 });
-  const z: N = positionWorld.y; // cao độ
-  const n1: N = mx_noise_float(vec3(bxN.mul(0.35), byN.mul(0.35), float(2))).mul(0.5).add(0.5);
-  const n2: N = mx_noise_float(vec3(bxN.mul(2.6), byN.mul(2.6), float(7))).mul(0.5).add(0.5);
-  const peb: N = smoothstep(0.55, 0.75, mx_noise_float(vec3(bxN.mul(5.5), byN.mul(5.5), float(3))).mul(0.5).add(0.5));
+  const z0: N = positionWorld.y; // cao độ thật
+  // khúc xạ giả: dưới mặt nước, lệch toạ độ tra cứu theo độ dốc sóng (cùng bộ sóng với CineWater) × độ sâu
+  const dep0: N = z0.negate().max(0);
+  const sl: N = waveSlopeNode(lT, lW, bxN, byN);
+  const kR: N = dep0.mul(0.9).min(1.6);
+  const bxR: N = bxN.add(sl.x.mul(kR)), byR: N = byN.add(sl.y.mul(kR));
+  const z: N = z0.add(sl.x.add(sl.y).mul(kR).mul(0.25).mul(smoothstep(0.02, 0.3, dep0)));
+  const n1: N = mx_noise_float(vec3(bxR.mul(0.35), byR.mul(0.35), float(2))).mul(0.5).add(0.5);
+  const n2: N = mx_noise_float(vec3(bxR.mul(2.6), byR.mul(2.6), float(7))).mul(0.5).add(0.5);
+  const peb: N = smoothstep(0.55, 0.75, mx_noise_float(vec3(bxR.mul(5.5), byR.mul(5.5), float(3))).mul(0.5).add(0.5));
   const sand = mix(color("#cbb48a"), color("#b59b72"), n2.mul(0.7));
   const wet = color("#7d6a4e");
   const gravel = mix(color("#8a8070"), color("#5d564c"), peb);
@@ -96,8 +102,12 @@ const groundMat = once(() => {
   c = mix(c, grass, smoothstep(0.55 + 0.0, 1.0, z.add(n1.sub(0.5).mul(0.5))));
   // caustics dưới nước: nhân vào màu (vật liệu vẫn chịu bóng → không sáng trong bóng), yếu dần theo độ sâu
   const under: N = smoothstep(-0.02, -0.25, z);
-  const ca: N = causticsNode(lT, bxN, byN, 1.1).mul(under).mul(exp(z.mul(0.45))).mul(1.3);
-  m.colorNode = c.mul(ca.add(1));
+  // mạnh nhất ở dải nông ven bờ (0.15…1.2 m), tắt dần xuống sâu; tra theo toạ độ đã khúc xạ → vệt sáng cũng lượn theo sóng
+  const shoreK: N = smoothstep(0.03, 0.3, dep0).mul(exp(dep0.mul(-0.75)));
+  const ca: N = causticsNode(lT, bxR, byR, 1.1).mul(under).mul(shoreK).mul(3.2);
+  // nhuộm theo độ sâu (Beer–Lambert một chiều, đỏ mất trước): đáy sâu xanh lạnh + tối, ven bờ gần như nguyên màu
+  const tint: N = exp(vec3(0.55, 0.22, 0.14).mul(dep0).negate());
+  m.colorNode = c.mul(ca.add(1)).mul(tint);
   // cát ướt ven bờ bóng hơn
   m.roughnessNode = mix(float(0.92), float(0.45), smoothstep(-0.35, -0.05, z).mul(smoothstep(0.3, 0.02, z)));
   return m;
@@ -333,7 +343,11 @@ const plankMat = once(() => {
   const n: N = mx_noise_float(positionWorld.mul(0.6)).mul(0.5).add(0.5);
   // gỗ bạc màu nắng mưa: xám nâu, chân cột sẫm + ướt dưới mép nước
   const wet: N = smoothstep(0.35, -0.1, positionWorld.y);
-  m.colorNode = mix(color("#8a7258"), color("#a8957a"), n).mul(g.mul(0.22).add(0.86)).mul(float(1).sub(wet.mul(0.45))).mul(vec3(attribute("itone", "float").mul(0.18).add(0.88)));
+  // vệt sáng hắt từ mặt nước lên chân cột (0…0.7 m trên mặt nước) + dưới nước; tra theo (x+z, cao độ) → lượn dọc thân cột
+  const hy: N = positionWorld.y;
+  const band: N = smoothstep(-0.6, -0.05, hy).mul(smoothstep(0.75, 0.05, hy));
+  const caP: N = causticsNode(lT, positionWorld.x.add(positionWorld.z).mul(0.8), hy.mul(2.2).sub(lT.mul(0.4)), 1.3).mul(band).mul(1.6);
+  m.colorNode = mix(color("#8a7258"), color("#a8957a"), n).mul(g.mul(0.22).add(0.86)).mul(float(1).sub(wet.mul(0.45))).mul(vec3(attribute("itone", "float").mul(0.18).add(0.88))).mul(caP.add(1));
   m.roughnessNode = mix(float(0.82), float(0.4), wet);
   return m;
 });
@@ -505,11 +519,39 @@ const LakeLights = () => {
           }
         }}
       />
-      <hemisphereLight args={["#b9cff0", "#6e7448", 0.85]} />
-      {/* fill phía camera: mặt nhân vật ngược nắng không đen */}
-      <directionalLight position={B(10, -40, 12)} intensity={0.9} color="#ffe6cc" />
+      {/* trời hắt lạnh, yếu → bóng dưới cầu/tán cây đen sâu, nắng ấm tách rõ */}
+      <hemisphereLight args={["#8fb4e8", "#3a4026", 0.42]} />
+      {/* fill phía camera: mặt nhân vật ngược nắng không đen (lạnh nhẹ) */}
+      <directionalLight position={B(10, -40, 12)} intensity={0.5} color="#dfe8ff" />
     </>
   );
+};
+
+/** trời buổi sáng tự dựng (thay SkyMesh: SkyMesh nắng thấp cho chân trời xám-be cháy → cả khung bạc). Dải màu theo độ cao
+ *  hướng nhìn: đỉnh xanh đậm → giữa xanh nhạt → chân trời ấm phía nắng / lạnh phía ngược; quầng + đĩa nắng. HDR vừa phải. */
+const LakeSky = () => {
+  const mesh = useMemo(() => {
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
+    const v: N = positionWorld.sub(cameraPosition).normalize();
+    const h: N = v.y;
+    const sd = sunDir(SUN.elev, SUN.az);
+    const s: N = v.dot(vec3(sd.x, sd.y, sd.z)).max(0);
+    const hor: N = mix(color("#a9c2dc"), color("#f0d9b6"), s.pow(3));
+    const mid: N = color("#6f9fd8");
+    const top: N = color("#2f62b4");
+    let c: N = mix(hor, mid, smoothstep(0.0, 0.18, h));
+    c = mix(c, top, smoothstep(0.18, 0.75, h));
+    c = mix(c, hor.mul(0.8), smoothstep(0.0, -0.08, h)); // dưới chân trời (hiếm thấy, sau hàng cây)
+    const glow: N = vec3(1.0, 0.78, 0.5).mul(s.pow(10).mul(0.35).add(s.pow(900).mul(12)));
+    m.colorNode = c.mul(0.82).add(glow);
+    m.fog = false;
+    const g = new THREE.Mesh(new THREE.SphereGeometry(110, 48, 24), m);
+    g.raycast = noRaycast;
+    g.renderOrder = -1;
+    g.frustumCulled = false;
+    return g;
+  }, []);
+  return <primitive object={mesh} />;
 };
 
 /** sương sớm: fogNode của scene (mọi vật liệu node) — dày theo khoảng cách, tắt nhanh theo độ cao, loang theo nhiễu trôi */
@@ -520,12 +562,13 @@ const useMist = (mist: number) => {
     const pw = positionWorld;
     const dist: N = length(pw.sub(cameraPosition));
     const n: N = mx_noise_float(vec3(pw.x.mul(0.06).add(lT.mul(0.05)), pw.y.mul(0.25), pw.z.mul(0.06).sub(lT.mul(0.03)))).mul(0.5).add(0.5);
-    const hgt: N = exp(pw.y.max(0).div(n.mul(1.3).add(0.7)).negate()); // dày nhất sát mặt nước, mỏng dần ~1.5 m
-    const near: N = smoothstep(8, 26, dist);
-    const veil: N = float(1).sub(exp(dist.mul(-0.009))); // khí quyển xa (sáng xanh nhạt)
-    const k: N = float(mist).mul(hgt.mul(near).mul(n.mul(0.7).add(0.3)).mul(0.4).add(veil.mul(0.18))).clamp(0, 0.6);
+    // dày nhất sát mặt nước (≈ 0.6 m), chỉ ở xa (> ~18 m): khung gần giữ đen sâu; khí quyển xa nhẹ, không phủ sữa
+    const hgt: N = exp(pw.y.max(0).div(n.mul(0.5).add(0.35)).negate());
+    const near: N = smoothstep(16, 40, dist);
+    const veil: N = float(1).sub(exp(dist.mul(-0.006))).mul(smoothstep(25, 70, dist));
+    const k: N = float(mist).mul(hgt.mul(near).mul(n.mul(0.8).add(0.2)).mul(0.5).add(veil.mul(0.22))).clamp(0, 0.55);
     const prev = (scene as unknown as { fogNode: N }).fogNode;
-    (scene as unknown as { fogNode: N }).fogNode = fog(color("#dfe3e6"), k);
+    (scene as unknown as { fogNode: N }).fogNode = fog(color("#cdd8e0"), k);
     return () => {
       (scene as unknown as { fogNode: N }).fogNode = prev ?? null;
     };
@@ -538,7 +581,7 @@ const shaftMat = once(() => {
   const across: N = smoothstep(0, 0.5, v.x).mul(smoothstep(1, 0.5, v.x));
   const along: N = smoothstep(0, 0.25, v.y).mul(smoothstep(1, 0.6, v.y));
   const flick: N = mx_noise_float(vec3(v.x.mul(3), v.y.mul(1.5), lT.mul(0.25))).mul(0.5).add(0.5);
-  m.colorNode = color("#ffe0ae").mul(0.22);
+  m.colorNode = color("#ffe0ae").mul(0.9);
   m.opacityNode = across.mul(along).mul(flick.mul(0.8).add(0.2)).mul(float(1).sub(exp(length(positionWorld.sub(cameraPosition)).mul(-0.08))));
   m.fog = false;
   return m;
@@ -629,33 +672,29 @@ export const FishingRod = ({ t, from, tip, bob }: { t: number; from: readonly [n
 /** Bờ hồ sáng sớm (chỉ look "cine"): hồ CineWater + đáy/đá/lau/lá súng/cầu gỗ/cây/hàng cây/trời/sương/tia nắng.
  *  mist 0…1.5 (sương sát mặt nước, 0 = tắt), shafts = độ mạnh tia nắng qua lá (0 = tắt), wind = gió chung,
  *  rings = điểm vòng gợn trên mặt nước (Blender x, y — vd CINE_LAKE.bobber), reflect/quality truyền cho CineWater. */
-export const CineLakeside = ({ t, wind = 0.6, mist = 1, shafts = 1, rings, reflect = 1, quality = 0.5, lotus = true, dbg }: {
-  t: number; wind?: number; mist?: number; shafts?: number; rings?: [number, number][]; reflect?: number; quality?: number; lotus?: boolean; dbg?: string;
+export const CineLakeside = ({ t, wind = 0.6, mist = 1, shafts = 1, rings, reflect = 1, quality = 0.5, lotus = true }: {
+  t: number; wind?: number; mist?: number; shafts?: number; rings?: [number, number][]; reflect?: number; quality?: number; lotus?: boolean;
 }) => {
   lT.value = t;
   lW.value = wind;
   useMist(mist);
   const sun = useMemo(() => ({ dir: sunDir(SUN.elev, SUN.az), color: SUN.color, power: 1.4 }), []);
-  const on = (k: string) => !dbg || dbg.includes(k);
   return (
     <>
-      {on("S") && <SkyDome elev={SUN.elev} az={SUN.az} haze={3.2} />}
+      <LakeSky />
       <LakeLights />
-      {on("G") && <Terrain />}
-      {on("K") && <Rocks />}
-      {on("R") && <Reeds />}
-      {on("L") && <LilyPads t={t} />}
+      <Terrain />
+      <Rocks />
+      <Reeds />
+      <LilyPads t={t} />
       {lotus && <Lotus at={[4.2, -2.2]} />}
       {lotus && <Lotus at={[9.2, 1.6]} />}
-      {on("P") && <Pier />}
-      {on("T") && TREES.map((tr, i) => <LakeTree key={i} {...tr} />)}
-      {on("X") && <TreeLine />}
-      {on("H") && <LightShaftsLeaves intensity={shafts} />}
-      {on("W") && <CineWater {...LAKE} t={t} wind={wind} reflect={reflect} quality={quality} sun={sun} rings={rings} shallow="#6fa890" deep="#1f4b55" clarity={1.3} />}
+      <Pier />
+      {TREES.map((tr, i) => <LakeTree key={i} {...tr} />)}
+      <TreeLine />
+      <LightShaftsLeaves intensity={shafts} />
+      <CineWater {...LAKE} t={t} wind={wind} reflect={reflect} quality={quality} sun={sun} rings={rings} shallow="#6fa890" deep="#1f4b55" clarity={1.3} />
     </>
   );
 };
 
-// keep tree-lean helpers deterministic
-void R;
-void sin;

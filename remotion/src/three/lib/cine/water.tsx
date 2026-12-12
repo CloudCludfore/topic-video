@@ -9,7 +9,7 @@ import { useMemo } from "react";
 import * as THREE from "three/webgpu";
 import {
   abs, atan, clamp, color, cos, exp, float, fwidth, length, max, mix, mx_noise_float, mx_worley_noise_vec2, normalize,
-  positionWorld, cameraPosition, pow, reflect as tslReflect, reflector, screenUV, sin, smoothstep, uniform, vec2, vec3, viewportSharedTexture,
+  positionLocal, positionWorld, cameraPosition, pow, reflect as tslReflect, reflector, screenUV, sin, smoothstep, uniform, vec2, vec3, viewportSharedTexture,
 } from "three/tsl";
 import { B } from "../kit";
 import { WIND } from "./style";
@@ -72,6 +72,27 @@ const DETAIL: [number, number, number][] = [
 ];
 const WA = Math.atan2(WIND.dir[1], WIND.dir[0]);
 
+/** Độ dốc mặt nước (Blender ∂z/∂x, ∂z/∂y) tại (bx, by): cùng bộ SWELL + 3 dải DETAIL lớn như CineWater (không lọc
+ *  footprint) → vật liệu đáy dùng để lệch toạ độ tra cứu (khúc xạ giả, không cần sao chép framebuffer). */
+export const waveSlopeNode = (tU: N, windU: N, bx: N, by: N) => {
+  let sx: N = float(0), sy: N = float(0);
+  const list: [number, number, number, N][] = [
+    ...SWELL.map((s) => [...s, windU.mul(0.6).add(0.4)] as [number, number, number, N]),
+    ...DETAIL.slice(0, 3).map((s) => [...s, windU] as [number, number, number, N]),
+  ];
+  for (const [da, lam, A, gn] of list) {
+    const a = WA + da;
+    const d = [Math.cos(a), Math.sin(a)];
+    const k = (Math.PI * 2) / lam;
+    const w = Math.sqrt(9.8 * k) * 0.42;
+    const ph: N = bx.mul(d[0] * k).add(by.mul(d[1] * k)).sub(tU.mul(w)).add(lam * 7.1);
+    const c: N = cos(ph).mul(gn.mul(A * k));
+    sx = sx.add(c.mul(d[0]));
+    sy = sy.add(c.mul(d[1]));
+  }
+  return vec2(sx, sy);
+};
+
 export type CineWaterProps = CineWaterShape & {
   t: number;
   /** màu nước nông / sâu (tán xạ trong thân nước) */
@@ -109,13 +130,35 @@ export const CineWater = (p: CineWaterProps) => {
     // vùng gió (mắt mèo): biên độ vân nhỏ đổi theo nhiễu trôi chậm
     const patch: N = mx_noise_float(vec3(bx.mul(0.09).sub(tU.mul(0.12 * WIND.dir[0])), by.mul(0.09).sub(tU.mul(0.12 * WIND.dir[1])), float(1.7))).mul(0.5).add(0.75);
     let sx: N = float(0), sy: N = float(0), crest: N = float(0);
+    const phase = (x: N, y: N, da: number, lam: number) => {
+      const a = WA + da;
+      const d = [Math.cos(a), Math.sin(a)];
+      const k = (Math.PI * 2) / lam;
+      const w = Math.sqrt(9.8 * k) * 0.42; // tần số góc (thu nhỏ cho thang cảnh)
+      return { ph: x.mul(d[0] * k).add(y.mul(d[1] * k)).sub(tU.mul(w)).add(lam * 7.1), d, k };
+    };
+    // dịch đỉnh (vertex): cùng bộ SWELL (+ 2 dải DETAIL lớn) → độ cao A·sin(ph), lệch ngang Gerstner nhỏ; tắt dần sát bờ
+    const swellGain: N = windU.mul(0.6).add(0.4);
+    let vDisp: N = vec3(0);
+    {
+      const c3 = B(p.at[0], p.at[1], p.at[2]);
+      const vx: N = positionLocal.x.add(c3[0]), vy: N = positionLocal.z.add(c3[2]).negate();
+      let hz: N = float(0), ox: N = float(0), oy: N = float(0);
+      const vlist: [number, number, number, N][] = [...SWELL.map((s) => [...s, swellGain] as [number, number, number, N]), ...DETAIL.slice(0, 2).map((s) => [...s, windU] as [number, number, number, N])];
+      for (const [da, lam, A, gn] of vlist) {
+        const { ph, d } = phase(vx, vy, da, lam);
+        const a: N = gn.mul(A);
+        hz = hz.add(sin(ph).mul(a));
+        const q: N = cos(ph).mul(a).mul(0.6); // Gerstner: dồn ngang về đỉnh
+        ox = ox.add(q.mul(d[0]));
+        oy = oy.add(q.mul(d[1]));
+      }
+      const fade: N = smoothstep(0.05, 0.8, depthNode(p, vx, vy));
+      vDisp = vec3(ox.mul(fade), hz.mul(fade), oy.mul(fade).negate());
+    }
     const band = (list: [number, number, number][], gain: N, filt: boolean) => {
       for (const [da, lam, A] of list) {
-        const a = WA + da;
-        const d = [Math.cos(a), Math.sin(a)];
-        const k = (Math.PI * 2) / lam;
-        const w = Math.sqrt(9.8 * k) * 0.42; // tần số góc (thu nhỏ cho thang cảnh)
-        const ph = bx.mul(d[0] * k).add(by.mul(d[1] * k)).sub(tU.mul(w)).add(lam * 7.1);
+        const { ph, d, k } = phase(bx, by, da, lam);
         let amp: N = gain.mul(A * k); // biên độ độ dốc
         if (filt) amp = amp.mul(smoothstep(3, 8, fp.reciprocal().mul(lam))); // bỏ dải nhỏ hơn ~4 điểm ảnh
         const c = cos(ph).mul(amp);
@@ -184,8 +227,10 @@ export const CineWater = (p: CineWaterProps) => {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true });
     m.colorNode = own.div(alpha);
     m.opacityNode = alpha;
+    m.positionNode = positionLocal.add(vDisp);
     const hx = p.size[0] / 2, hy = p.size[1] / 2;
-    const g = (p.shape === "rect" ? new THREE.PlaneGeometry(p.size[0] * 1.06, p.size[1] * 1.06) : new THREE.CircleGeometry(1, 96).scale(hx * 1.25, hy * 1.25, 1)).rotateX(-Math.PI / 2);
+    // lưới dày (đỉnh trong lòng hồ) để dịch đỉnh có tác dụng; CircleGeometry chỉ là quạt tâm–viền
+    const g = (p.shape === "rect" ? new THREE.PlaneGeometry(p.size[0] * 1.06, p.size[1] * 1.06, 160, 120) : new THREE.RingGeometry(0.0005, 1, 192, 140).scale(hx * 1.25, hy * 1.25, 1)).rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(...B(p.at[0], p.at[1], p.at[2]));
     mesh.raycast = noRaycast;
