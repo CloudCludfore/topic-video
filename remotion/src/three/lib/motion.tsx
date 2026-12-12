@@ -138,7 +138,7 @@ export const poseKeys = (t: number, k: [number, Pose | PoseName, Ease?][], e: Ea
 type Gesture0 =
   | "wave" | "cheer" | "point" | "pointUp" | "raiseHand" | "shrug" | "facepalm" | "think" | "clap" | "nod" | "headShake"
   | "laugh" | "jolt" | "cry" | "present" | "crossArms" | "handsOnHead" | "scared" | "sad" | "proud" | "bow" | "dance" | "stomp";
-/** Động tác diễn xuất v2 (có rung/thở phụ theo t, khuỷu tay + dáng bàn tay riêng, gợi ý biểu cảm cho CineActor roblox):
+/** Động tác diễn xuất v2 (có rung/thở phụ theo t, khuỷu tay + dáng bàn tay riêng, gợi ý biểu cảm cho nhân vật cine kiểu roblox):
  *  panic = hai tay ôm đầu hoảng loạn; palmFace = úp tay lên mặt; shiver = ôm người run cầm cập; jumpScare = giật nảy người
  *  rồi co rúm; slumpOnDesk = gục xuống bàn (khi ngồi); hooray = nhảy reo hai nắm tay; thinkChin = chống cằm suy nghĩ;
  *  nervousFidget = xoắn tay bồn chồn, liếc ngang. */
