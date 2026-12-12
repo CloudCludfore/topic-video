@@ -321,9 +321,199 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
       out.push(`khung bị che ${Math.round((100 * blocked) / (N * N))}%: ${who} cách camera < 1.6 — lùi / đổi góc camera`);
     }
     for (const m of out) console.log(`ROBO_CHECK ${id} t=${t.toFixed(2)}: ${m}`);
+    try {
+      for (const m of framing(scene, camera)) console.log(`ROBO_FRAME ${id} t=${t.toFixed(2)}: ${m}`);
+    } catch {
+      // kiểm bố cục chỉ là gợi ý: lỗi ở đây không được làm hỏng render thử
+    }
   });
   return null;
 };
+
+// ---------- kiểm bố cục khung (render thử): đầu bị cắt, người bị che, hai người chồng nhau trên màn hình, cỡ, mép ----------
+// Tính trong không gian màn hình (NDC −1…1) từ hộp đầu thật (mesh dưới khớp cổ, group đặt ở (0,4,0) của mọi loại Actor)
+// và hộp thân (trục đứng chân → đỉnh đầu, rộng ±1·scale theo trục phải camera). Che khuất: bắn tia camera → điểm mẫu
+// trên đầu + thân; trúng người khác / đồ vật trước khi tới điểm = bị che. In "ROBO_FRAME sNN t=…: <vấn đề> → <cách sửa>".
+type Fig = {
+  name: string; obj: THREE.Object3D; s: number; sit: boolean; x: number; z: number; y0: number; top: number; head: THREE.Box3;
+  body: Rect; headR: Rect; camD: number;
+};
+type Rect = { x0: number; x1: number; y0: number; y1: number };
+const clipR = (r: Rect): Rect => ({ x0: Math.max(-1, r.x0), x1: Math.min(1, r.x1), y0: Math.max(-1, r.y0), y1: Math.min(1, r.y1) });
+const areaR = (r: Rect) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
+const shownIn = (o: THREE.Object3D | null) => {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+};
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const opaqueHit = (h: THREE.Intersection) => {
+  const m = h.object as THREE.Mesh;
+  if (!m.isMesh || !m.visible) return false;
+  const mats = Array.isArray(m.material) ? m.material : [m.material];
+  return mats.some((x) => x && x.visible !== false && !(x.transparent && x.opacity < 0.5));
+};
+const ownerOf = (o: THREE.Object3D | null) => {
+  for (; o; o = o.parent) if (o.userData?.robo?.name) return o;
+  return null;
+};
+function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
+  camera.updateMatrixWorld();
+  const cam = camera as THREE.PerspectiveCamera;
+  const cp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  const inFront = (v: THREE.Vector3) => v.clone().applyMatrix4(camera.matrixWorldInverse).z < -(cam.near ?? 0.05);
+  const rectOf = (pts: THREE.Vector3[]): Rect | null => {
+    if (!pts.every(inFront)) return null;
+    const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (const v of pts) {
+      const n = v.clone().project(camera);
+      r.x0 = Math.min(r.x0, n.x); r.x1 = Math.max(r.x1, n.x); r.y0 = Math.min(r.y0, n.y); r.y1 = Math.max(r.y1, n.y);
+    }
+    return r;
+  };
+  const figs: Fig[] = [];
+  scene.traverse((o) => {
+    const r = o.userData?.robo;
+    if (r?.kind !== "actor" || !shownIn(o)) return;
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    o.getWorldPosition(p);
+    o.getWorldScale(sc);
+    const s = sc.y;
+    const y0 = p.y + (r.lift ?? 0) * s;
+    let neck: THREE.Object3D | null = null;
+    o.traverse((c) => {
+      if (!neck && c !== o && c.position.x === 0 && c.position.y === 4 && c.position.z === 0) neck = c;
+    });
+    const head = new THREE.Box3();
+    if (neck) {
+      const nk = new THREE.Vector3();
+      (neck as THREE.Object3D).getWorldPosition(nk);
+      (neck as THREE.Object3D).traverse((m) => {
+        if (!(m as THREE.Mesh).isMesh || !m.visible) return;
+        const b = new THREE.Box3().setFromObject(m);
+        if (b.isEmpty()) return;
+        const c = b.getCenter(new THREE.Vector3());
+        // bỏ tóc dài / áo choàng thả xuống dưới cổ: chỉ lấy khối quanh đầu
+        if (c.y < nk.y - 0.1 * s || Math.hypot(c.x - nk.x, c.z - nk.z) > 1.0 * s) return;
+        const sz = b.getSize(new THREE.Vector3());
+        if (Math.max(sz.x, sz.y, sz.z) > 2.0 * s) return;
+        // cắt hộp vào khối quanh đầu (tóc dài, nơ, mũ to không kéo hộp ra xa)
+        b.min.max(new THREE.Vector3(nk.x - 1.0 * s, nk.y - 0.2 * s, nk.z - 1.0 * s));
+        b.max.min(new THREE.Vector3(nk.x + 1.0 * s, nk.y + 2.4 * s, nk.z + 1.0 * s));
+        if (!b.isEmpty()) head.union(b);
+      });
+    }
+    if (head.isEmpty()) head.set(new THREE.Vector3(p.x - 0.7 * s, y0 + 4.1 * s, p.z - 0.7 * s), new THREE.Vector3(p.x + 0.7 * s, y0 + 5.5 * s, p.z + 0.7 * s));
+    const top = head.max.y;
+    // thân + hai tay (vai ±1.5, cánh tay rộng ~1): nửa bề ngang ≈ 1.6·scale theo trục phải camera
+    const hw = right.clone().multiplyScalar(1.6 * s);
+    const foot = new THREE.Vector3(p.x, y0, p.z);
+    const crown = new THREE.Vector3(p.x, top, p.z);
+    const col = rectOf([foot.clone().add(hw), foot.clone().sub(hw), crown.clone().add(hw), crown.clone().sub(hw)]);
+    const hb: THREE.Vector3[] = [];
+    for (let i = 0; i < 8; i++) hb.push(new THREE.Vector3(i & 1 ? head.max.x : head.min.x, i & 2 ? head.max.y : head.min.y, i & 4 ? head.max.z : head.min.z));
+    const headR = rectOf(hb);
+    if (!col || !headR) return; // camera ở giữa / sau người: phần kiểm chồng hình đã báo
+    const body: Rect = { x0: Math.min(col.x0, headR.x0), x1: Math.max(col.x1, headR.x1), y0: col.y0, y1: Math.max(col.y1, headR.y1) };
+    figs.push({ name: r.name, obj: o, s, sit: !!r.sit, x: p.x, z: p.z, y0, top, head, body, headR, camD: cp.distanceTo(head.getCenter(new THREE.Vector3())) });
+  });
+  const vis = figs.filter((f) => areaR(clipR(f.body)) > 0);
+  if (!vis.length) return [];
+  const out: string[] = [];
+  const at = (f: Fig) => `[${fmt(f.x)}, ${fmt(-f.z)}]`;
+  const hOf = (f: Fig) => (4.9 * f.s).toFixed(1);
+  // ---- đầu bị cắt ----
+  for (const f of vis) {
+    const H = f.headR;
+    const headFrac = (H.y1 - H.y0) / 2;
+    if (headFrac > 0.35) continue; // cận mặt cố ý
+    const cutTop = H.y1 > 1.0 && H.y0 < 1.0;
+    const outTop = H.y0 >= 1.0 && f.body.y0 < 0.9;
+    const cutSide = (H.x1 > 1.0 && H.x0 < 1.0) || (H.x0 < -1.0 && H.x1 > -1.0);
+    if (cutTop || outTop) {
+      const k = H.y1 > 0 ? H.y1 / 0.8 : 1.3;
+      const back = Math.max(0.5, f.camD * (k - 1));
+      out.push(`đầu ${f.name} ${outTop ? "nằm ngoài" : "bị cắt ở"} mép trên khung (đầu chỉ cao ${pct(headFrac)} khung, không phải cận mặt) → chừa khoảng trên đầu: frame(${at(f)}, ${hOf(f)}, {fill: 0.6}) / pushInFace(${at(f)}, {h: ${hOf(f)}}) nếu muốn cận, hoặc lùi camera ~${back.toFixed(1)} / hạ điểm nhìn g`);
+    } else if (cutSide) {
+      out.push(`đầu ${f.name} bị cắt ở mép ${H.x1 > 1 ? "phải" : "trái"} khung → đưa vào trong: frame(${at(f)}, ${hOf(f)}, {fill: 0.6, third: ${H.x1 > 1 ? 1 : -1}}) hoặc frameGroup([...các người]) nếu nhiều người`);
+    }
+  }
+  // ---- bị che (điểm mẫu đầu + thân) ----
+  const rc = new THREE.Raycaster();
+  for (const f of vis) {
+    const hc = f.head.getCenter(new THREE.Vector3());
+    const hh = f.head.max.y - f.head.min.y;
+    const side = right.clone().multiplyScalar(0.6 * f.s);
+    // đầu: 5 điểm (giữa, trên, trái, phải, dưới); thân: lưới 3 cột × 4 hàng từ đùi lên vai (ngồi: bỏ hàng đùi)
+    const pts: [THREE.Vector3, boolean][] = [
+      [hc, true], [hc.clone().setY(hc.y + hh * 0.25), true], [hc.clone().setY(hc.y - hh * 0.25), true],
+      [hc.clone().add(side.clone().multiplyScalar(0.7)), true], [hc.clone().sub(side.clone().multiplyScalar(0.7)), true],
+    ];
+    for (const yk of f.sit ? [2.6, 3.2, 3.7] : [1.4, 2.3, 3.0, 3.7])
+      for (const xk of [-1, 0, 1]) pts.push([new THREE.Vector3(f.x, f.y0 + yk * f.s, f.z).add(side.clone().multiplyScalar(xk)), false]);
+    let n = 0;
+    let hidden = 0;
+    let headHidden = 0;
+    const by: Record<string, number> = {};
+    for (const [v, isHead] of pts) {
+      if (!inFront(v)) continue;
+      const nd = v.clone().project(camera);
+      if (Math.abs(nd.x) > 1 || Math.abs(nd.y) > 1) continue;
+      n++;
+      const dir = v.clone().sub(cp);
+      const dist = dir.length();
+      rc.set(cp, dir.normalize());
+      rc.near = 0;
+      rc.far = Math.max(0, dist - 0.05);
+      const hit = rc.intersectObjects(scene.children, true).find(opaqueHit);
+      if (!hit) continue;
+      const own = ownerOf(hit.object);
+      if (own === f.obj) continue; // tay / tóc của chính mình
+      hidden++;
+      if (isHead) headHidden++;
+      const r = own?.userData?.robo;
+      const label = r ? (r.kind === "actor" ? `người ${r.name}` : r.name) : "vật không tên (tường/đồ đạc)";
+      by[label] = (by[label] ?? 0) + 1;
+    }
+    if (n >= 3 && (hidden / n > 0.4 || headHidden >= 3)) {
+      const who = Object.entries(by).sort((a, b) => b[1] - a[1])[0][0];
+      const isActor = who.startsWith("người ");
+      const fix = isActor
+        ? `cho hai người đứng cạnh nhau theo bề ngang khung: frameGroup([${at(f)}, …]) / twoShot(A, B) tự chọn góc không chồng; hoặc dời ${who.slice(6)} sang bên ≥ 2`
+        : `nâng camera (camZ) / đổi góc from, hoặc dời ${who} khỏi đường nhìn tới mặt`;
+      out.push(`${f.name} chỉ thấy ${pct(1 - hidden / n)} (bị ${who} che${headHidden ? ", che cả mặt" : ""}) → ${fix}`);
+    }
+  }
+  // ---- hai người chồng nhau trên màn hình ----
+  for (let i = 0; i < vis.length; i++) {
+    for (let j = i + 1; j < vis.length; j++) {
+      const a = clipR(vis[i].body);
+      const b = clipR(vis[j].body);
+      const inter = areaR({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), y0: Math.max(a.y0, b.y0), y1: Math.min(a.y1, b.y1) });
+      const k = inter / Math.max(1e-6, Math.min(areaR(a), areaR(b)));
+      if (k > 0.3) {
+        const [fr, bk] = vis[i].camD < vis[j].camD ? [vis[i], vis[j]] : [vis[j], vis[i]];
+        out.push(`${fr.name} (trước) và ${bk.name} (sau) chồng nhau ${pct(k)} trên màn hình → frameGroup([${at(fr)}, ${at(bk)}]) / twoShot(${at(fr)}, ${at(bk)}) cho hai người cạnh nhau, hoặc dời một người sang ngang khung ≥ ${(2.2 * Math.max(fr.s, bk.s)).toFixed(1)}`);
+      }
+    }
+  }
+  // ---- cỡ nhân vật chính (người chiếm khung cao nhất) ----
+  const main = [...vis].sort((a, b) => clipR(b.body).y1 - clipR(b.body).y0 - (clipR(a.body).y1 - clipR(a.body).y0))[0];
+  const mh = (main.body.y1 - main.body.y0) / 2;
+  const full = main.body.y0 >= -1 && main.body.y1 <= 1;
+  if (mh < 0.12)
+    out.push(`nhân vật chính ${main.name} chỉ cao ${pct(mh)} khung (quá nhỏ) → tiến lại: frame(${at(main)}, ${hOf(main)}, {fill: 0.6}) / dollyIn(${at(main)}, {h: ${hOf(main)}}), nhiều người: frameGroup([...])`);
+  else if (full && mh > 0.95)
+    out.push(`${main.name} cao ${pct(mh)} khung, chân và đầu sát mép → lùi: frame(${at(main)}, ${hOf(main)}, {fill: 0.75}), hoặc cắt hẳn thành trung cảnh/cận: pushInFace(${at(main)}, {h: ${hOf(main)}})`);
+  // ---- người nằm sát mép trái/phải ----
+  for (const f of vis) {
+    const cx = (f.body.x0 + f.body.x1) / 2;
+    if (Math.abs(cx) > 0.84 && Math.abs(cx) < 1.2)
+      out.push(`${f.name} nằm sát mép ${cx > 0 ? "phải" : "trái"} (tâm ở ${pct((cx + 1) / 2)} bề ngang) → đưa về đường 1/3: frame(${at(f)}, ${hOf(f)}, {third: ${cx > 0 ? 1 : -1}}) / frameGroup([...]), hoặc bỏ hẳn khỏi khung`);
+  }
+  return out;
+}
 
 export const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
   const frame = useCurrentFrame();

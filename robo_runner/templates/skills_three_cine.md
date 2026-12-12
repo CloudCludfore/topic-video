@@ -24,6 +24,10 @@ Rules that win over everything else:
   create a renderer, Canvas, pipeline or pass; never touch toneMapping, exposure, scene.environment or fog.
 - Camera: use a cine/camera.ts helper (dollyIn, pushInFace, overShoulder, twoShot, establishing, truck, orbitAround,
   crane, dollyZoom, whipPan…) or a Cam path like the samples. One move per shot, small handheld at most.
+- Framing: for 2–4 people in one shot use `frameGroup([A, B, …], {h, fill, from})`; it picks the camera side where
+  nobody blocks anybody and fits everyone with margin. Indoors wrap the cam in `safeCam(cam, {ceil, bounds, avoid})`
+  so it stays under the ceiling, inside the walls and out of furniture. After a test render read every
+  "! bố cục sNN …" line (head cut, blocked, overlap, too small, at the edge): each one names the fix; apply it.
 - Everything that moves is a pure function of t: no useFrame, Date, performance.now, Math.random, clocks or
   per-frame simulations.
 - Budget: a test render is ~10 s per shot. Plan from shotlist.md, API3D.md and the samples first; render all your

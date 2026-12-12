@@ -89,6 +89,9 @@ export default {
 - Sets light themselves (CineLivingRoom `hour`); no DayLights/NightLights, no extra key light. Place people/props on
   CINE_LIVING (seats.L/R, table, window) and CINE_TEA.
 - Camera: a cine/camera.ts helper (dollyIn, pushInFace, overShoulder, twoShot, establishing…) or a Cam path; one move.
+  2+ people in frame: `frameGroup([A, B, …], {h, fill, from})` picks a side where nobody blocks anybody; wrap indoor
+  cameras in `safeCam(cam, {ceil, bounds, avoid})`. The test render prints "! bố cục sNN …" lines (head cut, person
+  hidden, people overlapping, subject too small, at the edge) with the fix: apply every one before the next render.
 - Priority: (1) existing components, (2) compose existing components + style helpers (CINE_PALETTE, shade,
   cineMaterial, wind, hash1/pick), (3) only if unavoidable a small custom TSL material built with style.ts helpers
   (noiseNode, fbmNode, windNode, bumpNormal) inside useMemo — then write "hiệu ứng mới: …" in your progress note.

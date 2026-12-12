@@ -1760,6 +1760,8 @@ ok("Cinematic mode" in _brc and "cine_s01.tsx" in _brc and "$" not in _brc.repla
    "brief DIRECTOR cine phải có block Điện ảnh và thay hết biến")
 ok((_dc / "agents" / "samples" / "cine_s01.tsx").is_file() and (_dc / "agents" / "samples" / "cine_s02_roblox.tsx").is_file(),
    "mẫu shot cine phải chép vào agents/samples")
+ok("frameGroup" in _skc and "frameGroup" in _brc and "safeCam" in _skc,
+   "dặn agent cine phải có frameGroup (nhóm không che nhau) và safeCam (camera trong phòng)")
 ok("Cinematic mode" not in (_d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
    and not list((_d / "agents" / "samples").glob("cine_*")), "project webgpu không có block/mẫu cine")
 # render test / full bằng renderer giả (đúng định dạng dòng log của robo_render.mjs)

@@ -282,6 +282,146 @@ export function dollyZoom(at: Spot, o: ShotOpts & { fill?: number; d0?: number; 
 }
 
 // ======================================================================================================
+// nhóm 2–4 người: chọn phía camera để không ai đứng chắn ai, rồi đặt khung vừa cả nhóm (giải tích, từ vị trí)
+// ======================================================================================================
+
+export type GroupOpts = {
+  /** chiều cao từng người (một số cho tất cả, hoặc mảng theo thứ tự subjects); mặc định người lớn 4.9 */
+  h?: number | number[];
+  /** phần chiều cao khung cho người cao nhất (mặc định 0.55 = toàn thân có khoảng thở; 0.8 = trung cảnh, cắt gối) */
+  fill?: number;
+  /** góc ưa thích (độ, như frame: 0 = camera phía -Y); frameGroup thử from ± 0/20/40/60/90 và chọn góc ít chồng nhất */
+  from?: number;
+  /** chỉ thử các góc này (độ) thay vì quanh from */
+  tries?: number[];
+  /** tiêu cự mm (mặc định 28) */
+  lens?: number;
+  /** khoảng cách tối đa (vd. tới tường phòng): xa hơn thì giữ khoảng cách, mở lens rộng hơn cho vừa */
+  maxDist?: number;
+  /** độ cao camera (mặc định ngang ngực-mắt người cao nhất) */
+  camZ?: number;
+  /** -1/0/1: đặt cả nhóm lệch về đường 1/3 trái/giữa/phải */
+  third?: number;
+  /** đẩy vào chậm suốt shot, tỉ lệ khoảng cách (mặc định 0.1; 0 = đứng yên) */
+  push?: number;
+  aspect?: Aspect;
+  ease?: EaseName;
+  handheld?: number;
+};
+
+const hOfI = (o: GroupOpts, i: number) => (Array.isArray(o.h) ? o.h[i] ?? ADULT_H : o.h ?? ADULT_H);
+/** độ chồng ngang trên màn hình của nhóm khi camera ở góc az (0 = không ai che ai) */
+function groupOverlap(S: BV[], o: GroupOpts, az: number) {
+  const r = rightOf(az);
+  const xs = S.map((s, i) => ({ x: s[0] * r[0] + s[1] * r[1], w: 3.2 * (hOfI(o, i) / ADULT_H) }));
+  let k = 0;
+  for (let i = 0; i < xs.length; i++)
+    for (let j = i + 1; j < xs.length; j++) {
+      const need = (xs[i].w + xs[j].w) / 2;
+      k += Math.max(0, need - Math.abs(xs[i].x - xs[j].x)) / need;
+    }
+  return k;
+}
+
+/** Góc camera (độ) cho nhóm người: thử quanh from, chọn góc mà các người đứng cạnh nhau theo bề ngang khung (ít chồng nhất). */
+export function groupSide(subjects: Spot[], o: GroupOpts = {}): number {
+  const S = subjects.map(v3);
+  const base = o.from ?? 0;
+  const tries = o.tries ?? [0, 20, -20, 40, -40, 60, -60, 90, -90].map((d) => base + d);
+  let best = tries[0];
+  let bestScore = Infinity;
+  for (const az of tries) {
+    // lệch xa góc ưa thích bị trừ nhẹ: chỉ đổi góc khi thật sự bớt chồng
+    const score = groupOverlap(S, o, az) + 0.003 * Math.abs(az - base);
+    if (score < bestScore - 1e-6) {
+      bestScore = score;
+      best = az;
+    }
+  }
+  return best;
+}
+
+/** Khung cho 2–4 người: tự chọn phía camera (groupSide) để không ai chắn ai, vừa cả nhóm + lề, mắt ở đường 1/3 trên → Cam. */
+export function frameGroup(subjects: Spot[], o: GroupOpts = {}): Cam {
+  const S = subjects.map(v3);
+  if (!S.length) throw new Error("frameGroup: cần ít nhất một người");
+  const az = groupSide(subjects, o);
+  const dir = dirOf(az);
+  const r = rightOf(az);
+  const k = hw(o.aspect);
+  const hMax = Math.max(...S.map((_, i) => hOfI(o, i)));
+  const z0 = Math.min(...S.map((s) => s[2]));
+  // bề ngang nhóm theo trục phải của khung, và người đứng gần camera nhất (dương = về phía camera)
+  let x0 = Infinity, x1 = -Infinity, near = -Infinity;
+  const cx = S.reduce((a, s) => a + s[0], 0) / S.length;
+  const cy = S.reduce((a, s) => a + s[1], 0) / S.length;
+  S.forEach((s, i) => {
+    const w = 1.7 * (hOfI(o, i) / ADULT_H);
+    const x = (s[0] - cx) * r[0] + (s[1] - cy) * r[1];
+    x0 = Math.min(x0, x - w);
+    x1 = Math.max(x1, x + w);
+    near = Math.max(near, (s[0] - cx) * dir[0] + (s[1] - cy) * dir[1]);
+  });
+  let lens = clampLens(o.lens ?? 28);
+  const fill = o.fill ?? 0.55;
+  const xc = (x0 + x1) / 2;
+  // từng người phải vừa khung ở ĐÚNG độ sâu của họ (người gần camera lệch ngang chiếm góc lớn hơn): nửa khung ở khoảng
+  // cách D = 18·D/lens; người cao nhất vừa fill chiều cao ở độ sâu người gần nhất
+  const dAt = (l: number) => {
+    let d = ((hMax / fill) * l) / (36 * k) + Math.max(0, near);
+    S.forEach((s, i) => {
+      const w = 1.7 * (hOfI(o, i) / ADULT_H);
+      const x = (s[0] - cx) * r[0] + (s[1] - cy) * r[1];
+      const depth = (s[0] - cx) * dir[0] + (s[1] - cy) * dir[1];
+      d = Math.max(d, depth + ((Math.abs(x - xc) + w) * 1.12 * l) / 18);
+    });
+    return d;
+  };
+  let d = dAt(lens);
+  if (o.maxDist != null && d > o.maxDist) {
+    lens = clampLens((lens * (o.maxDist - Math.max(0, near))) / Math.max(0.5, d - Math.max(0, near)));
+    d = dAt(lens);
+  }
+  const frameH = (36 * k * d) / lens;
+  const frameW = frameH / k;
+  const mid: BV = [cx + r[0] * ((x0 + x1) / 2), cy + r[1] * ((x0 + x1) / 2), z0];
+  const g: BV = add([mid[0], mid[1], z0 + hMax * EYE - frameH / 6], r, (-(o.third ?? 0) * frameW) / 6);
+  const camZ = o.camZ ?? z0 + hMax * 0.8;
+  const p0 = add([mid[0], mid[1], camZ], dir, d);
+  const p1 = add([mid[0], mid[1], camZ], dir, d * (1 - (o.push ?? 0.1)));
+  return { p0, p1, g0: g, g1: g, lens, ease: o.ease ?? "inOut", ...(o.handheld ? { handheld: o.handheld } : {}) };
+}
+
+/** Gợi ý cảnh cho safeCam: trần, khung phòng [xmin, xmax, ymin, ymax], vật/người camera không được chui vào ([x, y, bán kính]). */
+export type SceneHints = { ceil?: number; bounds?: [number, number, number, number]; avoid?: [number, number, number][] };
+
+/** Giữ camera trong phòng: hạ dưới trần, kéo vào trong tường (lề 0.4), đẩy ra khỏi vật/người trong avoid — không đổi điểm nhìn. */
+export function safeCam(cam: Cam, s: SceneHints): Cam {
+  const fix = (p: BV): BV => {
+    let [x, y, z] = p;
+    if (s.ceil != null) z = Math.min(z, s.ceil - 0.5);
+    z = Math.max(0.3, z);
+    if (s.bounds) {
+      x = Math.min(s.bounds[1] - 0.4, Math.max(s.bounds[0] + 0.4, x));
+      y = Math.min(s.bounds[3] - 0.4, Math.max(s.bounds[2] + 0.4, y));
+    }
+    for (const [ax, ay, ar] of s.avoid ?? []) {
+      const dx = x - ax, dy = y - ay, dd = Math.hypot(dx, dy);
+      if (dd < ar) {
+        const k = dd > 1e-4 ? ar / dd : 0;
+        [x, y] = dd > 1e-4 ? [ax + dx * k, ay + dy * k] : [ax, ay - ar];
+      }
+    }
+    return [x, y, z];
+  };
+  const out = { ...cam } as Cam & { p0?: BV; p1?: BV; path?: CamKey[] };
+  if (out.p0) out.p0 = fix(out.p0 as BV);
+  if (out.p1) out.p1 = fix(out.p1 as BV);
+  if (out.path) out.path = out.path.map((k) => ({ ...k, p: fix(k.p) }));
+  return out;
+}
+
+// ======================================================================================================
 // engine: tính tư thế camera cho Cam (dùng trong CameraRig). Shot không cần gọi trực tiếp.
 // ======================================================================================================
 

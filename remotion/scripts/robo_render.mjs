@@ -252,7 +252,10 @@ const onBrowserLog = (log) => {
   if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
   const c = /ROBO_CHECK (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
   if (c) (checks[c[1]] ??= []).push(`${c[2]} ${c[3]}`);
+  const f = /ROBO_FRAME (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
+  if (f) (frames[f[1]] ??= []).push(`${f[2]}: ${f[3]}`);
 };
+const frames = {}; // shot → cảnh báo bố cục khung (đầu bị cắt, bị che, chồng nhau trên màn hình, cỡ, mép)
 const ffmpeg = process.env.FFMPEG_EXE || "ffmpeg";
 // ---------- gợi ý sửa kèm lỗi (agent đọc là sửa được ngay, không phải đoán) ----------
 let exportNames = null; // tên export của @robo3d (đọc lười từ src/three/lib)
@@ -505,6 +508,7 @@ if (mode === "test") {
     else {
       say(`rendered ${id}`);
       for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
+      for (const w of [...new Set(frames[id] ?? [])].slice(0, 8)) say(`  ! bố cục ${id} ${w}`);
       for (const w of driftFor(id, style)) say(`  ! lệch tông ${id}: ${w}`);
       if (agentOut) {
         const left = LIMIT - (counts[id] ?? 0);

@@ -5,6 +5,12 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — CINE_FRAMING: bố cục khung hình cho agent cảnh cine
+- `lib/cine/camera.ts`: `groupSide` (chọn góc camera để 2–4 người không che nhau), `frameGroup` (vừa cả nhóm, mắt ở 1/3 trên, `maxDist` mở lens khi sát tường), `safeCam` (dưới trần, trong tường, tránh vật/người).
+- `Engine.tsx` `framing()`: khi render thử in `ROBO_FRAME sNN t=…` (đầu bị cắt, bị che, hai người chồng nhau trên màn hình, nhân vật chính quá nhỏ, sát mép), mỗi dòng kèm cách sửa; `robo_render.mjs` in thành `! bố cục …`.
+- Hướng dẫn: skills_three_cine.md, three/brief_common.md, director_three.md, `_cine_block` (pipeline.py) bắt dùng frame/frameGroup/twoShot + safeCam và sửa hết cảnh báo bố cục. Test 486 OK, tsc sạch.
+- Trước/sau: `E:/Projects/robo-videos/cine_frame_t/agents/out_frame/montage_before_after.jpg` (s01, s10, s11, s12). Hồi quy: cine_reg s01 ở 50 % có md5 giống hệt bản gốc (19a99c10…).
+
 ## 2026-12-12 — Mode "three.js Điện ảnh" hoàn chỉnh + Short thật đầu tiên
 - Gộp vào `feature/cine-mode` (agent CLIProxy, mỗi agent một worktree `E:/Projects/tv_wt/*`): CINE_PIPE (engine `three_cine` trong form/runner, catalogue/SKILLS/DIRECTOR cine, series in `<CineActor style="roblox">`, test 485 OK), CINE_CAST (Roblox là mặc định, tóc/đường may/tay/khẩu hình/biểu cảm), CINE_SETS (CineBedroom/Classroom/Kitchen), CINE_FX2 (Rain, Snow, FallingLeaves, Candles, Fire, MagicSwirl, Fireflies, ScreenGlow, CloudShadows, Smoke, WindowRain, CineConfetti), CINE_YARD (CineYard ngoài trời). Hồi quy: webgpu s10 và mẫu toon md5 giống hệt.
 - Short thật `nha_tun_dien_anh_thu` (Nhà Tũn tập 7, 40 s, auto): tổng ~63 phút — ý tưởng 1,3 phút, kịch bản 1,3, TTS 0,3, DIRECTOR 8,8, agent cảnh 41,7 (4 agent: 20–42 phút, 46–62 lượt), render thử 2, full 3,4, SOUND 2,6, ghép 0,3, publish 1. mp4 40,1 s.

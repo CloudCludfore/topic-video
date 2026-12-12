@@ -26,6 +26,10 @@ You may create/edit ONLY: shotlist.md, three/cast.tsx, agents/brief_common.md, a
 - Acting: each row says who speaks when (from the sentence timings) and what every visible character DOES, as
   `act` moves from API3D.md (motion section): walk/run paths with coordinates, talk, wave, shrug, jolt, laugh, nod…
   No character stands frozen in a shot. Place characters at least 1.5 apart (children 1.2) and never inside furniture.
+  Framing: people sharing a shot stand side by side across the frame as seen from that row's camera (never one
+  directly behind another), heads fully inside the frame with headroom, the main character at least ~35 % of frame
+  height, nobody cut by the frame edge. In cine mode write group shots as frameGroup([...]) and keep cameras inside
+  the room (safeCam). Test renders print "! bố cục sNN …" lines with the fix; scene agents must clear them.
 - A sets section: each place built once with concrete helpers and coordinates (Room size/colours, furniture with
   `at`, windows, lights day/night) so every agent builds the same place the same way.
 - A table `| # | t (s) | Lời | Bối cảnh / hành động | Camera (p0 → p1, target, lens) |` with rows numbered 1, 2, 3, …
