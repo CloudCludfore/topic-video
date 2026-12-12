@@ -5,6 +5,13 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — Nước điện ảnh + DOF + bờ hồ (agent CINE_LAKE); sự cố ổ C/Docker
+- `lib/cine/water.tsx` `CineWater`: reflector phẳng (TSL `reflector()`, render mới mỗi khung), fresnel Schlick, màu theo độ sâu, gợn sóng normal + dải chi tiết, lấp lánh, bọt mép, vòng gợn, caustics sin; nhìn xuyên bằng alpha (bỏ viewportSharedTexture vì treo render). `quality=0` tắt reflector.
+- DOF: `Cam.focus`/`aperture` (shot.ts) → `camera.userData.roboDof` → EngineGPU dựng pipeline DOF riêng chỉ khi có focus (blur theo depth tự viết, không halo). Lý do DOF cũ ra một màu: DepthOfFieldNode lấy kích thước từ texture 1×1 ở khung đầu.
+- `lib/cine/lake.tsx` `CineLakeside`, `CINE_LAKE`, `FishingRod`. Mẫu: `robo_runner/templates/three/cine_sample/s03_lake.tsx`. 181 khung = 44 s (0,24 s/khung). Shot không có focus giữ nguyên md5.
+- Còn yếu: hình hơi bệt sữa/thiếu tương phản, mặt nước không nhấp nhô hình học, đáy không bị khúc xạ lệch, caustics/tia sáng khó thấy ở cự ly xa; còn prop `dbg` và `void R; void sin;` trong lake.tsx.
+- Sự cố: ổ C đầy (0 GB) vì 139 profile Chrome (~5 GB) do agent CLIProxy render thử để lại (TEMP mặc định ở C) → Docker (ổ WSL ở C) treo → CLIProxy treo. Đã xoá profile cũ, khởi động lại Docker; script agent (`scratchpad/cine_agent.sh`) giờ đặt TEMP ở `E:/Projects/robo-videos/.tmp/agent_<tên>` và dọn khi xong. `~/.claude/projects` chiếm 4,8 GB trên C.
+
 ## 2026-12-12 — CINE_FRAMING: bố cục khung hình cho agent cảnh cine
 - `lib/cine/camera.ts`: `groupSide` (chọn góc camera để 2–4 người không che nhau), `frameGroup` (vừa cả nhóm, mắt ở 1/3 trên, `maxDist` mở lens khi sát tường), `safeCam` (dưới trần, trong tường, tránh vật/người).
 - `Engine.tsx` `framing()`: khi render thử in `ROBO_FRAME sNN t=…` (đầu bị cắt, bị che, hai người chồng nhau trên màn hình, nhân vật chính quá nhỏ, sát mép), mỗi dòng kèm cách sửa; `robo_render.mjs` in thành `! bố cục …`.
