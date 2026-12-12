@@ -6,10 +6,26 @@
 import { useMemo } from "react";
 import * as THREE from "three/webgpu";
 import {
-  abs, attribute, cameraFar, cameraNear, cameraPosition, clamp, perspectiveDepthToViewZ, positionView, viewportDepthTexture, exp, faceDirection, float, fract, hash, instanceIndex, materialColor, max, min, mix,
+  abs, attribute, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, screenCoordinate, screenSize, perspectiveDepthToViewZ, positionView, viewportDepthTexture, exp, faceDirection, float, fract, hash, instanceIndex, materialColor, max, min, mix,
   modelWorldMatrix, normalize, positionGeometry, positionWorld, pow, sin, smoothstep, transformNormalToView, uniform, uv,
-  varying, vec2, vec3, vec4,
+  varying, vec2, vec3, vec4, mrt,
 } from "three/tsl";
+/** Hiệu ứng cộng sáng (khối nắng, bụi) KHÔNG được ghi đè MRT "normal" của pass cine: SSAO đọc normal đó → pháp tuyến mặt
+ *  sau của hộp khối nắng tạo dải hạt AO xiên trên nhân vật/bàn (thủ phạm của "dải mờ trước mặt"). three r187 lấy chế độ
+ *  blend theo MRT của PASS (không theo mrtNode của vật liệu) → đặt normal của pass sang MaterialBlending: vật đục (không
+ *  blend) và vật trong suốt ghi normal alpha 1 vẫn ghi đè như cũ; hiệu ứng ghi vec4(0) (alpha 0, SrcAlpha·0 + dst) → giữ nguyên. */
+const FX_MRT = mrt({ normal: vec4(0) });
+const MAT_BLEND = new THREE.BlendMode(THREE.MaterialBlending);
+const fxMrt = (m: THREE.NodeMaterial) => {
+  const base = m.setup.bind(m);
+  (m as unknown as { setup: (b: N) => unknown }).setup = (b: N) => {
+    const pm = b.renderer.getMRT();
+    const has = !!pm && pm.has("normal");
+    if (has && pm.getBlendMode("normal").blending !== THREE.MaterialBlending) pm.setBlendMode("normal", MAT_BLEND);
+    m.mrtNode = has ? FX_MRT : null;
+    return base(b);
+  };
+};
 import { B, rng, type V3 } from "../kit";
 import { sunDir } from "../gpu";
 import { CINE_PALETTE as P, CINE_SUN, WIND, fbmNode, noiseNode, windGustNode, windNode, type CineHour } from "./style";
@@ -175,16 +191,19 @@ const slab = (c: N, d: N, lo: N, hi: N) => {
   return { near: max(max(tn.x, tn.y), tn.z), far: min(min(tf.x, tf.y), tf.z) };
 };
 
-const roomBox = (b = CINE_LIVING.bounds) => ({
-  lo: new THREE.Vector3(b.x0, 0, -b.y1),
-  hi: new THREE.Vector3(b.x1, b.h, -b.y0),
-});
-
 const useBeam = (hour: CineHour, win: Win, inset: readonly [number, number]) =>
   useMemo(() => beamFrame(hour, win, inset), [hour, win, inset[0], inset[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
-/** Tia nắng thể tích qua ô cửa sổ (rẻ: một lăng trụ cộng sáng, 8 mẫu dọc tia theo phép giao hộp giải tích, cắt theo
- *  tường/sàn phòng, có bóng khung cửa, vân nhiễu trôi theo gió). intensity ~0.2…0.6; inset = phần ô cửa có nắng. */
+/** Nhiễu interleaved-gradient theo toạ độ điểm ảnh (tất định, không nhấp nháy giữa các khung). */
+const ignNode = () => {
+  const px = screenCoordinate.xy.floor();
+  return fract(fract(px.x.mul(0.06711056).add(px.y.mul(0.00583715))).mul(52.9829189));
+};
+
+/** Tia nắng thể tích qua ô cửa sổ: lăng trụ cộng sáng, 12 mẫu dọc tia (lệch theo nhiễu điểm ảnh → không sọc) trong đoạn
+ *  giao hộp giải tích, cắt theo độ sâu cảnh (vật trước/trong khối che đúng). Không cắt theo hộp phòng: tường/sàn đã có
+ *  trong độ sâu cảnh, còn hộp phòng gán cứng theo một set thì sai với set khác (mặt cắt thẳng giữa phòng). Mọi biên mềm:
+ *  mép ô cửa (mặt nạ rộng), sát cửa sổ, gần camera, dưới sàn. intensity ~0.2…0.6; inset = phần ô cửa có nắng. */
 export const LightShafts = ({ t, hour = "morning", window: win = CINE_LIVING.window, intensity = 0.35, inset = [0, 1] }: {
   t: number; hour?: CineHour; window?: Win; intensity?: number; inset?: readonly [number, number];
 }) => {
@@ -196,33 +215,47 @@ export const LightShafts = ({ t, hour = "morning", window: win = CINE_LIVING.win
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide, blending: THREE.AdditiveBlending });
     const Minv = uniform(beam.Minv);
     const o = uniform(beam.o);
-    const room = roomBox();
     const cam = cameraPosition;
     const dir = normalize(positionWorld.sub(cam));
     const qc = Minv.mul(cam.sub(o));
     const qd = Minv.mul(dir);
     const inBeam = slab(qc, qd, vec3(0), vec3(1));
-    const inRoom = slab(cam, dir, vec3(room.lo.x, room.lo.y, room.lo.z), vec3(room.hi.x, room.hi.y, room.hi.z));
-    // cắt tia ở bề mặt cảnh (độ sâu khung hiện tại): sofa/cây/nhân vật trong khối nắng không bị "xuyên" sương
+    // khoảng cách tới bề mặt cảnh dọc tia (độ sâu khung hiện tại → viewZ → theo tỉ lệ dọc tia)
     const sceneZ = perspectiveDepthToViewZ(viewportDepthTexture().x, cameraNear, cameraFar);
     const tScene = positionWorld.sub(cam).length().mul(sceneZ.div(positionView.z));
-    const t0 = max(max(inBeam.near, inRoom.near), 0);
-    const t1 = min(min(inBeam.far, inRoom.far), tScene);
+    const t0 = max(inBeam.near, 0);
+    const t1 = min(inBeam.far, tScene);
     const len = max(t1.sub(t0), 0);
-    const STEPS = 8;
+    const STEPS = 12;
+    const jit = ignNode();
     let acc: N = float(0);
     for (let i = 0; i < STEPS; i++) {
-      const tt = t0.add(len.mul((i + 0.5) / STEPS));
+      const tt = t0.add(len.mul(jit.add(i).div(STEPS)));
       const q = qc.add(qd.mul(tt));
       const wp = cam.add(dir.mul(tt));
       const drift = wp.sub(WIND3.mul(tU.mul(0.12)));
-      const n = fbmNode(drift, 1.6, 3).mul(0.5).add(0.5);
-      const dens = beamMask(q.x, q.y, beam.fr, 0.05).mul(mix(float(1), float(0.35), q.z)).mul(n.mul(0.7).add(0.45));
+      const n = fbmNode(drift, 1.3, 3).mul(0.5).add(0.5);
+      const dens = beamMask(q.x, q.y, beam.fr, 0.16)
+        .mul(smoothstep(0, 0.06, q.z)) // sát ô cửa: hiện dần, không có mặt phẳng ở khung cửa
+        .mul(smoothstep(0.98, 0.7, q.z)) // cuối khối
+        .mul(mix(float(1), float(0.3), q.z))
+        .mul(smoothstep(0.25, 1.6, tt)) // sát camera: không có lớp sương dán vào ống kính
+        .mul(smoothstep(-0.05, 0.25, wp.y)) // dưới sàn
+        // sát bề mặt cảnh (mặt/người/bàn đứng trong khối): lớp không khí mỏng ngay trước bề mặt không cộng sáng →
+        // mép khối cắt ngang nhân vật không còn thành dải mờ trước mặt; sàn xa vẫn giữ quầng (đoạn tia dài)
+        .mul(smoothstep(0.05, 0.9, tScene.sub(tt)))
+        .mul(n.mul(0.6).add(0.4));
       acc = acc.add(dens);
     }
-    const amt = acc.mul(len.div(STEPS)).mul(intensity * 0.3);
+    // bề mặt nằm GIỮA khối (người/bàn đứng trong nắng: bản thân đã được nắng chiếu) → gần như không cộng quầng không khí,
+    // chỉ tia đi hết khối (tới sàn cuối khối / xuyên qua) mới thấy cột nắng → mặt nhân vật không bao giờ bị phủ dải mờ
+    const frac = t1.sub(inBeam.near).div(max(inBeam.far.sub(inBeam.near), 1e-3)).clamp(0, 1);
+    const through = mix(float(0.12), float(1), smoothstep(0.4, 0.92, frac));
+    const amt = acc.mul(len.div(STEPS)).mul(through).mul(intensity * 0.26);
     const sun = new THREE.Color(beam.color);
-    m.colorNode = vec3(sun.r, sun.g, sun.b).mul(float(1).sub(exp(amt.negate()))).mul(1.6);
+    // bão hoà mềm và có trần: không bao giờ thành lớp sữa phẳng che mặt nhân vật
+    m.colorNode = vec3(sun.r, sun.g, sun.b).mul(float(1).sub(exp(amt.negate())).mul(0.9));
+    fxMrt(m);
     const mesh = new THREE.Mesh(g, m);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(beam.m4);
@@ -236,9 +269,13 @@ export const LightShafts = ({ t, hour = "morning", window: win = CINE_LIVING.win
 };
 
 /** Bụi lơ lửng chỉ thấy trong khối nắng: count hạt (một draw call sprite instanced), trôi theo gió chung + lắc Brown
- *  chậm (tổng sin có seed), quấn vòng trong khối và mờ dần ở mép → không bao giờ "bật" ra. size = cỡ hạt (Blender). */
-export const Dust = ({ t, hour = "morning", window: win = CINE_LIVING.window, count = 520, size = 0.06, brightness = 1.6, inset = [0, 1], seed = 1 }: {
+ *  chậm (tổng sin có seed), quấn vòng trong khối và mờ dần ở mép → không bao giờ "bật" ra. size = cỡ hạt (Blender);
+ *  cỡ trên màn hình kẹp trong [minPx, maxPx] điểm ảnh (hạt xa không thành 1 ô vuông; phóng to thì giảm sáng theo diện
+ *  tích → năng lượng giữ nguyên), sprite tròn mờ dần theo bán kính. */
+export const Dust = ({ t, hour = "morning", window: win = CINE_LIVING.window, count = 200, size = 0.035, brightness = 1, inset = [0, 1], seed = 1,
+  minPx = 3, maxPx = 7 }: {
   t: number; hour?: CineHour; window?: Win; count?: number; size?: number; brightness?: number; inset?: readonly [number, number]; seed?: number;
+  minPx?: number; maxPx?: number;
 }) => {
   const tU = useTime(t);
   const beam = useBeam(hour, win, inset);
@@ -263,24 +300,36 @@ export const Dust = ({ t, hour = "morning", window: win = CINE_LIVING.window, co
     const q = fract(base.add(Minv.mul(brown.add(wdrift))));
     const wp = o.add(M.mul(q));
     m.positionNode = wp;
-    const room = roomBox();
-    const inside = smoothstep(room.lo.y + 0.02, room.lo.y + 0.25, wp.y).mul(smoothstep(room.lo.z, room.lo.z + 0.3, wp.z)).mul(smoothstep(-room.hi.x, -room.hi.x + 0.3, wp.x.negate()));
-    const wrapFade = smoothstep(0, 0.07, q.z).mul(smoothstep(0, 0.07, float(1).sub(q.z)));
+    // cỡ trên màn hình (điểm ảnh) = s·P11·H / (2d); kẹp rồi đổi lại ra cỡ thế giới
+    const d = wp.sub(cameraPosition).length().max(0.05);
+    const p11: N = (cameraProjectionMatrix as N).element(1).y;
+    const toPx: N = p11.mul(screenSize.y).div(d.mul(2));
+    const s0 = h(18).mul(0.8).add(0.6).mul(size);
+    const px0: N = s0.mul(toPx);
+    const px: N = clamp(px0, minPx, maxPx);
+    m.scaleNode = vec2(px.div(toPx));
+    const energy = px0.div(px).pow(2).min(1); // hạt nhỏ hơn minPx: to ra nhưng tối đi theo diện tích
+    const inside = smoothstep(0.05, 0.3, wp.y);
+    const wrapFade = smoothstep(0, 0.08, q.z).mul(smoothstep(0, 0.08, float(1).sub(q.z)));
     const twinkle = sin(tU.mul(f(16).mul(4)).add(ph(17))).mul(0.5).add(0.5);
-    const vis = varying(beamMask(q.x, q.y, beam.fr, 0.05).mul(inside).mul(wrapFade).mul(mix(float(1), float(0.5), q.z)).mul(twinkle.mul(0.75).add(0.25)));
-    m.scaleNode = vec2(h(18).mul(0.8).add(0.6).mul(size));
-    const r = uv().sub(0.5).length().mul(2);
-    const dot = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2);
+    const near = smoothstep(0.4, 1.5, d); // hạt sát ống kính: không thành đốm to
+    const vis = varying(beamMask(q.x, q.y, beam.fr, 0.12).mul(inside).mul(wrapFade).mul(near).mul(energy)
+      .mul(mix(float(1), float(0.5), q.z)).mul(twinkle.mul(0.7).add(0.3)));
+    // đốm tròn: gauss theo bán kính, về 0 trước mép quad (không thấy cạnh vuông)
+    const c2: N = uv().sub(0.5).mul(2);
+    const r2: N = c2.dot(c2);
+    const spot = exp(r2.mul(-4.5)).sub(0.011).max(0).mul(1.012);
     const sun = new THREE.Color(beam.color);
-    m.colorNode = vec3(sun.r, sun.g, sun.b).mul(2.2 * brightness);
-    m.opacityNode = dot.mul(vis);
+    m.colorNode = vec3(sun.r, sun.g, sun.b).mul(1.4 * brightness);
+    m.opacityNode = spot.mul(vis);
+    fxMrt(m);
     const s = new THREE.Sprite(m);
     s.count = count;
     s.frustumCulled = false;
     s.renderOrder = 11;
     s.raycast = noRaycast;
     return s;
-  }, [beam, count, size, brightness, seed, tU]);
+  }, [beam, count, size, brightness, seed, tU, minPx, maxPx]);
   return <primitive object={sprite} />;
 };
 
