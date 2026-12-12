@@ -13,7 +13,7 @@ import { ThreeWebGPUCanvas } from "@remotion/three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three/webgpu";
-import { clamp, diffuseColor, dot, float, hash, length, luminance, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, pow, renderOutput, screenCoordinate, screenUV, select, smoothstep, toneMapping, uniform, vec2, vec3, vec4 } from "three/tsl";
+import { cameraFar, cameraNear, clamp, diffuseColor, perspectiveDepthToViewZ, screenSize, dot, float, hash, length, luminance, materialColor, materialEmissive, materialRoughness, mix, mrt, mx_fractal_noise_float, mx_noise_float, normalView, output, pass, positionLocal, positionWorld, pow, renderOutput, screenCoordinate, screenUV, select, smoothstep, toneMapping, uniform, vec2, vec3, vec4 } from "three/tsl";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -113,7 +113,9 @@ const prepMaterial = (m: THREE.Material) => {
 // trong phòng thay vì bạc sang vàng-trắng như ACES) → chỉnh màu trong miền hiển thị → vignette → hạt phim. Code tự viết.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type N = any;
-const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N) => {
+/** Uniform DOF của look "cine" (đặt mỗi khung từ camera.userData.roboDof). */
+type DofU = { dist: N; range: N; bokeh: N };
+const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, bgFlag: N, frameU: N, dofU?: DofU) => {
   const L = CINE_LOOK;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFShadowMap;
@@ -127,8 +129,37 @@ const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE
   aoN.thickness.value = 1.5;
   aoN.distanceExponent.value = 1.4;
   aoN.scale.value = 1.15;
-  const lit = vec4(vec3(col.rgb).mul(mix(float(1), aoN.getTextureNode().r, float(L.aoMix))), float(1));
-  const hdr = lit.add(bloom(lit, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
+  const aoT = aoN.getTextureNode();
+  const lit = vec4(vec3(col.rgb).mul(mix(float(1), aoT.r, float(L.aoMix))), float(1));
+  const hdr0 = lit.add(bloom(lit, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
+  // DOF (chỉ khi shot có focus): gom mẫu đĩa (góc vàng) trên màu của pass, bán kính theo CoC từ viewZ thật của depth.
+  // Không dùng DepthOfFieldNode của three: nó lấy kích thước từ RTT đầu vào (khung đầu tab = 1×1) → cả khung một màu.
+  // Mẫu chỉ được góp khi CoC của chính nó phủ tới (hoặc nằm sau tâm) → vật nét không loang quầng lên nền nhoè.
+  let hdr: N = hdr0;
+  if (dofU) {
+    // near/far của camera cảnh (cameraNear/cameraFar trong pass hậu kỳ là của camera quad toàn màn → z sai)
+    const pc = camera as THREE.PerspectiveCamera;
+    const zAt = (uv: N): N => perspectiveDepthToViewZ(depth.sample(uv).r, float(pc.near), float(pc.far)).negate();
+    const cocAt = (z: N): N => smoothstep(0, dofU.range, z.sub(dofU.dist).abs());
+    const z0: N = zAt(screenUV);
+    const c0: N = cocAt(z0);
+    const asp: N = vec2(screenSize.y.div(screenSize.x), 1);
+    const R: N = c0.mul(dofU.bokeh);
+    const litAt = (uv: N): N => vec3(col.sample(uv).rgb).mul(mix(float(1), aoT.sample(uv).r, float(L.aoMix)));
+    let acc: N = vec3(lit.rgb);
+    let ws: N = float(1);
+    const TAPS = 28;
+    for (let i = 0; i < TAPS; i++) {
+      const a = i * 2.39996323, rr = Math.sqrt((i + 0.5) / TAPS);
+      const uv: N = screenUV.add(asp.mul(vec2(Math.cos(a) * rr, Math.sin(a) * rr)).mul(R));
+      const z: N = zAt(uv);
+      const w: N = clamp(cocAt(z).sub(rr).mul(5).add(1), 0, 1).max(select(z.greaterThan(z0), c0, float(0)));
+      acc = acc.add(litAt(uv).mul(w));
+      ws = ws.add(w);
+    }
+    const blurred: N = acc.div(ws);
+    hdr = vec4(blurred.add(hdr0.rgb.sub(lit.rgb)), float(1));
+  }
   // tone map + chuyển sRGB một lần (renderOutput), rồi chỉnh màu trên giá trị hiển thị 0…1
   const disp: N = renderOutput(vec4(hdr.rgb, float(1)), THREE.AgXToneMapping, THREE.SRGBColorSpace).rgb;
   // lift/gamma/gain kiểu ASC: c' = (gain·c + lift·(1−c))^(1/gamma)
@@ -174,6 +205,13 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
   const frameU = useMemo(() => uniform(0), []);
   const frame = useCurrentFrame();
   frameU.value = frame;
+  const dofU = useMemo<DofU>(() => ({ dist: uniform(5), range: uniform(3), bokeh: uniform(1) }), []);
+  // pipeline có DOF chỉ dựng khi shot đầu tiên có focus cần tới (shot không focus dùng đúng pipeline cũ → điểm ảnh y hệt)
+  const dofPipe = useRef<THREE.RenderPipeline | null>(null);
+  useEffect(() => () => {
+    dofPipe.current?.dispose();
+    dofPipe.current = null;
+  }, [r, scene, camera, look]);
   const pipeline = useMemo(() => {
     if (look === "cine") return cinePipeline(r, scene, camera, bgFlag, frameU);
     r.shadowMap.enabled = true;
@@ -220,7 +258,19 @@ const PostGPU = ({ look }: { look?: GpuLookName }) => {
       if (l.isLight && l.castShadow && l.shadow && l.shadow.radius < shadowR) l.shadow.radius = shadowR;
     });
     bgFlag.value = (scene.background as THREE.Color | null)?.isColor ? 1 : 0;
-    pipeline.render();
+    const fd = look === "cine" ? (camera.userData.roboDof as { p: [number, number, number]; aperture: number } | null | undefined) : null;
+    if (fd) {
+      camera.updateMatrixWorld();
+      const v = new THREE.Vector3(...fd.p).applyMatrix4(camera.matrixWorldInverse);
+      const dist = Math.max(0.3, -v.z);
+      const ap = Math.max(0.05, fd.aperture);
+      dofU.dist.value = dist;
+      // vùng chuyển nét → nhoè hẳn (m): tỉ lệ khoảng lấy nét, hẹp lại khi mở khẩu lớn; bokeh = bán kính đĩa (phần chiều cao khung)
+      dofU.range.value = (dist * 0.9) / ap;
+      dofU.bokeh.value = 0.014 * Math.sqrt(ap); // bán kính đĩa lớn nhất, theo chiều cao khung (uv)
+      dofPipe.current ??= cinePipeline(r, scene, camera, bgFlag, frameU, dofU);
+      dofPipe.current.render();
+    } else pipeline.render();
   }, 1);
   return null;
 };

@@ -26,6 +26,10 @@ type CamExtra = {
   handheld?: number;
   /** điểm nhìn bám theo vật chuyển động (xem CamFollow). */
   follow?: CamFollow;
+  /** chỉ look "cine": điểm lấy nét (Blender) hoặc hàm theo t → bật DOF (nền/tiền cảnh nhoè bokeh). Thiếu = không DOF. */
+  focus?: BV | ((t: number) => BV);
+  /** độ mở ống kính cho DOF (mặc định 1; 0.5 = nhoè ít, 2 = nhoè mạnh, vùng nét mỏng). */
+  aperture?: number;
 };
 
 /** Camera của shot: đi thẳng p0 → p1, nhìn g0 → g1 trong suốt shot; lens mm như Blender (cảm biến 36 mm).

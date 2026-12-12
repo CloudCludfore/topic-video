@@ -17,3 +17,5 @@ export * from "./cine/fx";
 export * from "./cine/fx2";
 export * from "./cine/sets";
 export * from "./cine/yard";
+export * from "./cine/water";
+export * from "./cine/lake";
