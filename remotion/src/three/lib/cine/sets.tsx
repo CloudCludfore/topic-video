@@ -155,7 +155,7 @@ const BrightRoomLights = ({ hour, b, wins }: { hour: CineSetHour; b: Bounds; win
       <directionalLight
         position={[tgt[0] + d.x * 30, d.y * 30, tgt[2] + d.z * 30]}
         intensity={s.power * 1.5}
-        color="#fff1dc"
+        color="#fff4e4"
         castShadow
         shadow-mapSize={[4096, 4096]}
         shadow-camera-left={-span}
@@ -175,15 +175,15 @@ const BrightRoomLights = ({ hour, b, wins }: { hour: CineSetHour; b: Bounds; win
         }}
       />
       {/* trời trắng-xanh trên, nảy gỗ ấm dưới: nâng mọi bóng */}
-      <hemisphereLight args={["#f2f6ff", "#d8b48e", 1.15]} />
+      <hemisphereLight args={["#e8f0ff", "#cfc4b6", 1.25]} />
       {/* key lớn mềm từ phía cửa sổ (không bóng) */}
-      <directionalLight position={B(b.x0 - 12, cy - 6, b.h + 4)} intensity={1.5} color="#fff6ea" />
+      <directionalLight position={B(b.x0 - 12, cy - 6, b.h + 4)} intensity={1.4} color="#f6f8ff" />
       {wins.map((ww, i) => (
-        <pointLight key={i} position={B(b.x0 + 1.4, (ww.y0 + ww.y1) / 2, (ww.z0 + ww.z1) / 2)} color="#f4f8ff" intensity={14} distance={18} decay={1.3} />
+        <pointLight key={i} position={B(b.x0 + 1.4, (ww.y0 + ww.y1) / 2, (ww.z0 + ww.z1) / 2)} color="#eef4ff" intensity={14} distance={18} decay={1.3} />
       ))}
       {/* fill trắng từ phía camera + nảy ấm từ sàn lên mặt */}
-      <directionalLight position={B(cx + 6, b.y0 - 10, b.h)} intensity={0.9} color="#fff4e6" />
-      <pointLight position={B(cx, cy - 2, 0.6)} color="#ffdcb4" intensity={5} distance={0} decay={1.0} />
+      <directionalLight position={B(cx + 6, b.y0 - 10, b.h)} intensity={1.0} color="#ffffff" />
+      <pointLight position={B(cx, cy - 2, 0.6)} color="#ffe2c2" intensity={3} distance={9} decay={1.4} />
     </>
   );
 };

@@ -55,7 +55,7 @@ export const CINE_LOOK = {
 /** Look "bright" của renderer "cine" (story.json "cine_look": "bright"): ban ngày high-key kiểu quảng cáo đồ chơi —
  *  phơi sáng cao, AO nhẹ, Neutral tone map (giữ màu đậm, trắng sạch), không tách tông/vignette/hạt; S-curve nhẹ cho khỏi xám. */
 type V3n = readonly [number, number, number];
-export type CineLookParams = Omit<typeof CINE_LOOK, "lift" | "gamma" | "gain"> & { lift: V3n; gamma: V3n; gain: V3n };
+export type CineLookParams = Omit<typeof CINE_LOOK, "lift" | "gamma" | "gain"> & { lift: V3n; gamma: V3n; gain: V3n; wb?: V3n };
 export const BRIGHT_LOOK: CineLookParams = {
   exposure: 1.08,
   env: 0.38,
@@ -72,6 +72,7 @@ export const BRIGHT_LOOK: CineLookParams = {
   grain: 0,
   tone: THREE.NeutralToneMapping,
   contrast: 0.12,
+  wb: [0.87, 0.96, 1.13] as const,
 };
 export type GpuLookName = "cine" | undefined;
 export type CineLookName = CineLook;
@@ -210,7 +211,9 @@ const cinePipeline = (r: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE
     const t: N = smoothstep(0.4, 1.4, cF.abs());
     lit2 = vec4(mix(vec3(lit.rgb), bAcc.div(bW), t), float(1));
   }
-  const hdr: N = lit2.add(bloom(lit2, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
+  const hdr0: N = lit2.add(bloom(lit2, L.bloom.strength, L.bloom.radius, L.bloom.threshold));
+  // cân bằng trắng tuyến tính (chỉ look có wb; film không có → shader y hệt cũ)
+  const hdr: N = L.wb ? hdr0.mul(vec3(...L.wb)) : hdr0;
   // tone map + chuyển sRGB một lần (renderOutput), rồi chỉnh màu trên giá trị hiển thị 0…1
   const disp0: N = renderOutput(vec4(hdr.rgb, float(1)), L.tone, THREE.SRGBColorSpace).rgb;
   // S-curve nhẹ quanh trung tông (chỉ look có contrast > 0; film = 0 → shader y hệt cũ): khỏi xám khi phơi sáng cao
