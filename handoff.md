@@ -5,6 +5,11 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — Mode "three.js Điện ảnh" hoàn chỉnh + Short thật đầu tiên
+- Gộp vào `feature/cine-mode` (agent CLIProxy, mỗi agent một worktree `E:/Projects/tv_wt/*`): CINE_PIPE (engine `three_cine` trong form/runner, catalogue/SKILLS/DIRECTOR cine, series in `<CineActor style="roblox">`, test 485 OK), CINE_CAST (Roblox là mặc định, tóc/đường may/tay/khẩu hình/biểu cảm), CINE_SETS (CineBedroom/Classroom/Kitchen), CINE_FX2 (Rain, Snow, FallingLeaves, Candles, Fire, MagicSwirl, Fireflies, ScreenGlow, CloudShadows, Smoke, WindowRain, CineConfetti), CINE_YARD (CineYard ngoài trời). Hồi quy: webgpu s10 và mẫu toon md5 giống hệt.
+- Short thật `nha_tun_dien_anh_thu` (Nhà Tũn tập 7, 40 s, auto): tổng ~63 phút — ý tưởng 1,3 phút, kịch bản 1,3, TTS 0,3, DIRECTOR 8,8, agent cảnh 41,7 (4 agent: 20–42 phút, 46–62 lượt), render thử 2, full 3,4, SOUND 2,6, ghép 0,3, publish 1. mp4 40,1 s.
+- Nhận xét: look cine + nhân vật Roblox đúng ý; điểm yếu là BỐ CỤC của agent cảnh (cận quá, nhân vật che nhau/bị vật tiền cảnh che, đầu bị cắt) → việc tiếp: hướng dẫn khung hình + kiểm che khuất/cắt đầu khi render thử, ép dùng `frame()`/helper camera.
+
 ## 2026-12-12 — CINE_PIPE: chế độ "three.js Điện ảnh" vào quy trình robo (nhánh `cine/pipe`, chưa commit)
 - Form bắt đầu có lựa chọn engine thứ ba `three_cine` ("three.js Điện ảnh (Roblox cine)"); thẻ project có badge "Điện ảnh". `start()` nhận `three_cine` → story.json `engine: "three"`, `renderer: "cine"` (Short và tập dài 16:9). server.py cho phép giá trị mới.
 - `projects.renderer()` trả "cine"; `is_gpu()` coi cine là WebGPU. `three_api.catalogue("cine")`: PHẦN 1 = mọi export của lib/cine (kèm chú thích; file mới trong lib/cine tự hiện ở cuối), PHẦN 2 = khối @robo3d cơ bản (shot, kit, motion, actor, props, gpu). webgpu/webgl không liệt kê lib/cine.
