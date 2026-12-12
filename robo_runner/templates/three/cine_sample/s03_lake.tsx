@@ -22,7 +22,7 @@ export default {
     ease: "linear",
     handheld: 0.2,
     focus: HEAD,
-    aperture: 1.3,
+    aperture: 0.9,
   },
   render: (t: number) => (
     <>

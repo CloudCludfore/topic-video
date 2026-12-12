@@ -29,7 +29,7 @@ const CameraRig = ({ cam, u, t, jitter }: { cam: Cam; u: number; t: number; jitt
   useLayoutEffect(() => {
     // DOF (chỉ look "cine" đọc): điểm lấy nét (three) + độ mở; thiếu focus → null, hậu kỳ giữ nguyên như cũ
     const fp = typeof cam.focus === "function" ? cam.focus(t) : cam.focus;
-    camera.userData.roboDof = fp ? { p: toThree(fp), aperture: cam.aperture ?? 1 } : null;
+    camera.userData.roboDof = fp ? { p: toThree(fp), aperture: cam.aperture ?? 0.8 } : null;
     if (cam.path || isCine(cam)) {
       // trường mới (path / ease / lens1 / roll / handheld / follow): tính trong lib/cine/camera.ts
       const c = camPose(cam, u, t);
