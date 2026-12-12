@@ -82,6 +82,18 @@ export default {
   boxes (at least 0.03 thick); round the silhouette of hero props with a few more pieces instead of one big box.
 - Judge every shot on all three frames of the strip (start, middle, end), not only the middle frame.
 
+## Cinematic mode (ONLY when agents/API3D.md says "cine"; keep this section only for such projects)
+- Use PART 1 of agents/API3D.md (lib/cine) first; agents/samples/cine_s01.tsx and cine_s02_roblox.tsx are the
+  approved reference shots (copy their structure: CineLivingRoom + Curtain/LightShafts/Dust/CineSteam + a Cam path).
+- Characters come from ./cast and are `<CineActor style="roblox" …>`; never the plain <Actor>.
+- Sets light themselves (CineLivingRoom `hour`); no DayLights/NightLights, no extra key light. Place people/props on
+  CINE_LIVING (seats.L/R, table, window) and CINE_TEA.
+- Camera: a cine/camera.ts helper (dollyIn, pushInFace, overShoulder, twoShot, establishing…) or a Cam path; one move.
+- Priority: (1) existing components, (2) compose existing components + style helpers (CINE_PALETTE, shade,
+  cineMaterial, wind, hash1/pick), (3) only if unavoidable a small custom TSL material built with style.ts helpers
+  (noiseNode, fbmNode, windNode, bumpNormal) inside useMemo — then write "hiệu ứng mới: …" in your progress note.
+- Do not load three.js skills in this mode: the knowledge is in the library.
+
 ## Test
 Render your shots at 40 % and look at the PNGs:
 `"<node>" "<render>" <workdir> test 40 sNN,sMM --frames 3 --out <workdir>/agents/out_<NAME>`

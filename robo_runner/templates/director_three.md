@@ -64,6 +64,6 @@ only checks the shots named on the command line, and the "Budget" paragraph of t
   (props to build inline, tricky animation) + "Test command shot list: s01,s02,s03".
 - Every shot in shotlist.md must appear in exactly one brief.
 
-$vibe_block
+$cine_block$vibe_block
 Work efficiently: read the inputs above once, write shotlist.md in one go, then three/cast.tsx, then the briefs.
 Do not explore the rest of the repository.

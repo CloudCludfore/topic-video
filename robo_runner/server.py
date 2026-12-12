@@ -277,7 +277,7 @@ class PipelineStartReq(BaseModel):
     avoid: str = Field(default="", max_length=pipeline.MAX_AVOID)  # tên cần giấu, phân cách bằng dấu phẩy
     series: str = Field(default="", pattern="^[a-z0-9_]{0,40}$")  # tập của series (bible ở refs/series), trống = video lẻ
     length: str = Field(default="short", pattern="^(short|long)$")  # long = tập 3–5 phút khung ngang 16:9
-    engine: str = Field(default="blender", pattern="^(blender|three)$")  # three = dựng bằng three.js (Remotion)
+    engine: str = Field(default="blender", pattern="^(blender|three|three_cine)$")  # three = three.js (Remotion); three_cine = three.js Điện ảnh
 
 
 class PickReq(BaseModel):

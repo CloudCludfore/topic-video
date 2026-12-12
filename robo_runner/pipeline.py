@@ -543,7 +543,8 @@ def next_episode(project: str, name: str) -> int:
 
 def _series_block(project: str, who: str) -> str:
     x = series_of(project)
-    return series.block(x[0], x[1], who, engine(project_dir(project))) if x else ""
+    d = project_dir(project)
+    return series.block(x[0], x[1], who, engine(d), renderer(d)) if x else ""
 
 
 # ---------- tập dài (3–5 phút, khung ngang 16:9) ----------
@@ -833,6 +834,35 @@ def _samples_three(project: str) -> None:
     for f in sorted(THREE_SAMPLES.glob("*")):
         if f.is_file():
             shutil.copyfile(f, out / f.name)
+    if renderer(project_dir(project)) == "cine":  # shot mẫu đã duyệt của chế độ Điện ảnh: agents/samples/cine_sNN….tsx
+        for f in sorted((THREE_SAMPLES / "cine_sample").glob("*.tsx")):
+            shutil.copyfile(f, out / f"cine_{f.name}")
+
+
+def _cine_block(project: str) -> str:
+    """Đoạn dặn DIRECTOR cho chế độ "three.js Điện ảnh" (renderer cine); rỗng với renderer khác."""
+    if renderer(project_dir(project)) != "cine":
+        return ""
+    return (
+        "## Cinematic mode (renderer \"cine\") — these rules OVERRIDE the plain-Actor/Room rules above\n"
+        "- Library: PART 1 of agents/API3D.md (lib/cine). Approved example shots: agents/samples/cine_s01.tsx and "
+        "agents/samples/cine_s02_roblox.tsx (format and quality reference; do not reuse their story).\n"
+        "- Cast: three/cast.tsx wraps `<CineActor style=\"roblox\" …>` from \"@robo3d\" for EVERY character (same props "
+        "as <Actor>: look, scale, acc, name before {...p}). Never the plain <Actor>.\n"
+        "- Sets: use a ready Cine set (CineLivingRoom with `hour` morning/afternoon/night; any other Cine* set listed "
+        "in API3D.md). Place people and props on the layout constants (CINE_LIVING.seats.L/R, .table, .window, "
+        "CINE_TEA). The set carries its own light: no DayLights/NightLights. Outdoors: SkyDome + SunLight at "
+        "CINE_SUN[hour] + Grass/LeafyTree.\n"
+        "- Effects (all sway with the shared WIND): Curtain, LightShafts, Dust, CineSteam, WaterSurface, Clutter. "
+        "Name them in the shotlist rows where they add mood; do not stack many in one shot.\n"
+        "- Camera: write each row's camera as a cine/camera.ts helper call (establishing, dollyIn, dollyOut, "
+        "pushInFace, overShoulder, twoShot, truck, orbitAround, crane, dollyZoom, whipPan…) with its numbers, or a "
+        "Cam path like the samples. One move per shot.\n"
+        "- Shot length: 2.5–5 s (a cinematic cut breathes longer than the 1.5–3 s rule above); fewer, richer shots. "
+        "Hook and punchline still get a special move (pushInFace / orbitAround / dollyZoom).\n"
+        "- In agents/brief_common.md tell scene agents: priority (1) existing components, (2) compose existing "
+        "components and style helpers, (3) only if unavoidable a small custom TSL material via style.ts helpers, "
+        "noted as \"hiệu ứng mới: …\" in their progress file. No three.js skill loading in this mode.\n\n")
 
 
 def kit_catalogue(d: Path) -> str:
@@ -909,6 +939,7 @@ def _run_direct(project: str, s: dict) -> None:
            frame=f"{w}x{h}", aspect="horizontal 16:9" if is_long(project) else "vertical 9:16",
            safe=("the upper 55% of the frame (captions sit at 60–72% height)" if not is_long(project) else
                  "the upper 70% of the frame (captions sit near 78–90% height)"),
+           cine_block=_cine_block(project) if three else "",
            vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR))
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
@@ -1780,12 +1811,16 @@ def view(project: str) -> dict:
     return out
 
 
+CINE_ENGINE = "three_cine"  # lựa chọn "three.js Điện ảnh" ở form (story.json: engine three + renderer cine)
+START_ENGINES = (*ENGINES, CINE_ENGINE)
+
+
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
           voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "",
           length: str = "short", eng: str = "blender") -> dict:
     d = project_dir(project)
-    if eng not in ENGINES:
-        raise ProjectError("Engine phải là " + " hoặc ".join(ENGINES))
+    if eng not in START_ENGINES:
+        raise ProjectError("Engine phải là " + " hoặc ".join(START_ENGINES))
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
     if voice not in VOICES:
@@ -1822,7 +1857,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
         if eng != "blender":
             # ghi trước: make_wide / series / brief đọc engine từ story.json; project three.js mới render bằng WebGPU
-            _write_story(project, engine=eng, renderer="webgpu" if eng == "three" else "")
+            # three_cine = "three.js Điện ảnh": engine three, renderer cine (WebGPU + hậu kỳ điện ảnh + lib/cine)
+            _write_story(project, engine="three", renderer="cine" if eng == CINE_ENGINE else "webgpu")
         if series_name:
             _write_story(project, series=series_name, episode=episode)
         if length == "long":

@@ -5,6 +5,14 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-12 — CINE_PIPE: chế độ "three.js Điện ảnh" vào quy trình robo (nhánh `cine/pipe`, chưa commit)
+- Form bắt đầu có lựa chọn engine thứ ba `three_cine` ("three.js Điện ảnh (Roblox cine)"); thẻ project có badge "Điện ảnh". `start()` nhận `three_cine` → story.json `engine: "three"`, `renderer: "cine"` (Short và tập dài 16:9). server.py cho phép giá trị mới.
+- `projects.renderer()` trả "cine"; `is_gpu()` coi cine là WebGPU. `three_api.catalogue("cine")`: PHẦN 1 = mọi export của lib/cine (kèm chú thích; file mới trong lib/cine tự hiện ở cuối), PHẦN 2 = khối @robo3d cơ bản (shot, kit, motion, actor, props, gpu). webgpu/webgl không liệt kê lib/cine.
+- `templates/skills_three_cine.md` → agents/SKILLS.md: không gọi skill three.js, quy tắc ưu tiên (có sẵn → ghép → TSL tự viết + ghi "hiệu ứng mới: …").
+- DIRECTOR: `$cine_block` trong director_three.md (cast CineActor style="roblox", set/hiệu ứng/camera, shot 2,5–5 s, mẫu agents/samples/cine_s01.tsx + cine_s02_roblox.tsx); brief_common.md mẫu có mục cine. `series.block(..., renderer="cine")` in `<CineActor style="roblox" …>`.
+- Test: `test_pipeline.py` 485 kiểm tra đạt; `node --check app/static/robo.js` ok.
+- Còn yếu: cine chưa được chạy với agent thật; catalogue cine ~30k ký tự (gấp đôi webgpu); ở tập dài, giới hạn 2,5–5 s của cine nằm cạnh quy tắc 1,5–3 s / ~3,5 s và chỉ thắng nhờ câu "OVERRIDE"; n_shots chưa tính lại theo shot dài hơn.
+
 ## 2026-12-12 — CineActor kiểu "Roblox điện ảnh" (`style="roblox"`)
 - Người dùng muốn giữ thiết kế nhân vật Roblox trong look điện ảnh. Agent CINE_ROBLOX (CLIProxy) thêm `lib/cine/character_roblox.tsx`: dáng/khớp đúng RobloxChar, khối bo cạnh, vải có đường may, denim, đế cao su, da nhựa đồ chơi (wrap light), tóc khối có sheen, mặt decal vẽ canvas (chớp mắt, lông mày, khẩu hình theo talk). 21–29k tam giác/nhân vật. `style` mặc định "toon" không đổi (s01 md5 giống hệt).
 - Shot mẫu thứ hai: `cine_mau/three/s02.tsx` (Tũn + Mẹ trên sofa, bản sao `robo_runner/templates/three/cine_sample/s02_roblox.tsx`). Render 361 khung (2 shot) = 71 s ≈ 0,2 s/khung.

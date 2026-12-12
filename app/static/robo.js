@@ -807,6 +807,7 @@
         el("strong", {}, STEP_LABEL[p.step] || p.step), el("span", { class: `badge ${cls}` }, label),
         p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
         p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx); project mới render bằng WebGPU, project cũ bằng WebGL" }, "three.js") : null,
+        p.input?.engine === "three_cine" ? el("span", { class: "badge", title: "three.js Điện ảnh: WebGPU + hậu kỳ điện ảnh, bối cảnh/nhân vật Roblox cine (thư viện lib/cine)" }, "Điện ảnh") : null,
         p.input?.length === "long" ? el("span", { class: "badge", title: "Tập dài khung ngang 1280×720" }, "16:9") : null,
         p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
           p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
@@ -872,7 +873,7 @@
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
       vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
-      series: d.series || "", length: d.length === "long" ? "long" : "short", engine: d.engine === "three" ? "three" : "blender",
+      series: d.series || "", length: d.length === "long" ? "long" : "short", engine: ["three", "three_cine"].includes(d.engine) ? d.engine : "blender",
       voice: d.voice || VOICES[0][0] });
   const LONG_SEC = [180, 300];
   // trả về thông báo lỗi độ dài, hoặc "" nếu hợp lệ
@@ -901,7 +902,8 @@
           if (val === "short" && n > 180) d.seconds = 40;
           repaint();
         } } }), " ", label);
-    const isThree = d.engine === "three";
+    const isCine = d.engine === "three_cine";
+    const isThree = d.engine === "three" || isCine;
     const engRadio = (val, label) => el("label", { class: "inline" },
       el("input", { type: "radio", name: "flow-engine", value: val, checked: (d.engine || "blender") === val,
         on: { change: () => { d.engine = val; repaint(); } } }), " ", label);
@@ -934,11 +936,14 @@
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Dạng video" },
         lenRadio("short", "Shorts (dọc 9:16)"), lenRadio("long", "Tập dài 3–5 phút (ngang 16:9)")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Engine dựng hình" },
-        engRadio("blender", "Blender"), engRadio("three", "three.js WebGPU (nhanh, thử nghiệm)")),
+        engRadio("blender", "Blender"), engRadio("three", "three.js WebGPU (nhanh, thử nghiệm)"),
+        engRadio("three_cine", "three.js Điện ảnh (Roblox cine)")),
       isLong ? el("p", { class: "hint" }, "Tập dài: khung 1280×720, kịch bản 3 hồi chia chương, shot ~3,5 s, mô tả có mốc chương."
         + (isThree ? " Render three.js full khoảng 7–10 phút cho 4 phút." : " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).")) : null,
       isThree ? el("p", { class: "hint" }, "three.js: agent viết shot TSX (three/sNN.tsx) bằng thư viện @robo3d, render bằng GPU qua Remotion"
         + " — Short 40–50 s render khoảng 1,5 phút. Ánh sáng/diễn xuất đơn giản hơn Blender.") : null,
+      isCine ? el("p", { class: "hint" }, "Điện ảnh: như three.js WebGPU nhưng thêm hậu kỳ điện ảnh (AgX, bloom mềm, chỉnh màu), bối cảnh dựng sẵn"
+        + " (phòng khách cine), nhân vật Roblox cine, hiệu ứng rèm/tia nắng/bụi/hơi nước và camera điện ảnh. Render chậm hơn một chút.") : null,
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
       el("label", { for: "flow-note" }, "Ý của bạn (không bắt buộc)"), note,
       el("label", { for: "flow-series" }, "Series (nhân vật, bối cảnh, gag cố định giữa các tập)"), series,

@@ -1724,6 +1724,44 @@ raises(ProjectError, _series.validate, _bad, "x")
 _bad["cast"][0]["three"] = {"look": {}, "pose": 1}
 raises(ProjectError, _series.validate, _bad, "x")
 ok(_series.validate(_bb, "x")["cast"][0]["three"]["scale"] == 0.8, "bible giữ trường three hợp lệ")
+# ---------- three.js Điện ảnh (renderer cine) ----------
+ok('<CineActor style="roblox" look={{"shirt": "#000000"}} scale={0.8}' in _series.block(_bb, 2, "DIRECTOR", "three", "cine"),
+   "block series cine phải in <CineActor style=\"roblox\" …>")
+ok("CineActor" not in _blk and "<Actor " in _series.block(_bb, 2, "DIRECTOR", "three", "webgpu"), "block three thường không có CineActor")
+_cat = {r: three_api.catalogue(renderer=r) for r in ("cine", "webgpu", "webgl")}
+ok("CineActor" in _cat["cine"] and "CineLivingRoom" in _cat["cine"] and "## cine/" in _cat["cine"] and "SkyDome =" in _cat["cine"],
+   "catalogue cine phải có CineActor, CineLivingRoom và khối gpu.tsx")
+ok(all("CineActor" not in _cat[r] and "CineLivingRoom" not in _cat[r] and "## cine/" not in _cat[r] for r in ("webgpu", "webgl")),
+   "catalogue webgpu/webgl không được liệt kê lib/cine")
+scaffold.create("cn1")
+_dc = project_dir("cn1")
+_vc = pipeline.start("cn1", "idea", "Chuyện bữa sáng", "", 40, eng="three_cine")
+_stc = pipeline.read_story(_dc)
+ok(_stc.get("engine") == "three" and _stc.get("renderer") == "cine" and _renderer(_dc) == "cine" and _engine(_dc) == "three",
+   f"start three_cine phải ghi story engine three + renderer cine: {_stc}")
+ok(_vc["pipeline"]["input"]["engine"] == "three_cine", "input giữ lựa chọn three_cine (badge Điện ảnh)")
+scaffold.create("cn0")
+pipeline.start("cn0", "idea", "Chuyện bữa sáng", "", 40, eng="three")
+ok(pipeline.read_story(project_dir("cn0")).get("renderer") == "webgpu", "start three vẫn là renderer webgpu")
+scaffold.create("cn9")
+pipeline.start("cn9", "idea", "Chuyện bữa sáng", "", 40)
+ok(_engine(project_dir("cn9")) == "blender" and "renderer" not in pipeline.read_story(project_dir("cn9")), "start blender không đổi")
+for _f, _t in (("script.txt", "Câu một.\n"), ("words.json", "[]"), ("vieneu/starts.json", "[[0, 1]]")):
+    (_dc / _f).parent.mkdir(parents=True, exist_ok=True)
+    (_dc / _f).write_text(_t, encoding="utf-8")
+pipeline._run_direct("cn1", pipeline._new("idea", "x", "", 40, eng="three_cine"))
+_skc = (_dc / "agents" / "SKILLS.md").read_text(encoding="utf-8")
+_apic = (_dc / "agents" / "API3D.md").read_text(encoding="utf-8")
+_brc = (_dc / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
+ok(_skc == (pipeline.TEMPLATES / "skills_three_cine.md").read_text(encoding="utf-8") and "threejs-camera-direction" not in _skc,
+   "SKILLS.md cine là bản skills_three_cine.md, không gọi skill scottstts")
+ok("CineActor" in _apic and "CineLivingRoom" in _apic, "API3D.md cine phải có lib/cine")
+ok("Cinematic mode" in _brc and "cine_s01.tsx" in _brc and "$" not in _brc.replace("$workdir", ""),
+   "brief DIRECTOR cine phải có block Điện ảnh và thay hết biến")
+ok((_dc / "agents" / "samples" / "cine_s01.tsx").is_file() and (_dc / "agents" / "samples" / "cine_s02_roblox.tsx").is_file(),
+   "mẫu shot cine phải chép vào agents/samples")
+ok("Cinematic mode" not in (_d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
+   and not list((_d / "agents" / "samples").glob("cine_*")), "project webgpu không có block/mẫu cine")
 # render test / full bằng renderer giả (đúng định dạng dòng log của robo_render.mjs)
 _fake_r = TMP / "fake_render.py"
 _fake_r.write_text('''import sys, pathlib

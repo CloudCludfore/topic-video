@@ -45,34 +45,55 @@ def _signature(text: str, start: int) -> str:
 
 
 GPU_ONLY = "gpu.tsx"  # khối chỉ chạy trên engine WebGPU
+CINE_DIR = "cine"  # lib/cine: thư viện của chế độ "three.js Điện ảnh" (renderer "cine"), chỉ liệt kê cho renderer đó
+CINE_ORDER = ["rooms.tsx", "character.tsx", "fx.tsx", "camera.ts", "style.ts", "materials.ts", "shapes.tsx"]
+# khối @robo3d cơ bản vẫn hữu ích trong chế độ cine (tọa độ/keys, act của nhân vật, đạo cụ, khối WebGPU ngoài trời)
+CINE_BASE = ["shot.ts", "kit.tsx", "motion.tsx", "actor.tsx", "props.tsx", GPU_ONLY]
+
+
+def _section(f: Path, title: str) -> list[str]:
+    text = f.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    items = []
+    for m in EXPORT_RE.finditer(text):
+        doc = _doc(lines, text.count("\n", 0, m.start()))
+        items.append(f"- `{_signature(text, m.start()).removeprefix('export ')}`" + (f" — {doc}" if doc else ""))
+    return [f"## {title}", *items, ""] if items else []
+
+
+def _cine_files(lib: Path) -> list[Path]:
+    """lib/cine/*.ts(x): thứ tự ưu tiên trước, file mới (agent khác thêm sau) tự xuất hiện ở cuối."""
+    d = lib / CINE_DIR
+    files = [d / f for f in CINE_ORDER if (d / f).is_file()]
+    return files + sorted(p for p in d.glob("*.ts*") if p.name not in CINE_ORDER and p.name != "index.ts")
 
 
 def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
-    gpu = renderer == "webgpu"
+    cine = renderer == "cine"
+    gpu = renderer in ("webgpu", "cine")
     imports = ('"@robo3d", "react", "three", and for custom node materials "three/webgpu" and "three/tsl"' if gpu
                else '"@robo3d", "react" and "three"')
     out = [f"# @robo3d API (auto-extracted from remotion/src/three/lib). Import ONLY from {imports}.",
            "Coordinates are Blender-style via B(x, y, z): Z up, camera usually on the -Y side. Units: an adult is ~4.9 tall.",
-           f"Renderer of this project: {'WebGPU' if gpu else 'WebGL'}."
+           f"Renderer of this project: {'WebGPU + cinematic grade (cine)' if cine else 'WebGPU' if gpu else 'WebGL'}."
            + (" The gpu.tsx blocks below (SkyDome, SunLight, Grass, LeafyTree) are available." if gpu
               else " Do NOT use gpu.tsx blocks (SkyDome, SunLight, Grass, LeafyTree): they only run on WebGPU."),
            ""]
-    files = [lib / f for f in ORDER if (lib / f).is_file()]
-    files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
-                    and (gpu or p.name != GPU_ONLY))
+    if cine:
+        out += ["# PART 1 — cinematic library (lib/cine, exported by \"@robo3d\"). USE THESE FIRST:",
+                "sets (CineLivingRoom + its CINE_LIVING layout), CineActor style=\"roblox\" for every character, effects "
+                "sharing the global WIND, camera helpers that return a Cam (put it in `cam:`).", ""]
+        for f in _cine_files(lib):
+            out += _section(f, f"cine/{f.name}")
+        out += ["# PART 2 — base @robo3d blocks still useful in cine (timing/keys, acts, props, outdoor WebGPU blocks).",
+                "Prefer the cine version when both exist (CineActor over Actor, CineLivingRoom over Room/Nha).", ""]
+        files = [lib / f for f in CINE_BASE if (lib / f).is_file()]
+    else:
+        files = [lib / f for f in ORDER if (lib / f).is_file()]
+        files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
+                        and (gpu or p.name != GPU_ONLY))
     for f in files:
-        text = f.read_text(encoding="utf-8", errors="replace")
-        lines = text.splitlines()
-        offsets = [0]
-        for ln in lines:
-            offsets.append(offsets[-1] + len(ln) + 1)
-        items = []
-        for m in EXPORT_RE.finditer(text):
-            line_no = text.count("\n", 0, m.start())
-            doc = _doc(lines, line_no)
-            items.append(f"- `{_signature(text, m.start()).removeprefix('export ')}`" + (f" — {doc}" if doc else ""))
-        if items:
-            out += [f"## {f.name}" + (" (WebGPU only)" if f.name == GPU_ONLY else ""), *items, ""]
+        out += _section(f, f.name + (" (WebGPU only)" if f.name == GPU_ONLY else ""))
     return "\n".join(out)
 
 

@@ -192,19 +192,22 @@ def _three(v, i: int) -> dict:
     return v
 
 
-def three_call(c: dict) -> str:
-    """Lời gọi <Actor> (JSX) của một vai, dựng từ trường "three" của bible."""
+def three_call(c: dict, cine: bool = False) -> str:
+    """Lời gọi <Actor> (JSX) của một vai, dựng từ trường "three" của bible; cine = chế độ Điện ảnh:
+    <CineActor style="roblox" …> cùng look/scale/acc (CineActor nhận đúng props của Actor)."""
     t = c["three"]
     parts = [f"look={{{json.dumps(t['look'], ensure_ascii=False)}}}"]
     if "scale" in t:
         parts.append(f"scale={{{t['scale']:g}}}")
     if t.get("acc"):
         parts.append(f"acc={{{json.dumps(t['acc'], ensure_ascii=False)}}}")
-    return "<Actor " + " ".join(parts) + " … />"
+    return ('<CineActor style="roblox" ' if cine else "<Actor ") + " ".join(parts) + " … />"
 
 
-def block(b: dict, episode: int, who: str, engine: str = "blender") -> str:
-    """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER; engine của project (DIRECTOR three.js dùng cast three)."""
+def block(b: dict, episode: int, who: str, engine: str = "blender", renderer: str = "") -> str:
+    """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER; engine của project (DIRECTOR three.js dùng cast three);
+    renderer "cine" (three.js Điện ảnh): cast là <CineActor style="roblox" …>."""
+    cine = renderer == "cine"
     cast = "\n".join(f"- {c['name']} ({c['role']}): {c['personality']}" for c in b["cast"])
     places = "\n".join(f"- {p['key']}: {p['name']} — {p['desc']}" for p in b["places"])
     gags = "\n".join(f"- {g}" for g in b["gags"]) or "- (none yet)"
@@ -223,13 +226,17 @@ def block(b: dict, episode: int, who: str, engine: str = "blender") -> str:
     if who == "DIRECTOR" and engine == "three":
         calls = "\n".join(
             f"- **{c['name']}** (key `{c['key']}`): "
-            + (f"`{three_call(c)}`" if c.get("three") else "(no three.js look yet: build a Look from the description)")
+            + (f"`{three_call(c, cine)}`" if c.get("three") else
+               "(no three.js look yet: build a Look from the description"
+               + (', wrap it in <CineActor style="roblox" …>)' if cine else ")"))
             + (f" — {c['look']}" if c.get("look") else "") for c in b["cast"])
+        wrap = ("Cinematic mode: every cast component wraps `<CineActor style=\"roblox\" …>` from \"@robo3d\" "
+                "(never the plain <Actor>), with `name=\"<tên vai>\"` before `{...p}`.\n" if cine else "")
         return ("\n## Series cast (fixed between episodes)\n"
                 f"This video is episode {episode} of the series \"{b['title']}\". Viewers must recognise the same "
                 "characters in every episode, so three/cast.tsx MUST export one component per character built from "
                 "EXACTLY these props (same look, scale and accessories); only an outfit change the script itself "
-                f"asks for is allowed, and it must be written in the cast section of shotlist.md.\n{calls}\n"
+                f"asks for is allowed, and it must be written in the cast section of shotlist.md.\n{wrap}{calls}\n"
                 f"Fixed places (build them the same way in every episode):\n{places}\n")
     if who == "DIRECTOR":
         calls = "\n".join(f"- **{c['name']}**: `{c['char']}`" + (f" — {c['look']}" if c.get("look") else "")
