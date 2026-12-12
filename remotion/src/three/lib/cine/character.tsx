@@ -12,6 +12,8 @@ import { B, R, clamp01, lerp, type V3 } from "../kit";
 import { type Act, perform } from "../motion";
 import type { Face, Look, Pose } from "../Roblox";
 import { type Acc, type ActorProps, Cape, HEIGHT, LongHair } from "../actor";
+import { CineRobloxActor } from "./character_roblox";
+export { robloxTriangles } from "./character_roblox";
 
 // =====================================================================================================================
 // PALETTE / NOISE HELPERS — self-contained for now; swap for imports from lib/cine/style.ts when it lands.
@@ -646,11 +648,14 @@ const CineRuler = () => (
 // ---------------- public component (same props as Actor) ----------------
 const seedOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) / 97;
 
-/** Props of CineActor: exactly ActorProps (look, at, rotz, t, act, pose, face, acc, scale, sit, name, idle, seed, attachments). */
-export type CineActorProps = ActorProps;
+/** Props of CineActor: ActorProps (look, at, rotz, t, act, pose, face, acc, scale, sit, name, idle, seed, attachments)
+ *  + style: "toon" (default, soft rounded toy) | "roblox" (classic blocky Roblox figure as a premium bevelled cine toy). */
+export type CineActorProps = ActorProps & { style?: "toon" | "roblox" };
 
 /** Cinematic toy-style actor, drop-in for <Actor> (WebGPU projects only): same props, same perform() acts/poses. */
-export const CineActor = (a: CineActorProps) => {
+export const CineActor = ({ style, ...a }: CineActorProps) => (style === "roblox" ? <CineRobloxActor {...a} /> : <CineToonActor {...a} />);
+
+const CineToonActor = (a: ActorProps) => {
   const scale = (a.scale ?? 1) * HEIGHT;
   const z = a.at[2] ?? 0;
   let at: [number, number, number] = [a.at[0], a.at[1], z];
