@@ -75,6 +75,21 @@ VIDEO_W, VIDEO_H, FPS = 1280, 720, 25
 # Khoảng lặng thêm vào cuối mỗi cảnh cho nhịp đọc tự nhiên hơn
 SCENE_PADDING_SEC = 0.4
 
+# Short từ audio + ảnh của người dùng (POST /api/shorts): khung dọc 9:16, dựng bằng ffmpeg
+SHORT_W, SHORT_H, SHORT_FPS = 1080, 1920, 30
+# YouTube Shorts cho tối đa 3 phút
+SHORT_MAX_SEC = float(os.getenv("SHORT_MAX_SEC", "180"))
+SHORT_MAX_IMAGES = int(os.getenv("SHORT_MAX_IMAGES", "30"))
+SHORT_MAX_UPLOAD_MB = int(os.getenv("SHORT_MAX_UPLOAD_MB", "200"))
+# Zoom chậm cho mỗi ảnh (0 = đứng yên); 0.06 = phóng to 6% trong suốt thời gian ảnh hiện
+SHORT_ZOOM = float(os.getenv("SHORT_ZOOM", "0.06"))
+# Nhận dạng giọng nói để làm phụ đề khi không có file SRT (cần gói faster-whisper)
+# Model: tiny | base | small | medium | large-v3 | large-v3-turbo; tải từ Hugging Face lần đầu dùng
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
+WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "default")  # vd int8 cho CPU, float16 cho GPU
+WHISPER_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "vi")
+
 # Giọng Edge TTS; giọng VieNeu (id 'vieneu:<tên>') lấy động từ /health của container
 VOICES = {
     "vi-VN-HoaiMyNeural": "Hoài My (nữ)",

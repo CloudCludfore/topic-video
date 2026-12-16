@@ -64,16 +64,20 @@ def _ass_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def write_ass(cues: list[Cue], path: Path, font_name: str = "Arial") -> None:
+def write_ass(cues: list[Cue], path: Path, font_name: str = "Arial",
+              size: tuple[int, int] = (VIDEO_W, VIDEO_H)) -> None:
+    w, h = size
+    # Khung dọc: chữ to hơn và đặt cao hơn mép dưới để nút của YouTube Shorts không che
+    font_size, outline, margin_lr, margin_v = (64, 4, 90, 420) if h > w else (40, 3, 80, 50)
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: {VIDEO_W}
-PlayResY: {VIDEO_H}
+PlayResX: {w}
+PlayResY: {h}
 WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,3,1,2,80,80,50,1
+Style: Default,{font_name},{font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,{outline},1,2,{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -111,17 +115,64 @@ def concat_and_burn(scene_clips: list[Path], ass_file: Path, out: Path) -> None:
     (work / "concat.txt").write_text(
         "".join(f"file '{c.name}'\n" for c in scene_clips), encoding="utf-8")
 
-    # Copy font vào thư mục job; dùng đường dẫn tương đối để tránh lỗi escape "C:" trong filter
+    _stage_fonts(work)
+    run_ffmpeg([
+        "-f", "concat", "-safe", "0", "-i", "concat.txt",
+        "-vf", f"subtitles={ass_file.name}:fontsdir=fonts",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart",
+        out.name,
+    ], cwd=work)
+
+
+def _stage_fonts(work: Path) -> None:
+    """Copy font vào thư mục job; dùng đường dẫn tương đối để tránh lỗi escape "C:" trong filter."""
     fonts_dir = work / "fonts"
     fonts_dir.mkdir(exist_ok=True)
     font = next((p for p in FONT_CANDIDATES if p.exists()), None)
     if font:
         shutil.copy(font, fonts_dir / font.name)
 
+
+def render_slideshow(stills: list[Path], durations: list[float], audio: Path, ass_file: Path | None,
+                     out: Path, size: tuple[int, int], fps: int, zoom: float = 0.06) -> None:
+    """Một lượt ffmpeg: các ảnh đã dựng sẵn đúng khung (mỗi ảnh hiện durations[i] giây, zoom chậm),
+    audio gốc giữ nguyên, đốt phụ đề ASS. Video dài đúng bằng tổng durations (= độ dài audio)."""
+    if len(stills) != len(durations) or not stills:
+        raise ValueError("Số ảnh và số thời lượng không khớp")
+    w, h = size
+    work = out.parent
+    total = sum(durations)
+    args: list[str] = []
+    for still, d in zip(stills, durations):
+        args += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", still.name]
+    args += ["-i", audio.name]
+
+    chains = []
+    for i, d in enumerate(durations):
+        frames = max(1, round(d * fps))
+        chain = f"[{i}:v]"
+        if zoom > 0:
+            # Phóng ảnh lên 2 lần trước zoompan để chuyển động mượt (zoompan làm tròn toạ độ theo pixel)
+            chain += (f"scale={w * 2}:{h * 2},"
+                      f"zoompan=z='1+{zoom}*on/{frames}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                      f":s={w}x{h}:fps={fps},")
+        else:
+            chain += f"scale={w}:{h},fps={fps},"
+        chain += f"setsar=1,trim=duration={d:.3f},setpts=PTS-STARTPTS[v{i}]"
+        chains.append(chain)
+    joined = "".join(f"[v{i}]" for i in range(len(durations)))
+    # tpad giữ khung cuối nếu làm tròn frame làm hình ngắn hơn audio; -t cắt đúng độ dài
+    tail = f"{joined}concat=n={len(durations)}:v=1:a=0,tpad=stop_mode=clone:stop_duration=2"
+    if ass_file is not None:
+        _stage_fonts(work)
+        tail += f",subtitles={ass_file.name}:fontsdir=fonts"
+    tail += ",format=yuv420p[v]"
     run_ffmpeg([
-        "-f", "concat", "-safe", "0", "-i", "concat.txt",
-        "-vf", f"subtitles={ass_file.name}:fontsdir=fonts",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
-        "-c:a", "copy", "-movflags", "+faststart",
+        *args,
+        "-filter_complex", ";".join([*chains, tail]),
+        "-map", "[v]", "-map", f"{len(stills)}:a:0", "-t", f"{total:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(fps),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
         out.name,
     ], cwd=work)

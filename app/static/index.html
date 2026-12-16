@@ -337,6 +337,39 @@
     </div>
   </form>
 
+  <form class="card" id="short-form" aria-labelledby="short-heading">
+    <h2 id="short-heading">Short từ audio + ảnh</h2>
+    <p class="hint">Dùng giọng và ảnh của bạn, không đọc TTS. Ra video dọc 1080×1920, dài đúng bằng audio (tối đa 3 phút).</p>
+    <div class="tv-form-grid">
+      <div class="tv-form-col">
+        <label for="short-audio">Audio (mp3, m4a, wav, aac, ogg)</label>
+        <input id="short-audio" type="file" required accept=".mp3,.m4a,.wav,.aac,.ogg,audio/*">
+        <label for="short-images">Ảnh nền, theo thứ tự hiện (jpg, png, webp; tối đa 30)</label>
+        <input id="short-images" type="file" required multiple accept=".jpg,.jpeg,.png,.webp,image/*">
+        <p class="hint" id="short-image-list"></p>
+        <label for="short-durations">Số giây cho từng ảnh (tùy chọn)</label>
+        <input id="short-durations" placeholder="Ví dụ: 4, 6, , 3" maxlength="300">
+        <p class="hint">Cách nhau bằng dấu phẩy. Ảnh để trống chia đều phần còn lại của audio.</p>
+      </div>
+      <div class="tv-form-col">
+        <label for="short-title">Tiêu đề (để tìm lại trong danh sách)</label>
+        <input id="short-title" maxlength="200">
+        <label for="short-sub-mode">Phụ đề</label>
+        <select id="short-sub-mode">
+          <option value="auto">Tự động: có file SRT thì dùng, không thì Whisper nghe audio</option>
+          <option value="srt">Từ file SRT</option>
+          <option value="whisper">Whisper nghe audio</option>
+          <option value="none">Không phụ đề</option>
+        </select>
+        <label for="short-srt">File phụ đề .srt (tùy chọn)</label>
+        <input id="short-srt" type="file" accept=".srt">
+        <div class="actions">
+          <button id="short-submit" type="submit">Tạo Short</button>
+        </div>
+      </div>
+    </div>
+  </form>
+
   <form class="card" id="storyboard" hidden aria-labelledby="sb-heading">
     <h2 id="sb-heading">Story board</h2>
     <p class="hint">Sửa tiêu đề, tiêu đề cảnh hoặc lời thuyết minh nếu cần, rồi bấm Tạo video.</p>
@@ -499,7 +532,7 @@ $("news-load").onclick = () => loadNews(true);
 $("news-wrap").addEventListener("toggle", () => { if ($("news-wrap").open && !newsItems.length) loadNews(); });
 
 function setBusy(busy) {
-  for (const id of ["submit", "sb-btn", "sb-submit"]) $(id).disabled = busy;
+  for (const id of ["submit", "sb-btn", "sb-submit", "short-submit"]) $(id).disabled = busy;
 }
 
 function beginStatus(msg) {
@@ -541,6 +574,32 @@ $("sb-btn").addEventListener("click", async () => {
   try {
     const id = await post("/api/storyboard", { topic, num_scenes, template, templates, style, news });
     poll(id, (job) => showStoryboard(job.script, template, templates));
+  } catch (err) { showError(err.message); }
+});
+
+$("short-images").addEventListener("change", () => {
+  const names = [...$("short-images").files].map((f, i) => `${i + 1}. ${f.name}`);
+  $("short-image-list").textContent = names.length ? "Thứ tự: " + names.join(" · ") : "";
+});
+
+$("short-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  closeStoryboard();
+  const fd = new FormData();
+  fd.append("audio", $("short-audio").files[0]);
+  for (const f of $("short-images").files) fd.append("images", f);
+  if ($("short-srt").files[0]) fd.append("subtitles", $("short-srt").files[0]);
+  fd.append("durations", $("short-durations").value);
+  fd.append("subtitle_mode", $("short-sub-mode").value);
+  fd.append("title", $("short-title").value.trim());
+  beginStatus("Đang tải audio và ảnh lên...");
+  try {
+    const res = await fetch("/api/shorts", { method: "POST", body: fd });
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))).detail;
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail) || res.statusText);
+    }
+    trackCreate((await res.json()).id);
   } catch (err) { showError(err.message); }
 });
 

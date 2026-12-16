@@ -26,6 +26,8 @@ services:
       - ./remotion/tsconfig.json:/app/remotion/tsconfig.json
       - ./assets:/app/assets
       - ./output:/app/output
+      # Model Whisper (phụ đề Short từ audio + ảnh) tải lần đầu, giữ lại giữa các lần build
+      - whisper_cache:/root/.cache/huggingface
       # Project Roblox shorts, chỉ đọc (ảnh/video cho màn hình Roblox Studio)
       - ${ROBO_HOST_DIR:-../robo-videos}:/robo:ro
       # node_modules bản Linux giữ trong volume riêng, không dùng bản Windows trên host
@@ -76,3 +78,4 @@ networks:
 
 volumes:
   remotion_node_modules:
+  whisper_cache:

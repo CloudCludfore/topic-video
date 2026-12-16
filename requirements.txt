@@ -1,11 +1,13 @@
 anthropic==1.8.0
 edge-tts==7.2.8
 fastapi==0.141.1
+faster-whisper==1.2.1
 httpx==0.28.1
 imageio-ffmpeg==0.6.0
 pillow==11.3.0
 pydantic==2.13.5
 python-dotenv==1.2.3
+python-multipart==0.0.34
 uvicorn==0.54.0
 yt-dlp==2026.8.19
 yt-dlp-ejs==0.8.0

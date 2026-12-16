@@ -9,12 +9,18 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+import shutil
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import DEFAULT_TEMPLATE, OUTPUT_DIR, RENDERER, VOICES
+from .config import (DEFAULT_TEMPLATE, OUTPUT_DIR, RENDERER, SHORT_MAX_IMAGES, SHORT_MAX_SEC,
+                     SHORT_MAX_UPLOAD_MB, VOICES)
+from .render import audio_duration
+from .short import ShortError, SubtitleMode, copy_upload, is_short, parse_durations, plan_durations, run_short
+from .transcribe import whisper_available
 from .tts_vieneu import PREFIX as VIENEU_PREFIX, is_vieneu, vieneu_voices
 from .pipeline import run_pipeline
 from .scene_edit import EditError, drop_beat, load_edit, replace_beat, replace_image, rerender
@@ -232,6 +238,88 @@ def create_job(req: CreateJob):
     return {"id": job.id}
 
 
+AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".aac", ".ogg"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _ext(f: UploadFile, allowed: set[str], what: str) -> str:
+    ext = Path(f.filename or "").suffix.lower()
+    if ext not in allowed:
+        raise HTTPException(400, f"{what} phải là {', '.join(sorted(allowed))} (nhận được {f.filename!r})")
+    return ext
+
+
+def _short_worker(job: Job, work_dir: Path, audio: Path, images: list[Path], durations: list[float | None],
+                  srt: Path | None, mode: SubtitleMode, title: str) -> None:
+    def progress(p: float, msg: str) -> None:
+        job.progress, job.message = p, msg
+        job.log.append(msg)
+
+    with JOB_LOCK:
+        job.status = "running"
+        try:
+            run_short(work_dir, audio, images, durations, srt, mode, title, progress)
+            job.status = "done"
+        except Exception as e:  # báo lỗi về UI thay vì làm chết thread
+            job.status, job.error = "error", str(e)
+            job.message = "Có lỗi xảy ra"
+
+
+@app.post("/api/shorts")
+def create_short(audio: UploadFile = File(...), images: list[UploadFile] = File(...),
+                 durations: str = Form(""), subtitle_mode: Literal["auto", "srt", "whisper", "none"] = Form("auto"),
+                 title: str = Form("", max_length=200), subtitles: UploadFile | None = File(None)):
+    """Short dọc 9:16 từ audio + ảnh của người dùng, dài đúng bằng audio, không TTS."""
+    if not 1 <= len(images) <= SHORT_MAX_IMAGES:
+        raise HTTPException(400, f"Cần từ 1 đến {SHORT_MAX_IMAGES} ảnh")
+    a_ext = _ext(audio, AUDIO_EXTS, "Audio")
+    i_exts = [_ext(f, IMAGE_EXTS, "Ảnh") for f in images]
+    has_srt = subtitles is not None and bool(subtitles.filename)
+    if has_srt:
+        _ext(subtitles, {".srt"}, "Phụ đề")
+    if subtitle_mode == "srt" and not has_srt:
+        raise HTTPException(400, "Chọn phụ đề từ SRT nhưng chưa đưa file .srt")
+    if (subtitle_mode == "whisper" or (subtitle_mode == "auto" and not has_srt)) and not whisper_available():
+        raise HTTPException(400, "Chưa cài faster-whisper nên không tự làm phụ đề được: "
+                                 "đưa file .srt, chọn 'Không phụ đề', hoặc cài faster-whisper")
+    try:
+        dur = parse_durations(durations, len(images))
+    except ShortError as e:
+        raise HTTPException(400, str(e))
+
+    job = Job(id=uuid.uuid4().hex[:12], topic=title.strip() or "Short từ audio + ảnh", title=title.strip() or None)
+    work_dir = OUTPUT_DIR / job.id
+    work_dir.mkdir(parents=True)
+    limit = SHORT_MAX_UPLOAD_MB << 20
+    try:
+        a_path = work_dir / f"audio{a_ext}"
+        copy_upload(audio.file, a_path, limit)
+        img_paths = []
+        for i, (f, ext) in enumerate(zip(images, i_exts)):
+            p = work_dir / f"image_{i:02d}{ext}"
+            copy_upload(f.file, p, limit)
+            img_paths.append(p)
+        srt_path = None
+        if has_srt:
+            srt_path = work_dir / "input.srt"
+            copy_upload(subtitles.file, srt_path, 5 << 20)
+        try:
+            total = audio_duration(a_path)
+        except Exception:
+            raise ShortError("Không đọc được file audio")
+        if total > SHORT_MAX_SEC:
+            raise ShortError(f"Audio dài {total:.1f}s, tối đa {SHORT_MAX_SEC:g}s")
+        plan_durations(dur, total)  # báo lỗi số giây ngay, khỏi đợi job chạy
+    except ShortError as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise HTTPException(413 if "vượt quá" in str(e) else 400, str(e))
+
+    JOBS[job.id] = job
+    threading.Thread(target=_short_worker, args=(job, work_dir, a_path, img_paths, dur, srt_path,
+                                                  subtitle_mode, title.strip()), daemon=True).start()
+    return {"id": job.id}
+
+
 @app.post("/api/storyboard")
 def create_storyboard(req: CreateStoryboard):
     _check_template(req.template, req.templates)
@@ -304,6 +392,8 @@ def regen_thumbnail(job_id: str, req: RegenThumbnail):
     if job.status != "done":
         raise HTTPException(409, "Video chưa render xong")
     work_dir = OUTPUT_DIR / job.id
+    if is_short(work_dir):
+        raise HTTPException(400, "Short từ audio + ảnh không có kịch bản nên không tạo lại thumbnail được")
     script_file = work_dir / "script.json"
     if not script_file.exists():
         raise HTTPException(404, "Không tìm thấy kịch bản của job")

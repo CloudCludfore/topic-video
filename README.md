@@ -294,6 +294,19 @@ Test runner (dùng thư mục tạm, không đụng project thật):
 3. Theo dõi tiến độ. Video xong nằm ở `output/<job_id>/final.mp4` và có nút tải.
 4. Sau khi xong có thể: sửa/đổi ảnh từng cảnh, bỏ hoặc thay b-roll, tạo thumbnail, render lại.
 
+### Short từ audio + ảnh của bạn
+
+Mục **Short từ audio + ảnh** dựng video dọc 1080×1920 từ giọng và ảnh có sẵn, không viết kịch bản, không TTS:
+
+1. Chọn file audio (mp3/m4a/wav/aac/ogg, tối đa 3 phút) và các ảnh nền theo thứ tự hiện.
+2. Số giây cho từng ảnh (tùy chọn), ví dụ `4, 6, , 3`: ô trống chia đều phần còn lại. Ghi đủ mà tổng ngắn hơn audio thì ảnh cuối kéo dài tới hết.
+3. Phụ đề: có file `.srt` thì dùng nguyên, không thì Whisper (faster-whisper) tự nghe audio; hoặc chọn không phụ đề.
+4. Video dài đúng bằng audio. Ảnh không đúng tỉ lệ dọc được giữ nguyên, phần trống là bản mờ của chính ảnh.
+
+Lần đầu dùng Whisper sẽ tải model từ huggingface.co (`small` khoảng 500 MB, đổi bằng `WHISPER_MODEL`), chạy được bằng CPU.
+API: `POST /api/shorts` (multipart: `audio`, `images` nhiều file, `durations`, `subtitle_mode` = auto|srt|whisper|none, `title`, `subtitles`), trả `{id}` rồi theo dõi như job thường.
+Kiểm thử: `python -m unittest discover -s tests -t . -v` (không cần mạng, không cần Whisper).
+
 Phát âm từ khó (tên riêng, tiếng Anh) chỉnh trong `assets/pronunciations.json`.
 Nhạc có sẵn theo mood bỏ vào `assets/music/<epic|calm|tense|upbeat|lofi|dark>/`.
 Nhạc AI đã tạo được cache trong `assets/music/_generated/` theo prompt.
@@ -329,6 +342,9 @@ Các biến chính của app (`app/config.py`); xem thêm `.env.example`.
 | `RELEVANCE_ENABLED` / `RELEVANCE_MODEL` / `RELEVANCE_MIN_SCORE` / `RELEVANCE_MAX_TRIES` | `1` / `gemini-3-flash` / `5` / `3` | Chấm độ khớp ảnh với lời thoại, tạo lại nếu thấp |
 | `PRONUNCIATIONS_FILE` | `assets/pronunciations.json` | Bảng phát âm |
 | `OUTPUT_DIR` | `output` | Thư mục kết quả |
+| `SHORT_MAX_SEC` / `SHORT_MAX_IMAGES` / `SHORT_MAX_UPLOAD_MB` | `180` / `30` / `200` | Giới hạn của Short từ audio + ảnh |
+| `SHORT_ZOOM` | `0.06` | Zoom chậm trên mỗi ảnh của Short, `0` = đứng yên |
+| `WHISPER_MODEL` / `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` / `WHISPER_LANGUAGE` | `small` / `auto` / `default` / `vi` | Phụ đề tự động cho Short |
 | `ROBO_RUNNER_URL` / `ROBO_RUNNER_TOKEN` | `http://127.0.0.1:8320` | Robo runner |
 | `ROBO_MOUNT` | `/robo` | Nơi mount robo-videos trong container |
 | `APP_PORT` | `8000` | Cổng host của container app |
