@@ -76,6 +76,7 @@ class Job:
     # Kịch bản trả về cho UI khi job chỉ sinh storyboard
     script: dict | None = None
     thumb_variant: int = 0  # số lần đã tạo lại thumbnail, để mỗi lần ra kết quả khác
+    short: bool = False  # Short từ audio + ảnh: không có kịch bản, hashtag, thumbnail AI
 
 
 JOBS: dict[str, Job] = {}
@@ -287,7 +288,8 @@ def create_short(audio: UploadFile = File(...), images: list[UploadFile] = File(
     except ShortError as e:
         raise HTTPException(400, str(e))
 
-    job = Job(id=uuid.uuid4().hex[:12], topic=title.strip() or "Short từ audio + ảnh", title=title.strip() or None)
+    job = Job(id=uuid.uuid4().hex[:12], topic=title.strip() or "Short từ audio + ảnh", title=title.strip() or None,
+              short=True)
     work_dir = OUTPUT_DIR / job.id
     work_dir.mkdir(parents=True)
     limit = SHORT_MAX_UPLOAD_MB << 20
@@ -350,7 +352,8 @@ def _load_from_disk(job_id: str) -> Job | None:
     if not (work_dir / "video.mp4").exists():
         return None
     title = _read_title(work_dir)
-    return Job(id=job_id, topic=title or job_id, status="done", progress=1.0, message="Hoàn tất", title=title)
+    return Job(id=job_id, topic=title or job_id, status="done", progress=1.0, message="Hoàn tất", title=title,
+               short=is_short(work_dir))
 
 
 def _get(job_id: str) -> Job:

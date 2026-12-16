@@ -681,7 +681,9 @@ function showResult(id, job) {
   $("thumb").onerror = () => { $("thumb-wrap").hidden = true; $("dl-thumb").hidden = true; };
   $("thumb").src = thumbUrl;
   $("dl-thumb").href = `/api/jobs/${id}/thumbnail.jpg`;
-  currentJob = id; $("regen-wrap").hidden = false; $("regen-msg").textContent = "";
+  // Short từ audio + ảnh không có kịch bản, hashtag hay thumbnail AI: ẩn các nút đó
+  currentJob = id; $("regen-wrap").hidden = !!job.short; $("regen-msg").textContent = "";
+  $("dl-script").hidden = !!job.short; $("dl-tags").hidden = !!job.short;
   loadTags(id);
   loadEdit(id);
   $("result").hidden = false; setBusy(false);
