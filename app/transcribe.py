@@ -69,6 +69,23 @@ def _model():
         return _MODEL
 
 
+def _decode_16k(audio: Path):
+    """Giải mã audio thành mảng float32 mono 16 kHz bằng ffmpeg của app.
+    Không để faster-whisper tự giải mã qua PyAV: faster-whisper 1.2.1 gọi av.open(metadata_errors=...)
+    mà PyAV bản mới (pip đang cài 19.x) đã bỏ tham số này nên lỗi TypeError."""
+    import subprocess
+
+    import numpy as np
+
+    from .render import FFMPEG
+
+    proc = subprocess.run([FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(audio),
+                           "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True)
+    if proc.returncode != 0 or not proc.stdout:
+        raise SubtitleError(f"Không đọc được audio để nhận dạng: {proc.stderr.decode(errors='replace')[-300:]}")
+    return np.frombuffer(proc.stdout, dtype=np.float32)
+
+
 def transcribe_words(audio: Path) -> list[Word]:
     """Nhận dạng giọng nói, trả về từng từ kèm mốc thời gian (giây)."""
     if not whisper_available():
@@ -79,10 +96,20 @@ def transcribe_words(audio: Path) -> list[Word]:
     except Exception as e:  # thường là không tải được model từ huggingface.co
         raise SubtitleError(f"Không nạp được model Whisper '{WHISPER_MODEL}' (lần đầu cần mạng tới huggingface.co), "
                             f"hãy đưa kèm file SRT hoặc thử lại. Chi tiết: {str(e)[-200:]}")
-    segments, _info = model.transcribe(str(audio), language=WHISPER_LANGUAGE or None,
+    segments, _info = model.transcribe(_decode_16k(audio), language=WHISPER_LANGUAGE or None,
                                        word_timestamps=True, vad_filter=True)
-    words = [Word(w.word.strip(), float(w.start), float(w.end))
-             for seg in segments for w in (seg.words or []) if w.word.strip()]
+    words: list[Word] = []
+    for seg in segments:
+        for w in seg.words or []:
+            text = w.word.strip()
+            if not text:
+                continue
+            # Whisper tách "50.000" thành " 50" + ".000": mảnh không có dấu cách đầu thì nối vào từ trước
+            if words and not w.word[:1].isspace():
+                prev = words[-1]
+                words[-1] = Word(prev.text + text, prev.start, float(w.end))
+            else:
+                words.append(Word(text, float(w.start), float(w.end)))
     if not words:
         raise SubtitleError("Whisper không nghe ra lời nào trong audio")
     return words
