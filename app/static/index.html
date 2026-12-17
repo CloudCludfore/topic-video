@@ -212,6 +212,13 @@
   .notes { font-size: .88rem; }
   .notes ol { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
   .notes li { margin: 4px 0; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+  .cue-list { list-style: none; padding: 0; margin: 12px 0 0; max-height: 55vh; overflow: auto; }
+  .cue-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center;
+    padding: 6px 0; border-top: 1px solid var(--border); }
+  .cue-list button { font-family: var(--mono); font-size: .78rem; padding: 4px 8px; min-width: 0; }
+  .cue-list input { margin: 0; }
+  #review audio { width: 100%; margin-top: 10px; }
   .news-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 300px; overflow: auto; }
   .news-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
   .news-list input { margin-top: 4px; }
@@ -363,11 +370,30 @@
         </select>
         <label for="short-srt">File phụ đề .srt (tùy chọn)</label>
         <input id="short-srt" type="file" accept=".srt">
+        <label for="short-keywords">Từ khoá cho Whisper (tùy chọn)</label>
+        <input id="short-keywords" maxlength="1000" placeholder="Ví dụ: iPhone 17 Pro, Snapdragon, Xiaomi">
+        <p class="hint">Tên sản phẩm, tên hãng, cách nhau bằng dấu phẩy, để Whisper nghe và viết đúng.</p>
+        <label class="check" for="short-review"><input id="short-review" type="checkbox" checked>
+          Xem và sửa phụ đề trước khi dựng</label>
+        <label class="check" for="short-meta"><input id="short-meta" type="checkbox" checked>
+          Claude viết tiêu đề, mô tả, hashtag từ lời bạn nói</label>
         <div class="actions">
           <button id="short-submit" type="submit">Tạo Short</button>
         </div>
       </div>
     </div>
+  </form>
+
+  <form class="card" id="review" hidden aria-labelledby="review-heading">
+    <h2 id="review-heading">Sửa phụ đề trước khi dựng</h2>
+    <p class="hint">Sửa chữ cho đúng, xoá trắng một dòng để bỏ dòng đó. Bấm giờ ở đầu dòng để nghe đoạn đó.
+      Audio và ảnh đã tải lên được giữ lại, không cần chọn lại.</p>
+    <audio id="review-audio" controls preload="metadata"></audio>
+    <ol class="cue-list" id="review-cues"></ol>
+    <div class="actions">
+      <button id="review-submit" type="submit">Dựng video</button>
+    </div>
+    <p class="hint" id="review-msg" role="status" aria-live="polite"></p>
   </form>
 
   <form class="card" id="storyboard" hidden aria-labelledby="sb-heading">
@@ -431,6 +457,12 @@
         <div id="tags"></div>
         <p class="hint" id="tags-msg" role="status"></p>
       </section>
+      <div id="meta-wrap" hidden>
+        <p class="hint" id="meta-msg" role="status" aria-live="polite"></p>
+        <div class="actions">
+          <button id="meta-btn" type="button" class="secondary">Claude viết tiêu đề, mô tả, hashtag</button>
+        </div>
+      </div>
       <p class="links">
         <a id="dl-video" download>Tải video</a>
         <a id="dl-srt" download>Tải phụ đề (.srt)</a>
@@ -554,6 +586,8 @@ async function post(url, body) {
 function closeStoryboard() {
   storyboard = null;
   $("storyboard").hidden = true;
+  // Tạo video mới thì bỏ khung sửa phụ đề đang mở (Short đó vẫn chờ trong thư mục output)
+  $("review").hidden = true; reviewJob = null; $("review-audio").pause();
   $("template").disabled = false; $("style").disabled = false;
   document.querySelectorAll("#mix-wrap input").forEach(c => { c.disabled = false; });
 }
@@ -592,6 +626,10 @@ $("short-form").addEventListener("submit", async (e) => {
   fd.append("durations", $("short-durations").value);
   fd.append("subtitle_mode", $("short-sub-mode").value);
   fd.append("title", $("short-title").value.trim());
+  fd.append("keywords", $("short-keywords").value.trim());
+  fd.append("review", $("short-review").checked ? "true" : "false");
+  fd.append("metadata", $("short-meta").checked ? "true" : "false");
+  $("review").hidden = true;
   beginStatus("Đang tải audio và ảnh lên...");
   try {
     const res = await fetch("/api/shorts", { method: "POST", body: fd });
@@ -663,6 +701,7 @@ async function poll(id, onDone) {
   if (!onCreateView()) return;
   setProgress(job.progress, job.message);
   if (job.status === "error") return showError(job.error);
+  if (job.status === "review") return showReview(id);
   if (job.status !== "done") return setTimeout(() => poll(id, onDone), 1500);
   if (onDone) return onDone(job);
   showResult(id, job);
@@ -681,9 +720,12 @@ function showResult(id, job) {
   $("thumb").onerror = () => { $("thumb-wrap").hidden = true; $("dl-thumb").hidden = true; };
   $("thumb").src = thumbUrl;
   $("dl-thumb").href = `/api/jobs/${id}/thumbnail.jpg`;
-  // Short từ audio + ảnh không có kịch bản, hashtag hay thumbnail AI: ẩn các nút đó
+  // Short từ audio + ảnh không có kịch bản hay thumbnail AI: ẩn các nút đó.
+  // Hashtag của Short do Claude viết từ lời thoại: nút tải hiện khi đã có file (loadTags)
   currentJob = id; $("regen-wrap").hidden = !!job.short; $("regen-msg").textContent = "";
   $("dl-script").hidden = !!job.short; $("dl-tags").hidden = !!job.short;
+  $("meta-wrap").hidden = !job.short; $("meta-msg").textContent = job.notice || "";
+  $("meta-btn").disabled = false;
   loadTags(id);
   loadEdit(id);
   $("result").hidden = false; setBusy(false);
@@ -705,13 +747,81 @@ async function copyText(text, area) {
   }
 }
 
+// ---- Short: sửa phụ đề trước khi dựng ----
+let reviewJob = null;
+const fmtTime = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+async function showReview(id) {
+  if (reviewJob === id && !$("review").hidden) return;
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/cues`).catch(() => null);
+  if (!res || !res.ok) return showError("Không tải được phụ đề để sửa");
+  const data = await res.json();
+  reviewJob = id;
+  $("status").hidden = true;
+  const audio = $("review-audio");
+  audio.src = `/api/jobs/${encodeURIComponent(id)}/review-audio`;
+  const list = $("review-cues");
+  list.replaceChildren();
+  data.cues.forEach((c, i) => {
+    const play = el("button", { type: "button", className: "secondary", textContent: fmtTime(c.start) });
+    play.setAttribute("aria-label", `Nghe dòng ${i + 1} từ giây ${c.start}`);
+    play.onclick = () => { audio.currentTime = c.start; audio.play().catch(() => {}); };
+    const input = el("input", { id: `cue-${i}`, value: c.text, maxLength: 300 });
+    input.dataset.start = c.start; input.dataset.end = c.end;
+    input.setAttribute("aria-label", `Phụ đề dòng ${i + 1}`);
+    list.append(el("li", {}, play, input));
+  });
+  $("review-msg").textContent = data.keywords.length ? `Từ khoá đã dùng: ${data.keywords.join(", ")}` : "";
+  $("review-submit").disabled = false;
+  $("review").hidden = false;
+  setBusy(false);
+  $("cue-0")?.focus();
+}
+
+$("review").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = reviewJob;
+  const cues = [...document.querySelectorAll("#review-cues input")].map(inp => ({
+    start: +inp.dataset.start, end: +inp.dataset.end, text: inp.value }));
+  $("review-submit").disabled = true;
+  try {
+    await post(`/api/jobs/${encodeURIComponent(id)}/cues`, { cues });
+    $("review-audio").pause();
+    $("review").hidden = true;
+    beginStatus("Đang dựng video...");
+    trackCreate(id);
+  } catch (err) {
+    $("review-msg").textContent = `Lỗi: ${err.message}`;
+    $("review-submit").disabled = false;
+  }
+});
+
+$("meta-btn").addEventListener("click", async () => {
+  const id = currentJob;
+  $("meta-btn").disabled = true;
+  $("meta-msg").textContent = "Claude đang viết, có thể mất khoảng một phút...";
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/metadata`, { method: "POST" });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    if (currentJob !== id) return;
+    $("meta-msg").textContent = "";
+    $("title").textContent = $("title").textContent || body.title;
+    await loadTags(id);
+  } catch (err) { if (currentJob === id) $("meta-msg").textContent = `Lỗi: ${err.message}`; }
+  finally { $("meta-btn").disabled = false; }
+});
+
 async function loadTags(id) {
   const box = $("tags");
   box.replaceChildren(); $("tags-msg").textContent = ""; $("tags-wrap").hidden = true;
+  $("meta-btn").textContent = "Claude viết tiêu đề, mô tả, hashtag";
   const res = await fetch(`/api/jobs/${id}/hashtags.txt`).catch(() => null);
   if (!res || !res.ok || currentJob !== id) return;
   const blocks = parseTags(await res.text());
   if (!blocks.length || currentJob !== id) return;
+  $("dl-tags").hidden = false;
+  $("meta-btn").textContent = "Viết lại tiêu đề, mô tả, hashtag";
   blocks.forEach((b, i) => {
     const wrap = document.createElement("div"), head = document.createElement("div");
     const h = document.createElement("h3"), btn = document.createElement("button");
@@ -898,7 +1008,12 @@ async function openDetail(id) {
   $("status").hidden = false; $("result").hidden = true; $("err").hidden = true;
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
   if (!res.ok) { $("err").textContent = "Không tìm thấy video"; $("err").hidden = false; return; }
-  showResult(id, await res.json());
+  const job = await res.json();
+  if (job.status !== "done") {
+    $("err").textContent = job.status === "review" ? "Short này đang chờ sửa phụ đề, chưa dựng video."
+      : "Video chưa dựng xong."; $("err").hidden = false; return;
+  }
+  showResult(id, job);
 }
 
 window.addEventListener("hashchange", route);

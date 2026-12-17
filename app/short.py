@@ -1,7 +1,9 @@
 """Short dọc 9:16 từ audio và ảnh người dùng đưa vào (không TTS, không ảnh AI).
 
-audio + ảnh (+ SRT) ─► phụ đề (SRT có sẵn hoặc Whisper) ─► ảnh dựng đúng khung (nền mờ) ─► ffmpeg một lượt
-─► output/<job>/video.mp4, dài đúng bằng audio.
+prepare_short: audio + ảnh (+ SRT) ─► ảnh dựng đúng khung (nền mờ) ─► phụ đề (SRT có sẵn hoặc Whisper, có từ khoá)
+   (dừng ở đây nếu người dùng muốn xem và sửa phụ đề: job ở trạng thái "review", phụ đề nháp trong cues.json)
+render_short: phụ đề đã duyệt ─► ffmpeg một lượt (âm lượng chuẩn -14 LUFS, phụ đề trong vùng an toàn của Shorts)
+   ─► output/<job>/video.mp4 dài đúng bằng audio ─► Claude viết tiêu đề, mô tả, hashtag (hashtags.txt).
 """
 
 import json
@@ -11,8 +13,10 @@ from typing import Callable, Literal
 
 from PIL import Image, ImageFilter, ImageOps
 
-from .config import SHORT_FPS, SHORT_H, SHORT_W, SHORT_ZOOM
-from .render import audio_duration, render_slideshow, run_ffmpeg, write_ass, write_srt
+from .config import (SHORT_FPS, SHORT_H, SHORT_LOUDNESS_LUFS, SHORT_SUB_MARGIN_LR, SHORT_SUB_MARGIN_V, SHORT_W,
+                     SHORT_ZOOM)
+from .render import audio_duration, loudnorm_filter, render_slideshow, run_ffmpeg, write_ass, write_srt
+from .short_meta import MetaError, ShortMeta, generate_meta, write_meta
 from .transcribe import SubtitleError, parse_srt, transcribe
 from .tts import Cue
 
@@ -96,7 +100,7 @@ def compose_still(src: Path, dst: Path, size: tuple[int, int] = (SHORT_W, SHORT_
 
 
 def load_cues(mode: SubtitleMode, audio: Path, srt: Path | None,
-              report: Callable[[str], None]) -> list[Cue] | None:
+              report: Callable[[str], None], keywords: list[str] | None = None) -> list[Cue] | None:
     if mode == "none":
         return None
     if mode == "srt" or (mode == "auto" and srt is not None):
@@ -104,13 +108,71 @@ def load_cues(mode: SubtitleMode, audio: Path, srt: Path | None,
             raise ShortError("Chọn phụ đề từ SRT nhưng chưa đưa file .srt")
         return parse_srt(srt.read_text(encoding="utf-8-sig", errors="replace"))
     report("Đang nghe audio để làm phụ đề (Whisper)...")
-    return transcribe(audio)
+    return transcribe(audio, keywords)
 
 
-def run_short(work_dir: Path, audio: Path, images: list[Path], durations: list[float | None],
-              srt: Path | None = None, mode: SubtitleMode = "auto", title: str = "",
-              progress: Callable[[float, str], None] = lambda p, m: None) -> Path:
-    """audio, images, srt đã nằm trong work_dir. Trả về đường dẫn video.mp4."""
+# Phụ đề nháp chờ người dùng xem và sửa trước khi dựng
+CUES_FILE = "cues.json"
+MAX_CUES = 600
+MAX_CUE_CHARS = 300
+
+
+def short_info(work_dir: Path) -> dict:
+    """Nội dung short.json của job (tên file audio/ảnh, thời lượng, từ khoá, bước hiện tại...)."""
+    try:
+        return json.loads((work_dir / SHORT_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ShortError("Không tìm thấy thông tin Short trong thư mục job")
+
+
+_info = short_info
+
+
+def _save_info(work_dir: Path, info: dict) -> None:
+    (work_dir / SHORT_FILE).write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def short_stage(work_dir: Path) -> str | None:
+    """'review' = đang chờ duyệt phụ đề, 'done' = đã dựng xong; None nếu không phải Short."""
+    if not is_short(work_dir):
+        return None
+    try:
+        return _info(work_dir).get("stage", "done")
+    except ShortError:
+        return None
+
+
+def cues_to_json(cues: list[Cue]) -> list[dict]:
+    return [{"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text} for c in cues]
+
+
+def cues_from_json(items: list[dict], total: float) -> list[Cue]:
+    """Phụ đề người dùng gửi lên sau khi sửa. Dòng để trống là xoá dòng đó."""
+    if not isinstance(items, list) or len(items) > MAX_CUES:
+        raise ShortError(f"Danh sách phụ đề không hợp lệ (tối đa {MAX_CUES} dòng)")
+    out: list[Cue] = []
+    for i, it in enumerate(items, 1):
+        try:
+            start, end = float(it["start"]), float(it["end"])
+            text = " ".join(str(it.get("text", "")).split())
+        except (KeyError, TypeError, ValueError):
+            raise ShortError(f"Dòng phụ đề {i} thiếu giờ bắt đầu/kết thúc")
+        if not text:
+            continue
+        if len(text) > MAX_CUE_CHARS:
+            raise ShortError(f"Dòng phụ đề {i} dài quá {MAX_CUE_CHARS} ký tự")
+        if not (0 <= start < end) or start >= total:
+            raise ShortError(f"Dòng phụ đề {i} có giờ không hợp lệ ({start:g}s → {end:g}s, audio dài {total:.2f}s)")
+        out.append(Cue(text, start, min(end, total)))
+    out.sort(key=lambda c: c.start)
+    return out
+
+
+def prepare_short(work_dir: Path, audio: Path, images: list[Path], durations: list[float | None],
+                  srt: Path | None = None, mode: SubtitleMode = "auto", title: str = "",
+                  keywords: list[str] | None = None, metadata: bool = False,
+                  progress: Callable[[float, str], None] = lambda p, m: None) -> list[Cue] | None:
+    """Bước 1: dựng ảnh vào khung, làm phụ đề (SRT hoặc Whisper). Lưu short.json + cues.json, chưa dựng video."""
     total = audio_duration(audio)
     plan = plan_durations(durations, total)
 
@@ -123,37 +185,102 @@ def run_short(work_dir: Path, audio: Path, images: list[Path], durations: list[f
 
     progress(0.15, "Chuẩn bị phụ đề...")
     try:
-        cues = load_cues(mode, audio, srt, lambda m: progress(0.15, m))
+        cues = load_cues(mode, audio, srt, lambda m: progress(0.15, m), keywords)
     except SubtitleError as e:
         raise ShortError(str(e))
-    ass = None
     if cues:
         # Phụ đề quá đuôi audio thì cắt bớt, khỏi hiện trên khung đã hết tiếng
         cues = [Cue(c.text, c.start, min(c.end, total), c.words) for c in cues if c.start < total]
+        (work_dir / CUES_FILE).write_text(json.dumps(cues_to_json(cues), ensure_ascii=False, indent=1),
+                                          encoding="utf-8")
+    _save_info(work_dir, {
+        "title": title, "audio": audio.name, "audio_sec": total,
+        "images": [p.name for p in images], "stills": [p.name for p in stills], "durations": plan,
+        "subtitles": "none" if not cues else ("srt" if mode == "srt" or (mode == "auto" and srt) else "whisper"),
+        "keywords": keywords or [], "metadata": metadata, "stage": "review",
+    })
+    return cues
+
+
+def draft_cues(work_dir: Path) -> list[dict]:
+    try:
+        return json.loads((work_dir / CUES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def render_short(work_dir: Path, cues: list[Cue] | None,
+                 progress: Callable[[float, str], None] = lambda p, m: None) -> Path:
+    """Bước 2: dựng video từ ảnh đã chuẩn bị + phụ đề (đã duyệt), chuẩn hoá âm lượng, viết tiêu đề/hashtag."""
+    info = _info(work_dir)
+    total = float(info["audio_sec"])
+    audio = work_dir / info["audio"]
+    stills = [work_dir / n for n in info["stills"]]
+    title = info.get("title", "")
+
+    ass = None
+    for f in ("subtitles.srt", "subtitles.ass"):
+        (work_dir / f).unlink(missing_ok=True)
+    if cues:
         write_srt(cues, work_dir / "subtitles.srt")
         ass = work_dir / "subtitles.ass"
-        write_ass(cues, ass, size=(SHORT_W, SHORT_H))
+        write_ass(cues, ass, size=(SHORT_W, SHORT_H), margin_v=SHORT_SUB_MARGIN_V, margin_lr=SHORT_SUB_MARGIN_LR)
+
+    audio_filter = None
+    if SHORT_LOUDNESS_LUFS is not None:
+        progress(0.25, f"Đo âm lượng để chuẩn hoá về {SHORT_LOUDNESS_LUFS:g} LUFS...")
+        audio_filter = loudnorm_filter(audio, SHORT_LOUDNESS_LUFS)
 
     progress(0.3, "Đang dựng video...")
     final = work_dir / "video.mp4"
-    render_slideshow(stills, plan, audio, ass, final, (SHORT_W, SHORT_H), SHORT_FPS, SHORT_ZOOM)
+    render_slideshow(stills, info["durations"], audio, ass, final, (SHORT_W, SHORT_H), SHORT_FPS, SHORT_ZOOM,
+                     audio_filter=audio_filter)
 
     # Ảnh bìa cho danh sách video: khung hình ở giây thứ 0,5
-    progress(0.95, "Tạo ảnh bìa...")
+    progress(0.9, "Tạo ảnh bìa...")
     try:
         run_ffmpeg(["-ss", f"{min(0.5, total / 2):.2f}", "-i", final.name, "-frames:v", "1",
                     "-q:v", "3", "thumbnail.jpg"], cwd=work_dir)
     except RuntimeError as e:
         log.warning("Không tạo được ảnh bìa: %s", e)
 
+    info.pop("metadata_error", None)
+    if info.get("metadata") and cues:
+        progress(0.93, "Claude đang viết tiêu đề, mô tả, hashtag...")
+        try:
+            meta = write_short_meta(work_dir, cues, info)
+            title = title or meta.title
+        except MetaError as e:
+            log.warning("Không viết được tiêu đề/hashtag: %s", e)
+            info["metadata_error"] = str(e)
+
     (work_dir / "script.json").write_text(json.dumps({"title": title}, ensure_ascii=False), encoding="utf-8")
-    (work_dir / SHORT_FILE).write_text(json.dumps({
-        "title": title, "audio": audio.name, "audio_sec": total,
-        "images": [p.name for p in images], "durations": plan,
-        "subtitles": "none" if not cues else ("srt" if mode == "srt" or (mode == "auto" and srt) else "whisper"),
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    info["stage"] = "done"
+    _save_info(work_dir, info)
     progress(1.0, "Hoàn tất")
     return final
+
+
+def write_short_meta(work_dir: Path, cues: list[Cue] | None = None, info: dict | None = None) -> ShortMeta:
+    """Claude viết tiêu đề, mô tả, hashtag từ phụ đề của Short; ghi metadata.json + hashtags.txt."""
+    info = info or _info(work_dir)
+    if cues is None:
+        srt = work_dir / "subtitles.srt"
+        if not srt.exists():
+            raise MetaError("Short này không có phụ đề nên không có lời thoại để viết tiêu đề, mô tả")
+        cues = parse_srt(srt.read_text(encoding="utf-8"))
+    meta = generate_meta(cues, info.get("keywords") or [], info.get("title", ""))
+    write_meta(meta, work_dir)
+    return meta
+
+
+def run_short(work_dir: Path, audio: Path, images: list[Path], durations: list[float | None],
+              srt: Path | None = None, mode: SubtitleMode = "auto", title: str = "",
+              progress: Callable[[float, str], None] = lambda p, m: None,
+              keywords: list[str] | None = None, metadata: bool = False) -> Path:
+    """Chuẩn bị rồi dựng luôn, không dừng chờ sửa phụ đề. audio, images, srt đã nằm trong work_dir."""
+    cues = prepare_short(work_dir, audio, images, durations, srt, mode, title, keywords, metadata, progress)
+    return render_short(work_dir, cues, progress)
 
 
 def is_short(work_dir: Path) -> bool:

@@ -86,8 +86,32 @@ def _decode_16k(audio: Path):
     return np.frombuffer(proc.stdout, dtype=np.float32)
 
 
-def transcribe_words(audio: Path) -> list[Word]:
-    """Nhận dạng giọng nói, trả về từng từ kèm mốc thời gian (giây)."""
+MAX_KEYWORDS = 30
+
+
+def parse_keywords(text: str | None) -> list[str]:
+    """'iPhone 17 Pro, Snapdragon;  Xiaomi' -> ['iPhone 17 Pro', 'Snapdragon', 'Xiaomi'] (bỏ trùng, giữ thứ tự)."""
+    out: list[str] = []
+    for part in re.split(r"[,;\n]", text or ""):
+        kw = " ".join(part.split())
+        if kw and kw.lower() not in (o.lower() for o in out):
+            out.append(kw[:60])
+    return out[:MAX_KEYWORDS]
+
+
+def apply_keywords(text: str, keywords: list[str]) -> str:
+    """Viết lại từ khoá đúng như người dùng gõ khi Whisper nghe đúng chữ nhưng sai hoa thường hoặc dấu cách:
+    'iphone 17  pro' -> 'iPhone 17 Pro'. Chỉ thay cả cụm (không đụng vào giữa một từ khác)."""
+    for kw in sorted(keywords, key=len, reverse=True):
+        words = kw.split()
+        pattern = r"(?<!\w)" + r"\s+".join(re.escape(w) for w in words) + r"(?!\w)"
+        text = re.sub(pattern, lambda _m, kw=kw: kw, text, flags=re.IGNORECASE)
+    return text
+
+
+def transcribe_words(audio: Path, keywords: list[str] | None = None) -> list[Word]:
+    """Nhận dạng giọng nói, trả về từng từ kèm mốc thời gian (giây).
+    keywords: tên sản phẩm, tên hãng... gợi ý cho Whisper (hotwords) để nghe đúng hơn."""
     if not whisper_available():
         raise SubtitleError("Chưa cài faster-whisper: chạy `pip install faster-whisper` (hoặc build lại Docker), "
                             "hoặc đưa kèm file SRT")
@@ -97,7 +121,8 @@ def transcribe_words(audio: Path) -> list[Word]:
         raise SubtitleError(f"Không nạp được model Whisper '{WHISPER_MODEL}' (lần đầu cần mạng tới huggingface.co), "
                             f"hãy đưa kèm file SRT hoặc thử lại. Chi tiết: {str(e)[-200:]}")
     segments, _info = model.transcribe(_decode_16k(audio), language=WHISPER_LANGUAGE or None,
-                                       word_timestamps=True, vad_filter=True)
+                                       word_timestamps=True, vad_filter=True,
+                                       hotwords=", ".join(keywords) if keywords else None)
     words: list[Word] = []
     for seg in segments:
         for w in seg.words or []:
@@ -115,6 +140,9 @@ def transcribe_words(audio: Path) -> list[Word]:
     return words
 
 
-def transcribe(audio: Path) -> list[Cue]:
-    words = transcribe_words(audio)
-    return words_to_cues(words, " ".join(w.text for w in words))
+def transcribe(audio: Path, keywords: list[str] | None = None) -> list[Cue]:
+    words = transcribe_words(audio, keywords)
+    cues = words_to_cues(words, " ".join(w.text for w in words))
+    if keywords:
+        cues = [Cue(apply_keywords(c.text, keywords), c.start, c.end, c.words) for c in cues]
+    return cues

@@ -14,6 +14,7 @@ from .config import (
     SCENE_PADDING_SEC, TTS_VOICE, VIDEO_H, VIDEO_W,
 )
 from .footage import FootageFinder
+from .hashtags import format_hashtags
 from .images import MEME_STYLE_SUFFIX, fetch_image, placeholder_image
 from .remotion_render import RemotionScene, render_with_remotion
 from .relevance import passes, score_clip
@@ -75,32 +76,10 @@ def _shift(c: Cue, offset: float) -> Cue:
                [Word(w.text, w.start + offset, w.end + offset) for w in c.words])
 
 
-def _clean_tag(tag: str) -> str:
-    tag = "".join(tag.split()).lstrip("#")
-    return f"#{tag}" if tag else ""
-
-
 def write_hashtags(script: VideoScript, path: Path) -> None:
     """Caption + hashtag cho từng nền tảng; Instagram giới hạn 5 hashtag mỗi Reel."""
-    h = script.hashtags
-    if h is None:
-        return
-
-    def tags(items: list[str], limit: int, extra: list[str] = ()) -> str:
-        out: list[str] = []
-        for t in [*items, *extra]:
-            t = _clean_tag(t)
-            if t and t.lower() not in (o.lower() for o in out):
-                out.append(t)
-        return " ".join(out[:limit])
-
-    blocks = [
-        ("TikTok", tags(h.tiktok, 5)),
-        ("YouTube Shorts", tags(h.youtube, 5, ["#Shorts"])),
-        ("Instagram Reels", tags(h.instagram, 5)),
-    ]
-    sections = [f"[{name}]\n{h.caption}\n{t}" for name, t in blocks]
-    path.write_text(f"{script.title}\n\n" + "\n\n".join(sections) + "\n", encoding="utf-8")
+    if script.hashtags is not None:
+        path.write_text(format_hashtags(script.title, script.hashtags), encoding="utf-8")
 
 
 EDIT_FILE = "edit.json"

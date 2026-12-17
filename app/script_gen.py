@@ -501,8 +501,8 @@ def _write_script(backend: str, system: str, user: str) -> VideoScript:
     return _generate_via_api(system, user)
 
 
-def _write_text(backend: str, system: str, user: str) -> str:
-    text = _text_via_cli(system, user) if backend == "cli" else _text_via_api(system, user)
+def _write_text(backend: str, system: str, user: str, web: bool = True) -> str:
+    text = _text_via_cli(system, user, web) if backend == "cli" else _text_via_api(system, user, web)
     if not text.strip():
         raise ScriptError("Claude không trả về nội dung.")
     return text
@@ -530,7 +530,7 @@ def check_refusal(script: VideoScript) -> None:
             raise ScriptError(f"Kịch bản bị từ chối, dừng job. Nội dung: {text[:200]}")
 
 
-def _cli_cmd(system: str, schema: bool) -> list[str]:
+def _cli_cmd(system: str, schema: bool, web: bool = True) -> list[str]:
     exe = shutil.which("claude")
     if exe is None:
         raise ScriptError("Không tìm thấy lệnh `claude`. Cài Claude Code hoặc dùng SCRIPT_BACKEND=api.")
@@ -539,7 +539,8 @@ def _cli_cmd(system: str, schema: bool) -> list[str]:
         cmd += ["--json-schema", json.dumps(VideoScript.model_json_schema(), ensure_ascii=False)]
     cmd += [
         "--append-system-prompt", system,
-        "--allowedTools", "WebSearch",
+        # web=False: chỉ dựa vào nội dung trong prompt (vd lời người dùng nói), không tra thêm trên mạng
+        *(["--allowedTools", "WebSearch"] if web else ["--disallowedTools", "WebSearch,WebFetch"]),
         "--no-session-persistence",
     ]
     if CLAUDE_CLI_MODEL:
@@ -567,8 +568,8 @@ def _run_cli(cmd: list[str], prompt: str, env: dict[str, str]) -> dict:
     return result
 
 
-def _text_via_cli(system: str, user: str) -> str:
-    result = _run_cli(_cli_cmd(system, schema=False), user, _cli_env())
+def _text_via_cli(system: str, user: str, web: bool = True) -> str:
+    result = _run_cli(_cli_cmd(system, schema=False, web=web), user, _cli_env())
     return str(result.get("result") or "")
 
 
@@ -641,8 +642,9 @@ def _cli_env() -> dict[str, str]:
     return env
 
 
-def _text_via_api(system: str, user: str) -> str:
+def _text_via_api(system: str, user: str, web: bool = True) -> str:
     client = anthropic.Anthropic()
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}] if web else []
     response = client.beta.messages.create(
         model=CLAUDE_MODEL,
         max_tokens=8000,
@@ -650,7 +652,7 @@ def _text_via_api(system: str, user: str) -> str:
         fallbacks="default",
         output_config={"effort": "medium"},
         system=system,
-        tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
+        **({"tools": tools} if tools else {}),
         messages=[{"role": "user", "content": user}],
     )
     if response.stop_reason == "refusal":

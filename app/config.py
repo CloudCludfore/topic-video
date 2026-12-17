@@ -89,6 +89,15 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "default")  # vd int8 cho CPU, float16 cho GPU
 WHISPER_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "vi")
+# Âm lượng Short chuẩn hoá về mức này (LUFS, YouTube Shorts/TikTok/Reels khoảng -14); để trống hoặc "off" để tắt
+_loud = os.getenv("SHORT_LOUDNESS_LUFS", "-14").strip().lower()
+SHORT_LOUDNESS_LUFS = None if _loud in ("", "off", "0", "none") else float(_loud)
+# Vị trí phụ đề Short: khoảng cách từ đáy khung 1920 px tới dòng dưới cùng, và lề trái/phải.
+# Đáy khung (khoảng 480-670 px) là chỗ tên kênh, mô tả và nút bấm của YouTube Shorts; cột nút nằm sát mép phải.
+SHORT_SUB_MARGIN_V = int(os.getenv("SHORT_SUB_MARGIN_V", "700"))
+SHORT_SUB_MARGIN_LR = int(os.getenv("SHORT_SUB_MARGIN_LR", "150"))
+# Claude viết tiêu đề, mô tả, hashtag cho Short từ lời nói (dùng cùng backend với kịch bản: SCRIPT_BACKEND)
+SHORT_METADATA = os.getenv("SHORT_METADATA", "1") != "0"
 
 # Giọng Edge TTS; giọng VieNeu (id 'vieneu:<tên>') lấy động từ /health của container
 VOICES = {

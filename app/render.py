@@ -1,5 +1,8 @@
 """Dựng video bằng FFmpeg: ảnh (hiệu ứng Ken Burns) + giọng đọc + phụ đề ASS."""
 
+import json
+import math
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -65,10 +68,14 @@ def _ass_escape(text: str) -> str:
 
 
 def write_ass(cues: list[Cue], path: Path, font_name: str = "Arial",
-              size: tuple[int, int] = (VIDEO_W, VIDEO_H)) -> None:
+              size: tuple[int, int] = (VIDEO_W, VIDEO_H), margin_v: int | None = None,
+              margin_lr: int | None = None) -> None:
+    """margin_v: khoảng cách từ đáy khung tới dòng phụ đề dưới cùng (px); margin_lr: lề trái và phải."""
     w, h = size
     # Khung dọc: chữ to hơn và đặt cao hơn mép dưới để nút của YouTube Shorts không che
-    font_size, outline, margin_lr, margin_v = (64, 4, 90, 420) if h > w else (40, 3, 80, 50)
+    font_size, outline, d_lr, d_v = (64, 4, 90, 420) if h > w else (40, 3, 80, 50)
+    margin_v = d_v if margin_v is None else margin_v
+    margin_lr = d_lr if margin_lr is None else margin_lr
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -110,6 +117,34 @@ def normalize_loudness(video: Path, target_lufs: float = -14.0) -> None:
     tmp.replace(video)
 
 
+def measure_loudness(audio: Path, target_lufs: float = -14.0) -> dict[str, float] | None:
+    """Lượt 1 của loudnorm: đo độ to thật của audio. Trả về None nếu không đo được (vd audio im lặng)."""
+    proc = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(audio),
+                           "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11:print_format=json",
+                           "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    m = re.search(r'\{[^{}]*"input_i"[^{}]*\}', proc.stderr)
+    if proc.returncode != 0 or not m:
+        return None
+    try:
+        data = json.loads(m.group(0))
+        vals = {k: float(data[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+    except (ValueError, KeyError):
+        return None
+    if not all(math.isfinite(v) for v in vals.values()):
+        return None
+    return vals
+
+
+def loudnorm_filter(audio: Path, target_lufs: float = -14.0) -> str:
+    """Bộ lọc chuẩn hoá âm lượng 2 lượt (đúng mức hơn 1 lượt); không đo được thì dùng 1 lượt."""
+    base = f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11"
+    m = measure_loudness(audio, target_lufs)
+    if m is None:
+        return base
+    return (f"{base}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+            f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+
+
 def concat_and_burn(scene_clips: list[Path], ass_file: Path, out: Path) -> None:
     work = out.parent
     (work / "concat.txt").write_text(
@@ -135,9 +170,10 @@ def _stage_fonts(work: Path) -> None:
 
 
 def render_slideshow(stills: list[Path], durations: list[float], audio: Path, ass_file: Path | None,
-                     out: Path, size: tuple[int, int], fps: int, zoom: float = 0.06) -> None:
+                     out: Path, size: tuple[int, int], fps: int, zoom: float = 0.06,
+                     audio_filter: str | None = None) -> None:
     """Một lượt ffmpeg: các ảnh đã dựng sẵn đúng khung (mỗi ảnh hiện durations[i] giây, zoom chậm),
-    audio gốc giữ nguyên, đốt phụ đề ASS. Video dài đúng bằng tổng durations (= độ dài audio)."""
+    audio gốc (qua audio_filter nếu có, vd loudnorm), đốt phụ đề ASS. Video dài đúng bằng tổng durations."""
     if len(stills) != len(durations) or not stills:
         raise ValueError("Số ảnh và số thời lượng không khớp")
     w, h = size
@@ -171,7 +207,8 @@ def render_slideshow(stills: list[Path], durations: list[float], audio: Path, as
     run_ffmpeg([
         *args,
         "-filter_complex", ";".join([*chains, tail]),
-        "-map", "[v]", "-map", f"{len(stills)}:a:0", "-t", f"{total:.3f}",
+        "-map", "[v]", "-map", f"{len(stills)}:a:0", *(["-af", audio_filter] if audio_filter else []),
+        "-t", f"{total:.3f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(fps),
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
         out.name,
