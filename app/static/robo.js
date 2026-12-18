@@ -1497,6 +1497,7 @@
 
   function publishTab() {
     if (!(st.pub?.project === st.project && st.pub.dirty)) loadPublish();
+    loadYt();
     return [el("div", { id: "pub-panel" }, st.pub?.project === st.project && st.pub.info ? pubView() : el("p", { class: "hint" }, "Đang tải..."))];
   }
 
@@ -1599,6 +1600,7 @@
           "/publish.md (bản cũ chép vào output/robo/", st.project, "/backup/).")),
       refsSection(),
       thumbSection(),
+      ytSection(),
       Object.keys(I.backups || {}).length ? el("p", { class: "hint" }, "Bản sao lưu gần nhất: ",
         Object.entries(I.backups).map(([k, t]) => `${k} (${fmtDate(t)})`).join(", ")) : null);
   }
@@ -1674,6 +1676,136 @@
           : el("p", { class: "hint" }, "Chưa có thumb/thumbnail.png."),
         el("label", { class: "field" }, el("span", {}, "Tải lên thumbnail (PNG/JPEG/WebP ≤ 20 MB, lưu thành PNG)"), file)));
   }
+
+  // ---------- đăng lên YouTube ----------
+  const YT_ACTIVE = ["uploading", "processing", "thumbnail"];
+  const YT_PRIVACY = { private: "Riêng tư", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai ngay" };
+
+  function ytState() {
+    if (st.yt?.project !== st.project) {
+      clearTimeout(st.yt?.timer);
+      st.yt = { project: st.project, conf: null, info: null, error: "", msg: "", busy: false, timer: 0,
+                form: { mode: "private", at: "", kids: "" } };
+    }
+    return st.yt;
+  }
+
+  async function loadYt() {
+    const Y = ytState();
+    clearTimeout(Y.timer);
+    try {
+      const [conf, info] = await Promise.all([api("/youtube"), api(`/projects/${Y.project}/youtube`)]);
+      Y.conf = conf; Y.info = info; Y.error = "";
+    } catch (e) { Y.error = e.message; }
+    renderYt(Y);
+  }
+
+  function renderYt(Y) {
+    if (Y !== st.yt || Y.project !== st.project) return;
+    q("#yt-box")?.replaceChildren(...ytBody());
+    clearTimeout(Y.timer);
+    if (st.active && st.tab === "publish" && YT_ACTIVE.includes(Y.info?.upload?.status)) Y.timer = setTimeout(loadYt, 3000);
+  }
+
+  function ytSection() {
+    ytState();
+    return el("section", {}, el("h4", {}, "4. Đăng lên YouTube"), el("div", { id: "yt-box" }, ytBody()));
+  }
+
+  function ytBody() {
+    const Y = ytState(), C = Y.conf, U = Y.info?.upload;
+    if (Y.error) return [el("p", { class: "hint err" }, Y.error), el("button", { type: "button", class: "secondary", on: { click: loadYt } }, "Thử lại")];
+    if (!C) return [el("p", { class: "hint" }, "Đang tải...")];
+    if (!C.configured) return [el("p", { class: "hint" }, "Server chưa có YOUTUBE_CLIENT_ID và YOUTUBE_CLIENT_SECRET. Tạo OAuth client trong Google Cloud theo docs/youtube-upload.md, điền vào .env rồi chạy docker compose up -d app."),
+      el("p", { class: "hint" }, "Redirect URI cần khai báo: ", el("code", {}, C.redirect_uri))];
+    const link = (text, cls = "") => el("a", { class: `yt-connect ${cls}`, href: C.connect_url, target: "_blank", rel: "noopener" }, text);
+    if (!C.connected) return [el("p", { class: "hint" }, C.expired ? "Kết nối với kênh đã hết hạn hoặc bị thu hồi." : "Chưa kết nối kênh. Chỉ cần làm một lần; Google sẽ hỏi bạn chọn tài khoản và kênh."),
+      el("div", { class: "actions" }, link(C.expired ? "Kết nối lại YouTube" : "Kết nối YouTube"),
+        el("button", { type: "button", class: "secondary", on: { click: loadYt } }, "Kiểm tra lại")), ytStatus(U)];
+    const active = YT_ACTIVE.includes(U?.status);
+    return [el("p", { class: "hint" }, "Kênh: ", el("strong", {}, C.channel?.title || "?"), " · ",
+        link("Đổi kênh", "plain"), " · ", el("button", { type: "button", class: "small secondary", disabled: active, on: { click: ytDisconnect } }, "Ngắt kết nối")),
+      ytStatus(U), active ? null : ytForm()].filter(Boolean);
+  }
+
+  function ytStatus(U) {
+    if (!U) return null;
+    const active = YT_ACTIVE.includes(U.status), pct = U.size ? Math.round(100 * (U.sent || 0) / U.size) : 0;
+    const at = U.body?.status?.publishAt;
+    const cls = U.status === "done" && !U.thumb_error ? "ok" : U.status === "error" ? "bad" : active ? "run" : "warn";
+    return el("div", { class: "yt-status", role: "status" },
+      el("p", {}, el("span", { class: `badge ${cls}` }, U.message), U.status === "uploading" ? ` ${pct}%` : ""),
+      U.status === "uploading" ? el("progress", { max: 100, value: pct, "aria-label": "Tiến độ tải lên" }) : null,
+      U.thumb_error ? el("p", { class: "hint err" }, "Thumbnail: ", U.thumb_error) : null,
+      U.video_id ? el("p", { class: "hint" },
+        el("a", { href: `https://www.youtube.com/watch?v=${encodeURIComponent(U.video_id)}`, target: "_blank", rel: "noopener" }, "Xem video"), " · ",
+        el("a", { href: `https://studio.youtube.com/video/${encodeURIComponent(U.video_id)}/edit`, target: "_blank", rel: "noopener" }, "Mở trong YouTube Studio"),
+        ` · ${U.channel?.title || ""} · `, at ? `hẹn công khai lúc ${fmtDate(Date.parse(at) / 1000)}` : YT_PRIVACY[U.body?.status?.privacyStatus] || "") : null,
+      el("div", { class: "actions" },
+        U.status === "uploading" ? el("button", { type: "button", class: "secondary", on: { click: () => ytPost("/cancel") } }, "Hủy tải lên") : null,
+        U.can_retry ? el("button", { type: "button", on: { click: () => ytPost("/retry") } }, U.video_id ? "Thử đặt lại thumbnail" : "Chạy tiếp") : null));
+  }
+
+  function ytForm() {
+    const Y = ytState(), F0 = Y.form, M = Y.info.mp4, th = F("thumb/thumbnail.png");
+    const when = el("input", { type: "datetime-local", on: { input: (e) => { F0.at = e.target.value; } } });
+    when.value = F0.at;
+    const whenBox = el("label", { class: "field", hidden: F0.mode !== "schedule" }, el("span", {}, "Giờ công khai (theo giờ máy này, cách hiện tại ít nhất 15 phút)"), when);
+    const pick = (label, key, opts) => {
+      const s = el("select", { on: { change: (e) => { F0[key] = e.target.value; whenBox.hidden = F0.mode !== "schedule"; } } },
+        opts.map(([v, t]) => el("option", { value: v }, t)));
+      s.value = F0[key];
+      return el("label", { class: "field" }, el("span", {}, label), s);
+    };
+    return el("div", {},
+      M ? el("p", { class: "hint" }, `Gửi ${Y.project}.mp4 (${(M.size / 1048576).toFixed(1)} MB, ghép ${fmtDate(M.mtime)}) với tiêu đề, mô tả, tag ở mục 1`, th ? " và thumbnail ở mục 3." : ".")
+        : el("p", { class: "hint err" }, `Chưa có ${Y.project}.mp4: ghép video ở tab Ghép trước.`),
+      M && !th ? el("p", { class: "hint err" }, "Chưa có thumbnail: video sẽ dùng ảnh YouTube tự chọn.") : null,
+      el("div", { class: "yt-form" },
+        pick("Chế độ hiển thị", "mode", [["private", YT_PRIVACY.private], ["schedule", "Hẹn giờ công khai"], ["unlisted", YT_PRIVACY.unlisted], ["public", YT_PRIVACY.public]]),
+        whenBox,
+        pick("Nội dung dành cho trẻ em? (YouTube bắt buộc khai)", "kids", [["", "Chọn..."], ["no", "Không, không dành cho trẻ em"], ["yes", "Có, dành cho trẻ em"]])),
+      el("div", { class: "actions" }, el("button", { type: "button", disabled: !M || Y.busy, on: { click: ytUpload } }, "Đăng lên YouTube")),
+      el("p", { id: "yt-msg", class: "hint err", role: "alert" }, Y.msg));
+  }
+
+  function ytSay(Y, msg) { Y.msg = msg; const m = q("#yt-msg"); if (m) m.textContent = msg; if (msg) say(msg, true); }
+
+  async function ytUpload() {
+    const Y = ytState(), f = Y.form, sched = f.mode === "schedule", at = sched ? new Date(f.at) : null;
+    ytSay(Y, "");
+    if (!f.kids) return ytSay(Y, "Chọn video có dành cho trẻ em hay không");
+    if (sched && (!f.at || isNaN(at))) return ytSay(Y, "Chọn giờ công khai");
+    if (sched && at < Date.now() + 15 * 60e3) return ytSay(Y, "Giờ hẹn phải cách hiện tại ít nhất 15 phút");
+    if (Y.busy) return;
+    Y.busy = true;
+    try {
+      if (st.pub.dirty && !(await savePub())) return ytSay(Y, "Chưa lưu được bản soạn nên chưa đăng");
+      const old = Y.info.upload;
+      const again = !!old && (!!old.video_id || (old.status === "error" && old.can_retry));
+      const show = sched ? `Riêng tư, tự công khai lúc ${at.toLocaleString("vi-VN")}` : YT_PRIVACY[f.mode];
+      if (!await ask(`${again ? "Project này ĐÃ đăng (hoặc đang đăng dở) lên YouTube. Đăng thêm một video nữa?\n\n" : ""}Đăng lên kênh "${Y.conf.channel?.title}"?\n\n` +
+        `Tiêu đề: ${st.pub.draft.title}\nChế độ: ${show}\nDành cho trẻ em: ${f.kids === "yes" ? "Có" : "Không"}\nThumbnail: ${F("thumb/thumbnail.png") ? "có" : "không có"}`)) return;
+      Y.info = await post(`/projects/${Y.project}/youtube`, { privacy: sched ? "private" : f.mode, publish_at: sched ? at.toISOString() : null,
+        made_for_kids: f.kids === "yes", again });
+      say("Đang tải video lên YouTube");
+    } catch (e) { ytSay(Y, e.message); } finally { Y.busy = false; renderYt(Y); }
+  }
+
+  async function ytPost(path) {
+    const Y = ytState();
+    try { Y.info = await post(`/projects/${Y.project}/youtube${path}`); } catch (e) { say(e.message, true); }
+    loadYt();
+  }
+
+  async function ytDisconnect() {
+    if (!await ask("Ngắt kết nối kênh YouTube? Video đã đăng không bị ảnh hưởng; muốn đăng tiếp thì phải kết nối lại.")) return;
+    try { await post("/youtube/disconnect"); } catch (e) { say(e.message, true); }
+    loadYt();
+  }
+
+  // kết nối xong ở tab khác rồi quay lại: cập nhật trạng thái kênh
+  window.addEventListener("focus", () => { if (st.active && st.tab === "publish" && q("#yt-box") && !st.yt?.conf?.connected) loadYt(); });
 
   function rerenderPub() { q("#pub-panel")?.replaceChildren(pubView()); }
 

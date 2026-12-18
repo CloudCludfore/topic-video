@@ -91,6 +91,7 @@ Mở `.env` và điền tối thiểu:
 | `PEXELS_API_KEY` | không | B-roll video cho template `classic`/`meme`; trống thì dùng ảnh AI |
 | `HF_TOKEN` | lần đầu tạo nhạc | Token Hugging Face (quyền read), sau khi chấp nhận giấy phép [stable-audio-open-1.0](https://huggingface.co/stabilityai/stable-audio-open-1.0) |
 | `ROBO_RUNNER_TOKEN` | không | `robo_runner/start.ps1` tự tạo nếu trống |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | để đăng YouTube | OAuth client của Google Cloud, xem [docs/youtube-upload.md](docs/youtube-upload.md) |
 
 > Không commit `.env`. File đã có trong `.gitignore`.
 

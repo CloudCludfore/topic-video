@@ -1135,6 +1135,14 @@ pre.agent-log { max-height: 420px; }
 }
 .pub .field input:not([type=file]), .pub .field textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .pub-form { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }
+.yt-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 18px; align-items: end; max-width: 860px; }
+.pub .yt-form select { width: 100%; box-sizing: border-box; }
+.pub .field[hidden] { display: none; }
+.pub #yt-box .hint.err { color: #f7a4a7; }
+.yt-connect:not(.plain) { display: inline-block; padding: 10px 16px; border-radius: 6px; background: #ec1c24; color: #fff; font-weight: 600; text-decoration: none; }
+.yt-connect:not(.plain):hover { background: #ff3038; }
+.yt-connect:focus-visible { outline: 2px solid #8db7ff; outline-offset: 2px; }
+.yt-status progress { width: 100%; max-width: 420px; }
 .pub .checks {
   list-style: none;
   padding: 12px 14px;

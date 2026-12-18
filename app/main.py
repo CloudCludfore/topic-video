@@ -5,6 +5,7 @@ import json
 import re
 import threading
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import youtube
 from .config import DEFAULT_TEMPLATE, OUTPUT_DIR, RENDERER, VOICES
 from .tts_vieneu import PREFIX as VIENEU_PREFIX, is_vieneu, vieneu_voices
 from .pipeline import run_pipeline
@@ -52,7 +54,15 @@ STYLES = {
     "game": "Game (hook, listicle, câu hỏi cuối video)",
 }
 
-app = FastAPI(title="Topic Video")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    youtube.resume_pending()  # lượt đăng YouTube bị ngắt do app khởi động lại
+    yield
+
+
+app = FastAPI(title="Topic Video", lifespan=_lifespan)
+app.include_router(youtube.router)  # trước robo_router: robo có route POST /projects/{p}/{action:path} nhận mọi đường dẫn
 app.include_router(robo_router)
 STATIC_DIR = Path(__file__).parent / "static"
 

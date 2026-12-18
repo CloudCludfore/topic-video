@@ -93,3 +93,10 @@ ROBO_RUNNER_URL = os.getenv("ROBO_RUNNER_URL", "http://127.0.0.1:8320")
 ROBO_RUNNER_TOKEN = os.getenv("ROBO_RUNNER_TOKEN", "")
 # Thư mục robo-videos mount read-only vào container (docker-compose.yml)
 ROBO_MOUNT = os.getenv("ROBO_MOUNT", "/robo")
+
+# Đăng video robo lên YouTube (app/youtube.py): OAuth client loại "Web application" trong Google Cloud
+YOUTUBE_CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID", "").strip()
+YOUTUBE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET", "").strip()
+# Phải trùng từng ký tự với "Authorized redirect URIs" của OAuth client
+YOUTUBE_REDIRECT_URI = os.getenv("YOUTUBE_REDIRECT_URI", "").strip() or "https://video.cloudstudio.fyi/api/robo/youtube/callback"
+YOUTUBE_CATEGORY_ID = os.getenv("YOUTUBE_CATEGORY_ID", "").strip() or "24"  # 24 = Giải trí, 1 = Phim và hoạt hình
