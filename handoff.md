@@ -9,7 +9,7 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 - `app/youtube.py` (chạy trong container, không cần khởi động lại runner): OAuth web một lần (state + PKCE trong cookie HttpOnly), refresh token ở `output/youtube/token.json`; `videos.insert` resumable, chờ YouTube xử lý xong rồi `thumbnails.set` (Shorts bắt buộc thứ tự này); hẹn giờ = private + `publishAt`. Mặc định riêng tư.
 - Trạng thái ở `output/robo/<p>/youtube.json`, có phiên upload nên app khởi động lại thì gửi tiếp, không tạo video trùng; đăng lần hai phải xác nhận.
 - Cài Google Cloud: `docs/youtube-upload.md`. Cần `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` trong `.env` rồi `docker compose up -d app`.
-- Test: `tests/test_youtube.py` (Google giả lập, 125 kiểm tra). CHƯA thử với Google thật: chưa có OAuth client. Chưa tự làm: bình luận ghim, playlist.
+- Test: `tests/test_youtube.py` (Google giả lập, 125 kiểm tra). Google Cloud: project `robo-youtube-518123` (In production), client "topic-video web", khoá đã ở `.env`, trang `app/static/privacy.html` cho Branding. CHƯA kết nối kênh, chưa đăng thử thật. Chưa tự làm: bình luận ghim, playlist.
 
 ## 2026-12-18 — Sửa chữ nổi (PopText/Label) bị cắt mép
 - Lỗi: `textTexture` vẽ cỡ chữ cố định, căn giữa trong canvas 512 px → câu dài bị xén hai đầu (video_20261218_1910 s16 "5 PHÚT NỮA!").

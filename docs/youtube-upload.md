@@ -8,7 +8,8 @@ Tab **Đăng** → mục **4. Đăng lên YouTube**: gửi `<project>.mp4` kèm 
 1. **Project**: vào <https://console.cloud.google.com>, tạo project mới (ví dụ `robo-youtube`).
 2. **Bật API**: *APIs & Services → Library* → tìm **YouTube Data API v3** → *Enable*.
 3. **Màn hình xin quyền** (*Google Auth Platform*):
-   - *Branding*: tên app, email hỗ trợ, email liên hệ.
+   - *Branding*: tên app, email hỗ trợ, email liên hệ, trang chủ `https://video.cloudstudio.fyi`, quyền riêng tư
+     `https://video.cloudstudio.fyi/privacy.html`, authorized domain `cloudstudio.fyi` (thiếu thì nút Publish app bị mờ).
    - *Audience*: **External**.
    - *Data Access*: thêm hai scope
      - `https://www.googleapis.com/auth/youtube.upload` (tải video, đặt thumbnail)
