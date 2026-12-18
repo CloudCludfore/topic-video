@@ -1,5 +1,7 @@
 // Đạo cụ và hiệu ứng của tập: bút chì khổng lồ, tờ đề, sơ đồ cột, chữ bật, lấp lánh, zzz, mưa, sao, vụn tẩy...
 // Tất cả nhận t (giây, theo cả tập) hoặc tham số đã tính sẵn — không có trạng thái theo thời gian thực.
+import { useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { Box, Label, R, type V3, clamp01, rng, smooth } from "./kit";
 
@@ -220,12 +222,57 @@ export const Paper = ({ kind = "blank", n = 0, erase = 0, pos = [0, 0, 0], rot =
   </group>
 );
 
-/** Chữ 3D giả: 2 lớp nhãn (viền đen phía sau + chữ màu) — luôn quay về camera nếu face=true. */
+/** Phần khung hình chữ nổi được phép chiếm (toạ độ NDC, 1 = mép). */
+const POP_SAFE = 0.92;
+/**
+ * Chữ nổi (viền đen + chữ màu). Chữ dài tự thu nhỏ cho vừa w×h; nếu tâm chữ ở trong khung hình mà mép bị tràn ra
+ * ngoài thì tự dịch (và thu nhỏ khi quá rộng) để đọc được hết.
+ */
 export const PopText = ({ lines, pos, s, color = "#ffd84a", w = 3, h = 1.2 }: { lines: string[]; pos: V3; s: number; color?: string; w?: number; h?: number }) => {
+  const outer = useRef<THREE.Group>(null);
+  const inner = useRef<THREE.Group>(null);
+  const camera = useThree((st) => st.camera);
+  useFrame(() => {
+    const o = outer.current, g = inner.current;
+    if (!o || !g) return;
+    g.position.set(0, 0, 0);
+    g.scale.setScalar(s);
+    const cam = camera as THREE.PerspectiveCamera;
+    if (!cam.isPerspectiveCamera) return;
+    cam.updateMatrixWorld();
+    o.updateWorldMatrix(true, false);
+    const c = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    const depth = -c.clone().applyMatrix4(cam.matrixWorldInverse).z;
+    const n = c.clone().project(cam);
+    if (depth <= cam.near || Math.abs(n.x) > 1 || Math.abs(n.y) > 1) return; // cố ý để ngoài khung
+    // khung bao của chữ trên màn hình, tính ở cỡ đầy đủ (s = 1) để chữ không trượt trong lúc bật ra
+    const box = (k: number) => {
+      const b = new THREE.Box2();
+      for (const x of [-w / 2, w / 2]) for (const y of [-h / 2, h / 2]) {
+        const v = new THREE.Vector3(x * k, y * k, 0).applyMatrix4(o.matrixWorld).project(cam);
+        b.expandByPoint(new THREE.Vector2(v.x, v.y));
+      }
+      return b;
+    };
+    let b = box(1);
+    const size = b.getSize(new THREE.Vector2());
+    const k = Math.min(1, (2 * POP_SAFE) / size.x, (2 * POP_SAFE) / size.y);
+    if (k < 1) b = box(k);
+    const push = (lo: number, hi: number) => (hi > POP_SAFE ? POP_SAFE - hi : lo < -POP_SAFE ? -POP_SAFE - lo : 0);
+    const dx = push(b.min.x, b.max.x), dy = push(b.min.y, b.max.y);
+    g.scale.setScalar(s * k);
+    if (!dx && !dy) return;
+    const e = cam.projectionMatrix.elements;
+    const d = new THREE.Vector3((dx * depth) / e[0], (dy * depth) / e[5], 0).transformDirection(cam.matrixWorld)
+      .multiplyScalar(Math.hypot((dx * depth) / e[0], (dy * depth) / e[5]));
+    g.position.copy(o.worldToLocal(c.add(d)));
+  });
   if (s <= 0.001) return null;
   return (
-    <group position={pos} scale={s}>
-      <Label lines={lines} size={[w, h]} basic opts={{ size: 120, color, stroke: "#1d1d22", strokeW: 22 }} />
+    <group ref={outer} position={pos}>
+      <group ref={inner} scale={s}>
+        <Label lines={lines} size={[w, h]} basic opts={{ size: 120, color, stroke: "#1d1d22", strokeW: 22 }} />
+      </group>
     </group>
   );
 };

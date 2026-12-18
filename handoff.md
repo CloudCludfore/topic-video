@@ -5,6 +5,12 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-18 — Sửa chữ nổi (PopText/Label) bị cắt mép
+- Lỗi: `textTexture` vẽ cỡ chữ cố định, căn giữa trong canvas 512 px → câu dài bị xén hai đầu (video_20261218_1910 s16 "5 PHÚT NỮA!").
+- `lib/kit.tsx` `fitText`: đo chữ + viền, tự thu nhỏ cho vừa canvas (lề 4 %); chữ vốn đã vừa thì giữ nguyên cỡ.
+- `lib/props.tsx` `PopText`: nếu mép chữ tràn khỏi khung hình thì tự dịch vào trong (vùng an toàn 92 %), thu nhỏ khi quá rộng; tâm chữ nằm ngoài khung thì để yên.
+- Render thử s06, s16 đạt; tsc sạch; 486 test OK (một lượt đầu trượt ở "ideas -> pick waiting", hai lượt sau không lặp lại). Video cũ chưa render lại.
+
 ## 2026-12-12 — Nước điện ảnh + DOF + bờ hồ (agent CINE_LAKE); sự cố ổ C/Docker
 - `lib/cine/water.tsx` `CineWater`: reflector phẳng (TSL `reflector()`, render mới mỗi khung), fresnel Schlick, màu theo độ sâu, gợn sóng normal + dải chi tiết, lấp lánh, bọt mép, vòng gợn, caustics sin; nhìn xuyên bằng alpha (bỏ viewportSharedTexture vì treo render). `quality=0` tắt reflector.
 - DOF: `Cam.focus`/`aperture` (shot.ts) → `camera.userData.roboDof` → EngineGPU dựng pipeline DOF riêng chỉ khi có focus (blur theo depth tự viết, không halo). Lý do DOF cũ ra một màu: DepthOfFieldNode lấy kích thước từ texture 1×1 ở khung đầu.

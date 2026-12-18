@@ -119,6 +119,23 @@ type TextOpts = {
   rotate?: number;
 };
 const textCache = new Map<string, THREE.CanvasTexture>();
+/** Hệ số thu nhỏ (≤ 1) để mọi dòng + viền chữ nằm gọn trong canvas, chừa lề 4% — chữ dài không bị cắt ở mép. */
+const fitText = (c: CanvasRenderingContext2D, lines: string[], w: number, h: number, y0: number, lh: number, o: TextOpts) => {
+  const edge = o.stroke ? (o.strokeW ?? 14) / 2 : 0;
+  // nửa bề rộng / nửa chiều cao lớn nhất tính từ tâm canvas (gốc của chữ)
+  let hx = 1;
+  let hy = 1;
+  lines.forEach((ln, i) => {
+    const m = c.measureText(ln);
+    const dy = y0 + i * lh - h / 2;
+    hx = Math.max(hx, m.actualBoundingBoxLeft + edge, m.actualBoundingBoxRight + edge);
+    hy = Math.max(hy, m.actualBoundingBoxAscent - dy + edge, m.actualBoundingBoxDescent + dy + edge);
+  });
+  const cs = Math.abs(Math.cos(o.rotate ?? 0));
+  const sn = Math.abs(Math.sin(o.rotate ?? 0));
+  const pad = 0.04 * Math.min(w, h);
+  return Math.min(1, (w / 2 - pad) / (hx * cs + hy * sn), (h / 2 - pad) / (hx * sn + hy * cs));
+};
 /** Texture chữ (cache theo nội dung). Dùng font hệ thống "Segoe UI Black" giống phụ đề. */
 export const textTexture = (lines: string[], o: TextOpts = {}) => {
   const key = JSON.stringify([lines, o]);
@@ -144,6 +161,12 @@ export const textTexture = (lines: string[], o: TextOpts = {}) => {
   if (o.rotate) {
     c.translate(0, h / 2);
     c.rotate(o.rotate);
+    c.translate(0, -h / 2);
+  }
+  const k = fitText(c, lines, w, h, y0, lh, o);
+  if (k < 1) {
+    c.translate(0, h / 2);
+    c.scale(k, k);
     c.translate(0, -h / 2);
   }
   lines.forEach((ln, i) => {
