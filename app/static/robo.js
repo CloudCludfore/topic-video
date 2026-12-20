@@ -3,7 +3,7 @@
 (() => {
   const API = "/api/robo";
   const TABS = [["flow", "Quy trình"], ["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"], ["publish", "Đăng"]];
-  const KIND = { tts: "Tạo giọng", test: "Render test", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
+  const KIND = { tts: "Tạo giọng", test: "Render test", qc: "Kiểm chất lượng (QC)", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
@@ -1079,10 +1079,25 @@
         "Shot còn chấm \"Lỗi\" thì không duyệt được."),
       sh ? el("img", { class: "flow-sheet", src: `${API}/file/state/${st.project}/sheet.jpg?t=${sh.mtime}`,
         alt: `Contact sheet ${sh.count} shot` }) : null,
+      qcView(p.qc),
       el("div", { class: "actions" },
         gotoTab("shots", "Đến tab Chấm hình"),
+        p.qc?.shots && Object.keys(p.qc.shots).length ? el("button", { type: "button", class: "secondary", on: { click: () => flowAction("qc_fix",
+          "Giao lại agent cảnh của các shot có lỗi QC nặng để sửa (shot giữ nguyên chuyện, chỉ sửa vị trí/camera)? Sau đó runner render test và QC lại.") } },
+          "Giao agent sửa lỗi QC") : null,
         el("button", { type: "button", on: { click: () => flowAction("approve_shots",
           "Duyệt hình cho toàn bộ shot hiện tại? Sửa shot/shotlist/lib.py/build2.py sau đó sẽ mất duyệt.") } }, "Duyệt hình")));
+  }
+
+  // Báo cáo QC (kiểm cả video mỗi 0,5 s trước render full): lỗi nặng theo shot
+  function qcView(qc) {
+    if (!qc) return null;
+    if (qc.error) return el("p", { class: "hint err" }, qc.error);
+    const shots = Object.entries(qc.shots || {});
+    if (!shots.length) return el("p", { class: "hint" }, `QC: không có lỗi nặng (${qc.light || 0} lỗi nhẹ).`);
+    return el("details", { class: "flow-qc", open: true },
+      el("summary", {}, `QC: ${qc.heavy} lỗi nặng ở ${shots.length} shot (${qc.light || 0} lỗi nhẹ)`),
+      el("ul", { class: "err" }, shots.map(([id, items]) => el("li", {}, el("b", {}, id), el("ul", {}, items.map((x) => el("li", {}, x)))))));
   }
 
   async function setAuto(on, p) {
@@ -1527,11 +1542,14 @@
                cur: old?.cur || (f ? Math.round(f / 2) : 1) };
   }
 
+  // thumbnail theo khổ video: Shorts dọc 9:16, tập dài ngang 16:9 (runner trả info.thumb_shape)
+  const thumbShape = () => st.pub?.info?.thumb_shape === "16:9" ? "16:9" : "9:16";
   function defaultPrompt(d) {
-    return `Dùng 3 ảnh tham chiếu đính kèm (cảnh trong video). Vẽ ảnh thumbnail DỌC tỉ lệ 9:16 cho YouTube Shorts, ` +
+    const wide = thumbShape() === "16:9";
+    return `Dùng 3 ảnh tham chiếu đính kèm (cảnh trong video). Vẽ ảnh thumbnail ${wide ? "NGANG tỉ lệ 16:9 cho video YouTube" : "DỌC tỉ lệ 9:16 cho YouTube Shorts"}, ` +
       `phong cách đồ hoạ Roblox giống hệt ảnh tham chiếu (nhân vật, màu sắc, bối cảnh). Chủ thể chính ở giữa, khoảnh khắc cao trào, ` +
       `biểu cảm rõ. Chữ tiêu đề tiếng Việt lớn, đậm, dễ đọc, đúng dấu từng chữ: "${(d.title || "").replace(/#\S+/g, "").replace(EMOJI_RE, "").trim()}". ` +
-      `Để trống 20% phía dưới ảnh (không chữ, không chi tiết quan trọng).`;
+      (wide ? `Để trống góc dưới bên phải (YouTube che bằng thời lượng video).` : `Để trống 20% phía dưới ảnh (không chữ, không chi tiết quan trọng).`);
   }
 
   function pubText(d) {
@@ -1659,7 +1677,8 @@
     const P = st.pub, d = P.draft, th = F("thumb/thumbnail.png");
     const prompt = el("textarea", { rows: 5, on: { input: (e) => { d.thumb_prompt = e.target.value; pubDirty(); } } });
     prompt.value = d.thumb_prompt || defaultPrompt(d);
-    const ratio = th?.w ? th.w / th.h : null, ok = ratio && Math.abs(ratio - 9 / 16) < 0.02;
+    const shape = thumbShape(), want = shape === "16:9" ? 16 / 9 : 9 / 16;
+    const ratio = th?.w ? th.w / th.h : null, ok = ratio && Math.abs(ratio - want) < 0.02;
     const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", on: { change: (e) => uploadThumb(e.target) } });
     const hasRefs = [1, 2, 3].some((i) => F(`thumb/ref_${i}.jpg`));
     const tj = st.job?.kind === "thumb" && st.job.project === P.project ? st.job : null;
@@ -1667,7 +1686,7 @@
       : tj ? [`AI: ${tj.message}`, tj.status === "error"] : ["", false];
     return el("section", {},
       el("h4", {}, "3. Thumbnail"),
-      el("p", { class: "hint" }, "Bấm \"Tạo bằng AI\": Gemini Neon xem thumb/ref_1..3.jpg + prompt dưới, viết prompt vẽ chi tiết; Gemini Flash Image vẽ ảnh 9:16 và lưu thẳng vào thumb/thumbnail.png. Hoặc làm bằng ChatGPT trên Chrome: đính kèm ảnh ref, dán prompt, tải ảnh về rồi chọn file ở đây."),
+      el("p", { class: "hint" }, "Bấm \"Tạo bằng AI\": Gemini Neon xem thumb/ref_1..3.jpg + prompt dưới, viết prompt vẽ chi tiết; Gemini Flash Image vẽ ảnh đúng khổ video (Shorts 9:16, tập dài 16:9) và lưu thẳng vào thumb/thumbnail.png. Hoặc làm bằng ChatGPT trên Chrome: đính kèm ảnh ref, dán prompt, tải ảnh về rồi chọn file ở đây."),
       el("label", { class: "field" }, el("span", {}, "Prompt thumbnail (sửa được; lưu cùng bản soạn)"), prompt),
       el("div", { class: "actions" },
         el("button", { type: "button", disabled: !hasRefs || tj?.status === "running",
@@ -1678,7 +1697,7 @@
       el("div", { class: "pub-thumb" },
         th ? el("figure", {}, el("img", { src: fileUrl("robo", th.path, th.mtime), alt: "thumbnail.png" }),
           el("figcaption", {}, `thumb/thumbnail.png · ${th.w}×${th.h} · ${(th.size / 1024 / 1024).toFixed(1)} MB · ${fmtDate(th.mtime)} `,
-            el("span", { class: `badge ${ok ? "ok" : "warn"}` }, ok ? "9:16" : `tỉ lệ ${ratio?.toFixed(3) ?? "?"} (≠ 9:16)`)))
+            el("span", { class: `badge ${ok ? "ok" : "warn"}` }, ok ? shape : `tỉ lệ ${ratio?.toFixed(3) ?? "?"} (≠ ${shape}, video này cần ${shape})`)))
           : el("p", { class: "hint" }, "Chưa có thumb/thumbnail.png."),
         el("label", { class: "field" }, el("span", {}, "Tải lên thumbnail (PNG/JPEG/WebP ≤ 20 MB, lưu thành PNG)"), file)));
   }

@@ -134,6 +134,19 @@ def _md_text(d: Path) -> str | None:
 
 
 # ---------- API ----------
+def is_wide(d: Path) -> bool:
+    """Video ngang 16:9 (tập dài, story.json length = "long") thì thumbnail cũng ngang; Shorts thì dọc 9:16."""
+    try:
+        story = json.loads((d / "story.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(story, dict) and story.get("length") == "long"
+
+
+def thumb_shape(d: Path) -> str:
+    return "16:9" if is_wide(d) else "9:16"
+
+
 def info(project: str) -> dict:
     d = project_dir(project)
     md = _md_text(d)
@@ -159,7 +172,7 @@ def info(project: str) -> dict:
             "files": files, "frames": n, "frames_dir": fdir, "refs_meta": (saved or {}).get("refs_meta"),
             "backups": {rel: s["mtime"] for rel in [*REFS, STRIP, THUMB, "publish.md"]
                         if (s := _stat(state_dir(project) / "backup" / rel))},
-            "title_max": TITLE_MAX}
+            "title_max": TITLE_MAX, "thumb_shape": thumb_shape(d)}
 
 
 def save(project: str, data: dict) -> dict:
@@ -294,4 +307,4 @@ def start_thumb(project: str, prompt: str):
         job = jobs.Job(uuid.uuid4().hex[:10], project, "thumb", {"prompt": prompt[:200]})
         job.on_end = _thumb_end
         return jobs._start(job, [sys.executable, str(Path(__file__).with_name("thumbgen.py")), str(d),
-                                 str(sd / "thumb_prompt.txt"), str(sd / THUMB_GEN)], d, _thumb_line)
+                                 str(sd / "thumb_prompt.txt"), str(sd / THUMB_GEN), thumb_shape(d)], d, _thumb_line)

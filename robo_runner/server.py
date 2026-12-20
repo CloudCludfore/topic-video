@@ -329,7 +329,8 @@ def pipeline_pick(p: str, req: PickReq):
 def pipeline_action(p: str, action: str):
     fn = {"approve": pipeline.approve, "cancel": pipeline.cancel, "retry": pipeline.retry,
           "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots, "pause": pipeline.pause,
-          "resume": pipeline.resume, "skip": pipeline.skip}.get(action)
+          "resume": pipeline.resume, "skip": pipeline.skip,
+          "qc_fix": pipeline.qc_fix}.get(action)
     if not fn:
         raise HTTPException(404, "Không có thao tác này")
     return _call(fn, p)

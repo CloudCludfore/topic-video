@@ -5,10 +5,42 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
-## 2026-12-20 — Commit chế độ kịch bản đối thoại; CHƯA gộp được PR #2
-- Nhánh `feature/robo-long-dialogue`: tuỳ chọn "Kịch bản tình huống đối thoại" trong form (nhiều giọng, dòng `[NHÂN_VẬT] câu`), brief ý tưởng riêng `writer_ideas_long.md`, phụ đề tô màu theo nhân vật, `restart: unless-stopped` cho container app.
-- Test: `test_pipeline.py` 510, `tests/test_youtube.py` 125 kiểm tra đạt; `node --check app/static/robo.js` ok.
-- PR #2 (kiểm chất lượng video, luật dựng chung, thumbnail theo khổ) không có trên `origin`: `origin/main` vẫn ở `ffc770e`, không có ref PR nào. Chưa pull/gộp, chưa push; cần tìm đúng repo/nhánh chứa PR.
+## 2026-12-20 — Gộp PR #2 + PR #4 của `phamtitans/topic-video` vào máy; chế độ kịch bản đối thoại
+- Repo mới là `phamtitans/topic-video` (cùng lịch sử, tách từ `ffc770e`); remote `origin` trên máy vẫn là `CloudCludfore/topic-video`. Gộp `main` `6b94911` vào nhánh `feature/robo-long-dialogue`, CHƯA push.
+- Xung đột (giữ cả hai phía): `robo_render.mjs` (cineLook + mode qc), `cine/character_roblox.tsx` và `lib/motion.tsx` (động tác v2 + ngồi/đứng, talking/seated), `handoff.md`.
+- Chế độ đối thoại: tuỳ chọn "Kịch bản tình huống đối thoại" trong form (nhiều giọng, dòng `[NHÂN_VẬT] câu`), brief ý tưởng riêng `writer_ideas_long.md`, phụ đề tô màu theo nhân vật, `restart: unless-stopped` cho container app.
+- Test sau gộp: test_pipeline 527, test_youtube 125, test_motion 149 kiểm tra đạt; tsc sạch; `node --check` robo.js + robo_render.mjs ok. CHƯA render thật / chạy QC thật trên máy này. Phải khởi động lại runner để nhận code mới.
+
+## 2026-12-20 — Chuyển động mềm hơn + đi vòng đồ vật (nhánh `feature/chuyen-dong-mem`); thử Blender trên máy cloud
+- `lib/motion.tsx`: `route(a, b, avoid, pad)` (đồ thị nhìn thấy + Dijkstra, bỏ vật chứa điểm đầu/cuối, cache), walk
+  `{avoid, pad}` tự vòng + bo góc; hướng mặt khi đi nhìn trước 0,6 (cua mượt); quay về hướng đi 0,22–0,55 s theo góc;
+  chồm/ngả khi bắt đầu/dừng đi; turn: đầu quay trước thân; talk: dồn trọng tâm nhẹ; act `sitDown {seat, back}` /
+  `standUp {back}` (lift giữa sàn và ghế theo `seatDrop` của từng kiểu nhân vật, chân gập, cúi lấy đà); `perform`
+  nhận `sit`, `seatDrop`, trả `seated` (Actor/CineActor dùng cho cờ sit của bước kiểm chồng hình).
+- `solids` cho CINE_LIVING / CINE_BEDROOM / CINE_KITCHEN / CINE_CLASSROOM / CINE_YARD (hộp/tròn trên sàn, lấy từ hằng số bộ dựng).
+- brief_common "Quality rules": walk dùng `avoid: CINE_<SET>.solids`, ngồi/đứng trong shot bằng sitDown/standUp.
+- `remotion/scripts/test_motion.mjs` (node, không cần trình duyệt): 149 kiểm tra. tsc sạch, test_pipeline 491 OK.
+- Thử Blender: `docs/blender_test/living_room.py` (bpy 5.3.1, Cycles CPU 4 nhân): ~135 s/khung ở 128 mẫu.
+
+## 2026-12-20 — QC trước render full, luật chất lượng chung, thumbnail theo khổ (nhánh `feature/qc-chat-luong`)
+- Vì sao: video dài "Chậu hoa nhà bà Tư" mở 15 s chưa rõ sự kiện, cắt đầu, hàng rào/bụi che người nói, thumbnail 9:16
+  cho video 16:9. Bước kiểm bố cục/chồng hình đã có nhưng chỉ chạy ở 3 khung mỗi shot, chỉ là gợi ý, auto bỏ qua.
+- `robo_render.mjs qc <res%> [--every N] --out <dir>`: chạy Checker + framing trên mọi shot mỗi N khung (mặc định 15,
+  `ROBO_QC_EVERY`), độ phân giải `ROBO_QC_RES` (25 %), ảnh bỏ đi; gom theo shot, xếp loại nặng (xuyên người/vật,
+  camera trong vật, khung bị che, cắt đầu, che người đang nói, 3 giây đầu) / nhẹ; ghi `state/<p>/qc/qc.json`.
+- Engine.tsx framing: người đang nói (`perform().talking` → `userData.robo.talk` ở Actor/CineActor) dùng ngưỡng che
+  chặt hơn; cận mặt cắt quá 30 % đầu cũng báo; t < 3 s mà nhân vật chính thấp hơn 25 % khung (hoặc không thấy ai) báo
+  "mở đầu". Lưới tia "khung bị che" đặt `far = 1.6` (nhanh hơn, kết quả như cũ).
+- Pipeline (chỉ engine three): bước test xong thì chạy job `qc` trong cùng bước, rồi sheet. Auto ở cổng duyệt hình:
+  lỗi nặng → chèn mục `QC FIX` (giữa `<!-- QC_FIX:BEGIN/END -->`) ngay sau tiêu đề brief của agent có shot lỗi, chạy
+  lại đúng agent đó (`qc_fix` cho phép chạy dù đủ file), test + QC lại; hết `ROBO_QC_FIX_ROUNDS` (1) vòng thì chạy tiếp
+  và ghi cảnh báo. Tay: nút "Giao agent sửa lỗi QC" (`POST /pipeline/qc_fix`). `ROBO_QC=0` tắt hẳn. QC hỏng không chặn.
+- Luật chung: mục "Quality rules" trong `templates/three/brief_common.md` (DIRECTOR chép nguyên), hook 3 s + người nói
+  không bị che trong director_three.md, tập dài: câu 1 nêu sự kiện chính, shot 1 trung cảnh, chừa khoảng trên đầu.
+- Thumbnail: `publish.thumb_shape` (story.json length long → 16:9), thumbgen.py nhận khổ, UI prompt/badge theo khổ.
+- So sánh three.js / Blender: `docs/nang_cap_hinh_anh.md` (đề xuất giữ three.js, nâng lớp chuyển động).
+- Test 491 OK (chạy trên Linux với shim `taskkill`); tsc sạch. CHƯA chạy QC trên máy thật: thời gian QC tập dài chưa đo.
+- Lưu ý: GitHub `main` dừng ở 12/12; bản đang chạy trên máy (có tải lên YouTube) mới hơn → gộp cẩn thận.
 
 ## 2026-12-19 — Đăng video robo thẳng lên YouTube (tab Đăng, mục 4)
 - `app/youtube.py` (chạy trong container, không cần khởi động lại runner): OAuth web một lần (state + PKCE trong cookie HttpOnly), refresh token ở `output/youtube/token.json`; `videos.insert` resumable, chờ YouTube xử lý xong rồi `thumbnails.set` (Shorts bắt buộc thứ tự này); hẹn giờ = private + `publishAt`. Mặc định riêng tư.

@@ -3,6 +3,7 @@
 // → nắng in bóng khung lên sàn. Mỗi set xuất hằng số CINE_<SET> để đặt nhân vật / đồ / camera.
 // Mọi chuyển động chỉ tính từ t; vật ngẫu nhiên dùng rng có seed; vật liệu: một bộ dùng chung mỗi loại (cineMaterial).
 import { useMemo } from "react";
+import type { Obstacle } from "../motion";
 import * as THREE from "three/webgpu";
 import { color, float, mix, mx_noise_float, positionWorld, sin, smoothstep, uniform, uv, vec3 } from "three/tsl";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -464,6 +465,12 @@ export const CINE_BEDROOM = {
   floor: [0.2, 1.6] as const,
   door: [2.0, -7.6] as const,
   cam: { p: [5.2, -7.2, 4.6] as V3, g: [-0.8, 3.2, 2.2] as V3, lens: 22 },
+  /** vật cản trên sàn (giường, bàn học, tủ quần áo) cho walk {avoid} / route() */
+  solids: [
+    { box: [BED.x - BED.w / 2 - 0.25, BED.y - BED.l / 2 - 0.2, BED.x + BED.w / 2 + 0.25, BED.y + BED.l / 2 + 0.2] },
+    { box: [DESK.x - 1.7, DESK.y - 0.75, DESK.x + 1.7, DESK.y + 0.75] },
+    { box: [BR.x1 - 1.5, -2.3 - 1.9, BR.x1, -2.3 + 1.9] },
+  ] as Obstacle[],
 };
 
 const BedFrame = () => {
@@ -616,6 +623,14 @@ export const CINE_CLASSROOM = {
   teacherDesk: [5.6, 5.8, 2.6] as const,
   aisle: [-2.6, -1.0] as const,
   cam: { p: [6.8, -8.2, 5.2] as V3, g: [-0.6, 4.0, 2.8] as V3, lens: 20 },
+  /** vật cản trên sàn (bàn học sinh, bàn giáo viên) cho walk {avoid} / route(); lối giữa các dãy bàn vẫn đi được */
+  solids: [
+    ...Array.from({ length: ROWS * COLS }, (_, i) => {
+      const [x, y] = deskXY(Math.floor(i / COLS), i % COLS);
+      return { box: [x - 1.45, y - 0.63, x + 1.45, y + 0.63] } as Obstacle;
+    }),
+    { box: [5.6 - 1.8, 5.8 - 0.85, 5.6 + 1.8, 5.8 + 0.85] },
+  ] as Obstacle[],
 };
 
 const textMat = new Map<string, THREE.Material>();
@@ -797,6 +812,13 @@ export const CINE_KITCHEN = {
     W: [DT.x - DT.w / 2 - 0.75, DT.y, 1.5, 90] as const,
   },
   cam: { p: [6.2, -7.4, 4.8] as V3, g: [-1.6, 3.2, 2.6] as V3, lens: 21 },
+  /** vật cản trên sàn (tủ bếp tường sau + tường trái, tủ lạnh, bàn ăn) cho walk {avoid} / route() */
+  solids: [
+    { box: [KT.x0, KT.y1 - CT.d, 3.5, KT.y1] },
+    { box: [KT.x0, -2.6, KT.x0 + CT.d, KT.y1] },
+    { box: [4.7 - 1.0, KT.y1 - 1.9, 4.7 + 1.0, KT.y1] },
+    { box: [DT.x - DT.w / 2, DT.y - DT.l / 2, DT.x + DT.w / 2, DT.y + DT.l / 2] },
+  ] as Obstacle[],
 };
 
 /** Một dãy tủ bếp chạy dọc trục: from..to theo x (axis "x", tựa tường sau) hoặc theo y (axis "y", tựa tường trái). */

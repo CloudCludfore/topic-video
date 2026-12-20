@@ -2,6 +2,12 @@
 //
 //   node scripts/robo_render.mjs <project_dir> test <res%> <s01,s02|all> --out <dir>   → <dir>/test_sNN.png
 //   node scripts/robo_render.mjs <project_dir> anim <res%> --out <frames_dir>          → <frames_dir>/0001.png …
+//   node scripts/robo_render.mjs <project_dir> qc <res%> [--every N] --out <dir>        → <dir>/qc.json
+//
+// QC (kiểm chất lượng trước render full): chạy bước kiểm chồng hình + bố cục (Engine.tsx Checker/framing) trên MỌI
+// shot, mỗi N khung (mặc định 15 = 2 lần mỗi giây, ROBO_QC_EVERY), ở độ phân giải thấp; ảnh không giữ lại. Gom cảnh
+// báo theo shot, xếp loại "nặng" (xuyên vật/người, cắt đầu, che người đang nói, camera trong vật, 3 giây đầu không rõ
+// sự kiện) / "nhẹ", ghi <dir>/qc.json và in "QC sNN nặng|nhẹ t=a–b ×n: …", cuối cùng "QC_SUMMARY nặng=… nhẹ=… shots=…".
 //
 // Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720),
 // renderer trong story.json ("webgpu": EngineGPU qua Chrome cài trên máy — ROBO_CHROME; khác: Engine WebGL).
@@ -40,14 +46,14 @@ const pos = [];
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--out" || argv[i] === "--frames") opts[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === "--out" || argv[i] === "--frames" || argv[i] === "--every") opts[argv[i].slice(2)] = argv[++i];
     else pos.push(argv[i]);
   }
 }
 const out = opts.out ? path.resolve(opts.out) : null;
 const nFrames = opts.frames === "3" ? 3 : 1;
 const [projArg, mode, resArg, only] = pos;
-if (!projArg || !["test", "anim"].includes(mode) || !out) fail("dùng: robo_render.mjs <project_dir> test|anim <res%> [shots] --out <dir>");
+if (!projArg || !["test", "anim", "qc"].includes(mode) || !out) fail("dùng: robo_render.mjs <project_dir> test|anim|qc <res%> [shots] --out <dir>");
 const proj = path.resolve(projArg);
 // Remotion tìm/tải Chrome headless theo cwd (không thấy node_modules thì tải ~270 MB vào <cwd>/.remotion):
 // chạy từ thư mục remotion/ để dùng bản đã có trong remotion/node_modules/.remotion.
@@ -246,7 +252,7 @@ const shotSrc = (id) => {
   return compileErrors[id] ? { id, a, b, error: compileErrors[id].join("\n") } : { id, a, b, code: code[id] };
 };
 const props = (list) => ({
-  gpu, ...(look ? { look } : {}), ...(cineLook ? { cineLook } : {}), shots: list.map(shotSrc), check: mode === "test", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
+  gpu, ...(look ? { look } : {}), ...(cineLook ? { cineLook } : {}), shots: list.map(shotSrc), check: mode === "test" || mode === "qc", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
 });
 fs.mkdirSync(out, { recursive: true });
 
@@ -419,6 +425,48 @@ const driftFor = (id, all) => {
   }
   return out;
 };
+// ---------- QC: xếp loại cảnh báo ----------
+// [loại, nặng?, mẫu]: thứ tự quan trọng (mẫu đầu tiên khớp thắng)
+const QC_KINDS = [
+  ["xuyên người", true, /chồng lên/],
+  ["xuyên vật", true, /đứng xuyên vào/],
+  ["camera trong vật", true, /^camera nằm trong/],
+  ["khung bị che", true, /^khung bị che/],
+  ["3 giây đầu", true, /^mở đầu/],
+  ["cắt đầu", true, /^đầu .*(bị cắt|nằm ngoài)|^cận mặt .*cắt mất/],
+  ["che người đang nói", true, /\(đang nói\) chỉ thấy/],
+  ["bị che", false, /chỉ thấy/],
+  ["chồng trên màn hình", false, /chồng nhau .* trên màn hình/],
+  ["cỡ nhân vật", false, /quá nhỏ|sát mép → lùi|chân và đầu sát mép/],
+  ["sát mép", false, /nằm sát mép/],
+];
+const qcKind = (msg) => {
+  for (const [kind, serious, re] of QC_KINDS) if (re.test(msg)) return { kind, serious };
+  return { kind: "khác", serious: false };
+};
+/** Gom cảnh báo của một shot: cùng loại + cùng nội dung (bỏ số) = một mục, nhớ khoảng thời gian và số lần. */
+const qcGroup = (lines) => {
+  const groups = new Map();
+  for (const ln of lines) {
+    const m = /^t=([\d.]+):? (.*)$/.exec(ln);
+    if (!m) continue;
+    const t = Number(m[1]);
+    const msg = m[2].trim();
+    const { kind, serious } = qcKind(msg);
+    const key = `${kind}|${msg.split("→")[0].replace(/-?\d+(?:[.,]\d+)?%?/g, "#")}`;
+    const g = groups.get(key);
+    if (!g) groups.set(key, { kind, serious, t0: t, t1: t, n: 1, ts: new Set([t]), msg });
+    else if (!g.ts.has(t)) {
+      g.ts.add(t);
+      g.n++;
+      g.t0 = Math.min(g.t0, t);
+      g.t1 = Math.max(g.t1, t);
+    }
+  }
+  return [...groups.values()]
+    .map(({ ts, ...g }) => g)
+    .sort((a, b) => Number(b.serious) - Number(a.serious) || a.t0 - b.t0);
+};
 const reportFailed = (id, detail) => {
   say(`!!! FAILED ${id}`);
   const lines = String(detail).split(/\r?\n/).slice(0, 30);
@@ -521,6 +569,51 @@ if (mode === "test") {
       }
     }
   }
+} else if (mode === "qc") {
+  const every = Math.max(1, Math.round(Number(opts.every || process.env.ROBO_QC_EVERY || 15)));
+  const tmp = path.join(out, ".qc_frames");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const runIds = ids.filter((id) => times[id] && !compileErrors[id]);
+  const inputProps = props(runIds);
+  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
+  const n = Math.ceil(total / every);
+  let done = 0;
+  await renderFrames({
+    composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "jpeg", jpegQuality: 40, scale, everyNthFrame: every,
+    chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error", concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
+    onStart: () => say(`built all (QC: ${n} khung mẫu / ${total}, mỗi ${every} khung)`),
+    onFrameUpdate: () => {
+      done++;
+      if (done % 20 === 0 || done === n) say(`QC khung ${done}/${n}`);
+    },
+  });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const tsErrors = await tscDone;
+  const bad = new Set([...Object.keys(compileErrors), ...Object.keys(tsErrors)]);
+  for (const id of bad) reportFailed(id, [...(compileErrors[id] ?? []), ...(tsErrors[id] ?? [])].join("\n"));
+  for (const [id, detail] of Object.entries(failedLog)) if (!bad.has(id)) reportFailed(id, detail);
+  const shots = {};
+  let heavy = 0;
+  let light = 0;
+  for (const id of ids) {
+    // checks: "t=1.20 <msg>", frames: "t=1.20: <msg>" (định dạng của onBrowserLog ở trên)
+    const items = qcGroup([...(checks[id] ?? []), ...(frames[id] ?? [])]);
+    if (!items.length) continue;
+    shots[id] = items;
+    for (const g of items) {
+      if (g.serious) heavy++;
+      else light++;
+      const span = g.t0 === g.t1 ? `t=${g.t0.toFixed(2)}` : `t=${g.t0.toFixed(2)}–${g.t1.toFixed(2)}`;
+      say(`QC ${id} ${g.serious ? "nặng" : "nhẹ"} ${span} ×${g.n}: [${g.kind}] ${g.msg}`);
+    }
+  }
+  const failed = [...new Set([...bad, ...Object.keys(failedLog)])].sort();
+  const report = { version: 1, at: new Date().toISOString(), every, fps: FPS, samples: n, heavy, light, failed, shots };
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, "qc.json"), JSON.stringify(report, null, 1));
+  const heavyShots = Object.entries(shots).filter(([, g]) => g.some((x) => x.serious)).map(([id]) => id);
+  say(`QC_SUMMARY nặng=${heavy} nhẹ=${light} shots=${heavyShots.join(",") || "-"}`);
+  say("DONE");
 } else {
   const tmp = path.join(out, ".robo_render");
   fs.rmSync(tmp, { recursive: true, force: true });

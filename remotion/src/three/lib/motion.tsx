@@ -147,8 +147,18 @@ export type Gesture = Gesture0 | GestureV2;
 const V2: readonly string[] = ["panic", "palmFace", "shiver", "jumpScare", "slumpOnDesk", "hooray", "thinkChin", "nervousFidget"];
 /** Ghi đè khuỷu tay (rad, gập ra trước) + dáng bàn tay cho một cánh tay; w = trọng số trộn của động tác. */
 export type ArmOv = { elbow: number; w: number; hand?: "relax" | "open" | "point" | "fist" };
+/** Đi / chạy / rón rén theo path (Blender x,y; điểm đầu = chỗ đang đứng); face = rotz khi tới nơi.
+ *  avoid: danh sách vật cản (vd. CINE_LIVING.solids) → tự đi vòng quanh, cách mép ≥ pad (mặc định 0.8); góc cua được bo. */
+export type WalkAct = { do: "walk" | "run" | "tiptoe"; from: number; to: number; path: [number, number][]; face?: number; avoid?: Obstacle[]; pad?: number };
+/** Ngồi xuống: đứng quay lưng về chỗ ngồi, cách mép ghế ~back (mặc định 0.6), lùi lại rồi hạ người xuống mặt ghế cao seat
+ *  (z Blender, vd. CINE_LIVING.seatZ) trong [from, to] (~0.8 s). Sau đó giữ tư thế ngồi. Không truyền prop sit. */
+export type SitDownAct = { do: "sitDown"; from: number; to: number; seat: number; back?: number };
+/** Đứng dậy: từ tư thế ngồi (prop sit, hoặc sau sitDown) chống người đứng lên và bước ra trước back (mặc định 0.6). */
+export type StandUpAct = { do: "standUp"; from: number; to: number; back?: number };
 export type Act =
-  | { do: "walk" | "run" | "tiptoe"; from: number; to: number; path: [number, number][]; face?: number } // đi theo path (Blender x,y; điểm đầu = chỗ đang đứng); face = rotz khi tới nơi
+  | WalkAct
+  | SitDownAct
+  | StandUpAct
   | { do: "turn"; from: number; to: number; rotz: number } // xoay người tới rotz (độ)
   | { do: "jump"; from: number; to?: number; height?: number } // bật nhảy tại chỗ (height Blender, mặc định 0.8)
   | { do: "talk"; from: number; to: number; hands?: boolean } // nói: miệng mở/đóng, đầu gật nhẹ, tay vung nhẹ (hands mặc định true)
@@ -298,6 +308,121 @@ const gesture = (g: Gesture, d: number): Out => {
   }
 };
 
+// ---------------- tránh vật cản (đường đi tự vòng) ----------------
+/** Vật cản trên sàn (Blender x, y): hộp chữ nhật {box: [x0, y0, x1, y1]} hoặc tròn {at: [x, y], r}. */
+export type Obstacle = { box: [number, number, number, number] } | { at: [number, number]; r: number };
+type P2 = [number, number];
+const EPS = 1e-3;
+const inflate = (o: Obstacle, pad: number): Obstacle =>
+  "box" in o ? { box: [o.box[0] - pad, o.box[1] - pad, o.box[2] + pad, o.box[3] + pad] } : { at: o.at, r: o.r + pad };
+const inside = (o: Obstacle, p: P2, eps = EPS) =>
+  "box" in o
+    ? p[0] > o.box[0] + eps && p[0] < o.box[2] - eps && p[1] > o.box[1] + eps && p[1] < o.box[3] - eps
+    : Math.hypot(p[0] - o.at[0], p[1] - o.at[1]) < o.r - eps;
+/** Đoạn a→b có đi xuyên vào trong vật cản (đã nới) không — đi sát mép thì không tính. */
+const crosses = (o: Obstacle, a: P2, b: P2) => {
+  if ("box" in o) {
+    const [x0, y0, x1, y1] = [o.box[0] + EPS, o.box[1] + EPS, o.box[2] - EPS, o.box[3] - EPS];
+    let t0 = 0, t1 = 1;
+    const d = [b[0] - a[0], b[1] - a[1]];
+    for (const [k, lo, hi] of [[0, x0, x1], [1, y0, y1]] as [number, number, number][]) {
+      if (Math.abs(d[k]) < 1e-9) {
+        if (a[k] <= lo || a[k] >= hi) return false;
+        continue;
+      }
+      let u0 = (lo - a[k]) / d[k], u1 = (hi - a[k]) / d[k];
+      if (u0 > u1) [u0, u1] = [u1, u0];
+      t0 = Math.max(t0, u0);
+      t1 = Math.min(t1, u1);
+      if (t0 >= t1) return false;
+    }
+    return true;
+  }
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const L2 = dx * dx + dy * dy;
+  const u = L2 > 0 ? clamp01(((o.at[0] - a[0]) * dx + (o.at[1] - a[1]) * dy) / L2) : 0;
+  return Math.hypot(a[0] + dx * u - o.at[0], a[1] + dy * u - o.at[1]) < o.r - EPS;
+};
+const corners = (o: Obstacle): P2[] => {
+  const e = 0.02;
+  if ("box" in o) {
+    const [x0, y0, x1, y1] = o.box;
+    return [[x0 - e, y0 - e], [x1 + e, y0 - e], [x1 + e, y1 + e], [x0 - e, y1 + e]];
+  }
+  const R8 = (o.r + e) / Math.cos(Math.PI / 8); // bát giác ngoại tiếp
+  return Array.from({ length: 8 }, (_, i) => [o.at[0] + R8 * Math.cos((i * Math.PI) / 4), o.at[1] + R8 * Math.sin((i * Math.PI) / 4)] as P2);
+};
+const ROUTES = new Map<string, P2[]>();
+/** Đường đi ngắn nhất từ a tới b vòng quanh vật cản (cách mép ≥ pad). Vật cản đang chứa a hoặc b (vd. đứng sát sofa để
+ *  ngồi) được bỏ qua. Không có đường thì trả [a, b]. Ví dụ: path: route([4, -2], [-1.9, 5.4], CINE_LIVING.solids). */
+export const route = (a: P2, b: P2, avoid: Obstacle[] = [], pad = 0.8): P2[] => {
+  const key = JSON.stringify([a, b, avoid, pad]);
+  const hit = ROUTES.get(key);
+  if (hit) return hit;
+  const obs = avoid.map((o) => inflate(o, pad)).filter((o) => !inside(o, a) && !inside(o, b));
+  const free = (p: P2, q: P2) => !obs.some((o) => crosses(o, p, q));
+  let out: P2[] = [a, b];
+  if (!free(a, b)) {
+    const nodes: P2[] = [a, b, ...obs.flatMap(corners).filter((p) => !obs.some((o) => inside(o, p)))];
+    const n = nodes.length;
+    const dist = new Array(n).fill(Infinity);
+    const prev = new Array(n).fill(-1);
+    const done = new Array(n).fill(false);
+    dist[0] = 0;
+    for (let it = 0; it < n; it++) {
+      let i = -1;
+      for (let k = 0; k < n; k++) if (!done[k] && (i < 0 || dist[k] < dist[i])) i = k;
+      if (i < 0 || dist[i] === Infinity || i === 1) break;
+      done[i] = true;
+      for (let k = 0; k < n; k++) {
+        if (done[k]) continue;
+        const dd = dist[i] + Math.hypot(nodes[k][0] - nodes[i][0], nodes[k][1] - nodes[i][1]);
+        if (dd < dist[k] && free(nodes[i], nodes[k])) {
+          dist[k] = dd;
+          prev[k] = i;
+        }
+      }
+    }
+    if (prev[1] >= 0) {
+      const p: P2[] = [];
+      for (let k = 1; k >= 0; k = prev[k]) p.unshift(nodes[k]);
+      out = p;
+    }
+  }
+  if (ROUTES.size > 500) ROUTES.clear();
+  ROUTES.set(key, out);
+  return out;
+};
+/** Bo góc cua của path (bán kính tối đa r) để người đi lượn, không bẻ gắt. */
+const roundCorners = (p: P2[], r = 0.45): P2[] => {
+  if (p.length < 3) return p;
+  const out: P2[] = [p[0]];
+  for (let i = 1; i < p.length - 1; i++) {
+    const [a, b, c] = [p[i - 1], p[i], p[i + 1]];
+    const la = Math.hypot(b[0] - a[0], b[1] - a[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    const k = Math.min(r, la / 2.2, lc / 2.2);
+    if (k < 0.05) {
+      out.push(b);
+      continue;
+    }
+    const p0: P2 = [b[0] + ((a[0] - b[0]) * k) / la, b[1] + ((a[1] - b[1]) * k) / la];
+    const p2: P2 = [b[0] + ((c[0] - b[0]) * k) / lc, b[1] + ((c[1] - b[1]) * k) / lc];
+    for (let j = 0; j <= 4; j++) {
+      const u = j / 4; // Bézier bậc 2 qua đỉnh góc
+      out.push([(1 - u) * (1 - u) * p0[0] + 2 * u * (1 - u) * b[0] + u * u * p2[0], (1 - u) * (1 - u) * p0[1] + 2 * u * (1 - u) * b[1] + u * u * p2[1]]);
+    }
+  }
+  out.push(p[p.length - 1]);
+  return out;
+};
+/** Path của act đi: nếu có avoid thì nối các chặng bằng route() rồi bo góc. */
+export const walkPath = (a: WalkAct): P2[] => {
+  if (!a.avoid?.length || a.path.length < 2) return a.path;
+  const pts: P2[] = [a.path[0]];
+  for (let i = 1; i < a.path.length; i++) pts.push(...route(a.path[i - 1], a.path[i], a.avoid, a.pad ?? 0.8).slice(1));
+  return roundCorners(pts);
+};
+
 // ---------------- đi lại ----------------
 const angLerp = (a: number, b: number, k: number) => {
   const d = ((((b - a) % 360) + 540) % 360) - 180;
@@ -317,6 +442,13 @@ const pathAt = (p: [number, number][], s: number): { x: number; y: number; head:
   }
   return { x: p[0][0], y: p[0][1], head: 0 };
 };
+/** Hướng mặt khi đi: nhìn trước look đơn vị trên path (cua mượt, không xoay giật ở góc). */
+const pathHead = (p: [number, number][], s: number, L: number, look = 0.6): number => {
+  const here = pathAt(p, s);
+  const ahead = pathAt(p, Math.min(L, s + look));
+  const dx = ahead.x - here.x, dy = ahead.y - here.y;
+  return Math.hypot(dx, dy) > 0.05 ? (Math.atan2(dx, -dy) * 180) / Math.PI : here.head;
+};
 /** Tiến độ quãng đường: tăng tốc 18% đầu, giảm tốc 18% cuối, giữa đều (chân không trượt). */
 const travel = (u: number, r = 0.18) => {
   const v = 1 / (1 - r); // vận tốc đoạn giữa (quãng = 1)
@@ -328,8 +460,10 @@ const travel = (u: number, r = 0.18) => {
 };
 
 // ---------------- tổng hợp ----------------
+/** talking: đang trong một act "talk" (đã trộn vào); bước kiểm bố cục coi người đang nói là chủ thể không được che. */
+/** seated: đang ở tư thế ngồi lúc t (prop sit, hoặc sau sitDown / trước standUp) — bước kiểm chồng hình bỏ qua ghế. */
 export type Performance = {
-  at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean;
+  at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean; talking: boolean; seated: boolean;
   /** v2 (tuỳ chọn): ghi đè khuỷu tay/bàn tay của động tác v2 đang chạy (trái/phải theo nhân vật), hướng liếc mắt −1..1,
    *  độ mở mi 0..1 (chớp mắt mượt), động tác v2 mạnh nhất lúc này (để chọn biểu cảm). */
   elbowL?: ArmOv; elbowR?: ArmOv; gaze?: number; lid?: number; cue?: GestureV2;
@@ -339,7 +473,13 @@ export type Performance = {
  *  scale = scale đã nhân HEIGHT (để đổi độ cao Blender sang đơn vị gốc của nhân vật). */
 export const perform = (
   t: number,
-  o: { at: [number, number, number]; rotz: number; pose: Pose; acts: Act[]; idle: boolean; seed: number; sitting: boolean; scale: number },
+  o: {
+    at: [number, number, number]; rotz: number; pose: Pose; acts: Act[]; idle: boolean; seed: number; sitting: boolean; scale: number;
+    /** chiều cao mặt ghế của prop sit (nếu có) */
+    sit?: number;
+    /** nhân vật ngồi: gốc đặt ở sit − seatDrop·scale (mỗi kiểu nhân vật một hằng số) */
+    seatDrop?: number;
+  },
 ): Performance => {
   let [x, y] = o.at;
   const z = o.at[2];
@@ -351,23 +491,41 @@ export const perform = (
   let elbowL: ArmOv | undefined, elbowR: ArmOv | undefined, gaze: number | undefined, cue: GestureV2 | undefined;
   let cueW = 0;
   let lid = 1;
+  let talking = false;
   const acts = [...o.acts].sort((p, q) => p.from - q.from);
+  // ngồi: sitW 0 = đứng, 1 = ngồi hẳn; seatH = mặt ghế; bend = cúi người lúc đang ngồi xuống / đứng lên
+  const drop = o.seatDrop ?? 1.92;
+  let sitW = o.sitting ? 1 : 0;
+  let seatH = o.sit ?? 0;
+  let bend = 0;
+  const hasSitAct = acts.some((a) => a.do === "sitDown" || a.do === "standUp");
 
   // 1) di chuyển + xoay theo thứ tự thời gian
   for (const a of acts) {
     if (t < a.from) break;
     if (a.do === "walk" || a.do === "run" || a.do === "tiptoe") {
-      if (a.path.length < 2) continue;
-      const L = pathLen(a.path);
+      const path = walkPath(a);
+      if (path.length < 2) continue;
+      const L = pathLen(path);
       const u = clamp01((t - a.from) / Math.max(1e-3, a.to - a.from));
       const s = L * travel(u);
-      const p = pathAt(a.path, s);
+      const p = pathAt(path, s);
+      const head = pathHead(path, s, L);
       x = p.x;
       y = p.y;
       const r0 = rotz;
-      rotz = angLerp(r0, p.head, ease.inOut(clamp01((t - a.from) / 0.22)));
-      if (t > a.to && a.face !== undefined) rotz = angLerp(p.head, a.face, ease.inOut(clamp01((t - a.to) / 0.3)));
-      if (!o.sitting) {
+      // quay người về hướng đi: góc càng lớn quay càng lâu (0,22–0,55 s), không xoay giật
+      const turn0 = Math.abs(((((pathHead(path, 0, L) - r0) % 360) + 540) % 360) - 180);
+      rotz = angLerp(r0, head, ease.inOut(clamp01((t - a.from) / Math.min(0.55, Math.max(0.22, turn0 / 250)))));
+      if (t > a.to && a.face !== undefined) rotz = angLerp(head, a.face, ease.inOut(clamp01((t - a.to) / 0.3)));
+      if (sitW < 0.5) {
+        // dồn trọng tâm: chồm tới khi bắt đầu đi, ngả nhẹ ra sau khi dừng rồi lắng lại (không đứng khựng)
+        const k = u < 0.18 ? Math.sin((Math.PI * u) / 0.18) : u > 0.82 && u < 1 ? -0.7 * Math.sin((Math.PI * (u - 0.82)) / 0.18) : 0;
+        const settle = t > a.to ? wobble(t, a.to, 0.5, 2.2, 5) : 0;
+        const lean = R(a.do === "run" ? 9 : 6) * (k + settle);
+        pose = addPose(pose, { torso: [lean, 0, 0], head: [-0.5 * lean, 0, 0] });
+      }
+      if (sitW < 0.5) {
         const run = a.do === "run";
         const tip = a.do === "tiptoe";
         const stride = (run ? 6.2 : tip ? 2.4 : 4.2) * (o.scale / 0.92); // quãng (Blender) cho một chu kỳ 2 bước
@@ -383,13 +541,41 @@ export const perform = (
         lift += w * (run ? 0.35 : tip ? 0.08 : 0.12) * Math.abs(Math.cos(ph));
       }
     } else if (a.do === "turn") {
-      rotz = angLerp(rotz, a.rotz, ease.inOut(clamp01((t - a.from) / Math.max(1e-3, a.to - a.from))));
+      const u = clamp01((t - a.from) / Math.max(1e-3, a.to - a.from));
+      const d = ((((a.rotz - rotz) % 360) + 540) % 360) - 180;
+      // đầu quay trước thân (dẫn hướng), thân theo sau
+      if (u < 1) pose = addPose(pose, { head: [0, R(Math.max(-40, Math.min(40, d * 0.4))) * Math.sin(Math.PI * Math.min(1, u * 1.6)), 0] });
+      rotz = angLerp(rotz, a.rotz, ease.inOut(u));
+    } else if (a.do === "sitDown" || a.do === "standUp") {
+      const u = clamp01((t - a.from) / Math.max(0.2, a.to - a.from));
+      const k = ease.inOut(u);
+      const down = a.do === "sitDown";
+      const back = a.back ?? 0.6;
+      const off = (down ? -back : back) * ease.inOut(clamp01(down ? u * 1.4 : (u - 0.3) / 0.7)); // ngồi: lùi trước rồi hạ; đứng: lên rồi bước
+      x += Math.sin(R(rotz)) * off;
+      y += -Math.cos(R(rotz)) * off;
+      if (down) seatH = a.seat;
+      sitW = down ? k : 1 - k;
+      bend = Math.sin(Math.PI * u);
     }
   }
 
+  // 1b) ngồi xuống / đứng dậy: hạ/nâng người giữa mặt sàn và mặt ghế, chân gập, cúi người lấy đà
+  if (hasSitAct) {
+    const base = o.sitting ? (o.sit ?? seatH) - drop * o.scale : z;
+    const target = lerp(z, seatH - drop * o.scale, sitW);
+    lift += (target - base) / o.scale;
+    if (sitW > 1e-3) {
+      const zero: V3 = [0, 0, 0];
+      pose = mixPose({ ...pose, legL: pose.legL ?? zero, legR: pose.legR ?? zero }, { legL: [R(-80), 0, R(4)], legR: [R(-80), 0, R(-4)] }, sitW);
+    } else if (o.sitting) pose = { ...pose, legL: pose.legL ?? [0, 0, 0], legR: pose.legR ?? [0, 0, 0] }; // đã đứng dậy: bỏ chân gập mặc định
+    if (bend > 0) pose = addPose(pose, { torso: [R(26) * bend, 0, 0], head: [R(-12) * bend, 0, 0], armL: [R(-30) * bend, 0, 0], armR: [R(-30) * bend, 0, 0] });
+  }
+  const seated = sitW >= 0.5;
+
   // 2) động tác (trộn theo cửa sổ thời gian)
   for (const a of acts) {
-    if (a.do === "walk" || a.do === "run" || a.do === "tiptoe" || a.do === "turn") continue;
+    if (a.do === "walk" || a.do === "run" || a.do === "tiptoe" || a.do === "turn" || a.do === "sitDown" || a.do === "standUp") continue;
     if (a.do === "jump") {
       const dur = (a.to ?? a.from + 0.75) - a.from;
       const H = (a.height ?? 0.8) / o.scale;
@@ -411,9 +597,10 @@ export const perform = (
       const w = fade(t, a.from, a.to, 0.08, 0.1);
       const n = Math.floor(t * 9);
       const v = hash(n + o.seed * 13);
+      if (w > 0.5) talking = true;
       mouth = w > 0.5 ? (v < 0.22 ? 0 : v < 0.5 ? 1 : v < 0.8 ? 2 : 3) : 0;
       const d = t - a.from;
-      pose = addPose(pose, { head: [R(4) * osc(d, 1.9, o.seed), R(5) * osc(d, 0.6, o.seed), R(3) * osc(d, 0.8)] }, w);
+      pose = addPose(pose, { head: [R(4) * osc(d, 1.9, o.seed), R(5) * osc(d, 0.6, o.seed), R(3) * osc(d, 0.8)], torso: [R(1.5) * osc(d, 0.5, o.seed + 1), R(2.5) * osc(d, 0.3, o.seed), R(2) * osc(d, 0.35, o.seed + 2)] }, w);
       if (a.hands !== false) pose = addPose(pose, { armR: [R(-22) + R(12) * osc(d, 1.1, o.seed), 0, R(-6) + R(5) * osc(d, 0.7)], armL: [R(-6) * osc(d, 0.9, 2), 0, 0] }, w);
       continue;
     }
@@ -425,7 +612,7 @@ export const perform = (
     const ga = a as { do: Gesture; side?: "L" | "R" };
     const g = gesture(ga.do, t - a.from);
     const gp = ga.side === "L" ? mirrorPose(g.pose) : g.pose;
-    pose = mixPose(pose, o.sitting ? { ...gp, legL: undefined, legR: undefined } : gp, w);
+    pose = mixPose(pose, seated ? { ...gp, legL: undefined, legR: undefined } : gp, w);
     if (g.lift) lift += g.lift * w;
     if (g.squash) squash *= lerp(1, g.squash, w);
     // v2: khuỷu tay / bàn tay / liếc mắt của động tác (lật trái↔phải theo side), động tác mạnh nhất = cue biểu cảm
@@ -464,5 +651,5 @@ export const perform = (
     const db = t - (tb - 0.03);
     lid = db < 0 || db > 0.18 ? 1 : db < 0.05 ? 1 - db / 0.05 : db < 0.09 ? 0 : (db - 0.09) / 0.09;
   }
-  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink, elbowL, elbowR, gaze, lid, cue };
+  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink, talking, seated, elbowL, elbowR, gaze, lid, cue };
 };

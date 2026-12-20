@@ -340,6 +340,7 @@ export type CharProps = {
   mouth?: number; // 0 = miệng của biểu cảm, 1..3 = đang nói (mở to dần)
   name?: string; // tên vai (bước kiểm chồng hình in ra tên này)
   sitting?: boolean; // đang ngồi (bước kiểm bỏ qua chạm ghế/sofa)
+  talking?: boolean; // đang nói (bước kiểm bố cục: người đang nói không được bị che)
   lift?: number; // nâng cả người (toạ độ gốc, trước scale): nhảy, nhún khi đi
   squash?: number; // 1 = bình thường; <1 bẹp xuống (tiếp đất), >1 vươn cao (bật nhảy)
   head?: ReactNode; // gắn vào đầu (toạ độ cục bộ: tâm đầu)
@@ -349,7 +350,7 @@ export type CharProps = {
   handL?: ReactNode;
 };
 
-export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, blink, mouth, name, sitting, lift = 0, squash = 1, head, body, hip, handR, handL }: CharProps) => {
+export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, blink, mouth, name, sitting, talking, lift = 0, squash = 1, head, body, hip, handR, handL }: CharProps) => {
   const skin = plastic(look.skin, 0.42);
   const shirt = plastic(look.shirt, 0.55);
   const sleeve = plastic(look.sleeve ?? look.shirt, 0.55);
@@ -371,7 +372,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
     </group>
   );
   return (
-    <group position={pos} rotation={[0, rotY, 0]} scale={scale} userData={{ robo: { kind: "actor", name: name ?? `vai áo ${look.shirt}`, sit: !!sitting, lift } }}>
+    <group position={pos} rotation={[0, rotY, 0]} scale={scale} userData={{ robo: { kind: "actor", name: name ?? `vai áo ${look.shirt}`, sit: !!sitting, lift, talk: !!talking } }}>
      <group position={[0, lift, 0]} scale={[1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash)]}>
       {leg(1, pose.legL)}
       {leg(-1, pose.legR)}
