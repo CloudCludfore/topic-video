@@ -132,6 +132,12 @@ FULL_RES = 100
 KEY_RE = re.compile(r"^KEY\s*=\s*\{", re.M)
 MAX_SHOTS_PER_AGENT = 6
 TEST_RES = 40
+# QC trước render full (engine three.js): kiểm cả video mỗi 0,5 s; lỗi nặng thì giao lại agent cảnh của shot đó
+# một vòng sửa (chế độ tự động), còn lỗi thì vẫn chạy tiếp nhưng ghi vào cảnh báo cuối. ROBO_QC=0 tắt hẳn.
+QC_ON = os.getenv("ROBO_QC", "1") != "0"
+QC_FIX_ROUNDS = max(0, int(os.getenv("ROBO_QC_FIX_ROUNDS", "1")))
+QC_MAX_ITEMS = 6  # số lỗi mỗi shot ghi vào brief sửa / hiện ở giao diện
+QC_BEGIN, QC_END = "<!-- QC_FIX:BEGIN -->", "<!-- QC_FIX:END -->"
 WAIT_RETRY = 30  # giây: thử xếp lượt lại khi agent của project khác chiếm hết chỗ
 ROW_RE = re.compile(r"^\|\s*(\d{1,3})\s*\|", re.M)
 SHOT_FILE_RE = re.compile(r"shots/(s\d{2})\.py")
@@ -599,8 +605,9 @@ def _long_block(project: str, who: str) -> str:
             "for regular YouTube.\n")
     if who == WRITER:
         return head + (
-            "- Ignore Shorts-only rules: vertical frame, the loop ending that leads back to sentence 1, "
-            "the 1-second first-frame hook. Still open with a 10–15 s cold-open hook.\n"
+            "- Ignore Shorts-only rules: vertical frame, the loop ending that leads back to sentence 1. "
+            "The first sentence still states the main incident (what happened / what went wrong) so viewers know "
+            "the story within 3 s; the following sentences form a 10–15 s cold open around it.\n"
             "- Structure in 3 acts — setup (the problem appears), complications (2–3 escalating beats), "
             "resolution — split into 3–5 chapters of 40–80 s. Each chapter ends with its own small punchline or "
             "surprise so viewers keep watching. Mark nothing in script.txt (it is read aloud); just make each chapter "
@@ -612,7 +619,12 @@ def _long_block(project: str, who: str) -> str:
             "establishing shots, fewer extreme close-ups; keep important action inside the centre 80 %. Camera "
             "framing notes in the shotlist must say horizontal.\n"
             "- Shots are longer (~3.5 s each). Group consecutive shots by chapter (follow the script's transition "
-            "sentences) and give each scene agent a contiguous block of shots from the same chapter.\n")
+            "sentences) and give each scene agent a contiguous block of shots from the same chapter.\n"
+            "- Opening: shot 1 (the first 3 s) shows the main incident of sentence 1 in a medium shot — the "
+            "characters doing it, main character at least ~1/3 of the frame height. Do NOT open on a wide shot of "
+            "the set, a fence or a prop; the establishing wide comes after the hook.\n"
+            "- The 16:9 frame is short: keep 10 % headroom above the tallest head in every row (lower the camera "
+            "target or step back), and put fences / hedges / furniture behind the speakers, never in front.\n")
     if who == PUBLISHER:
         return head + (
             "- Regular YouTube video: no #shorts hashtag and no Shorts wording.\n"
@@ -1078,13 +1090,13 @@ def _run_scenes(project: str, s: dict) -> None:
     for a in sc["agents"].values():
         if a["status"] == "ok":
             continue
-        if all(shot_file(d, x).is_file() for x in a["shots"]):
+        if all(shot_file(d, x).is_file() for x in a["shots"]) and not a.get("qc_fix"):
             # đã có đủ file shot (agent lỗi sau khi ghi xong, hoặc user chạy tay ở tab Agent): không chạy đè
             a.update(status="ok", job=None, error=None, relaunch=0,
                      note="Đã có đủ file shot → coi như xong (không chạy lại)")
             continue
         a.update(status="pending", job=None, error=None, started=None, ended=None, relaunch=0, proxy_relaunch=0,
-                 note=None)
+                 note=a.get("note") if a.get("qc_fix") else None)
     sc["cancel"] = False
     _set(s, "scenes", "running")
     _fill(project, s)
@@ -1159,6 +1171,12 @@ def _scene_end(project: str, name: str, job: Job) -> None:
         d = project_dir(project)
         if job.status == "cancelled":
             a.update(status="cancelled", error="Đã hủy")
+        elif a.get("qc_fix") and all(shot_file(d, x).is_file() for x in a["shots"]):
+            # vòng sửa QC: shot đã có từ trước; agent lỗi giữa chừng thì giữ bản hiện tại (QC lần sau sẽ báo lại)
+            a.pop("qc_fix", None)
+            _clear_qc_notes(d, [name])
+            a.update(status="ok", error=None, note=(a.get("note") or "") + (
+                "" if job.status == "done" else f" · agent sửa QC không xong ({job.message}); giữ bản hiện tại"))
         elif job.status != "done":
             res = agents._result(d / "agents", name) or {}
             n = a.get("proxy_relaunch", 0)
@@ -1221,9 +1239,142 @@ def _test_end(project: str, job: Job) -> None:
     with _LOCK:
         if not (s := _current(project, "test", job)):
             return
-        _set(s, "test", "ok")
         s["test_failed"] = sorted(job.failed)
+        s.pop("qc", None)
+        if QC_ON and engine(project_dir(project)) == "three":
+            try:
+                qj = jobs.start_qc(project, on_end=lambda j: _qc_end(project, j))
+            except (Busy, ProjectError, OSError) as e:
+                s["qc"] = {"error": f"Không chạy được QC: {e}"}
+            else:
+                # QC là phần cuối của bước test: bước vẫn "running", job đổi sang job QC
+                _set(s, "test", "running", job=qj.id)
+                s["message"] = ("Đang kiểm chất lượng cả video (QC): xuyên vật/người, cắt đầu, che người đang nói, "
+                                "3 giây đầu")
+                _save(project, s)
+                return
+        _set(s, "test", "ok")
         _advance(project, s, "sheet")
+
+
+def qc_summary(project: str) -> dict:
+    """Tóm tắt qc.json cho state: số lỗi + các lỗi nặng theo shot (tối đa QC_MAX_ITEMS mỗi shot)."""
+    r = jobs.load_qc(project)
+    if not r:
+        return {"error": "QC không ra báo cáo (xem log job QC)"}
+    heavy: dict[str, list[str]] = {}
+    for shot, items in (r.get("shots") or {}).items():
+        bad = [it for it in items if isinstance(it, dict) and it.get("serious")]
+        if bad:
+            heavy[shot] = [_qc_line(it) for it in bad[:QC_MAX_ITEMS]]
+    return {"heavy": int(r.get("heavy") or 0), "light": int(r.get("light") or 0), "shots": heavy,
+            "failed": list(r.get("failed") or []), "at": time.time()}
+
+
+def _qc_line(it: dict) -> str:
+    t0, t1 = float(it.get("t0") or 0), float(it.get("t1") or 0)
+    span = f"t={t0:.2f}" if t0 == t1 else f"t={t0:.2f}–{t1:.2f}"
+    return f"{span} [{it.get('kind', '?')}] {str(it.get('msg', ''))[:400]}"
+
+
+def _qc_end(project: str, job: Job) -> None:
+    """QC xong (kể cả lỗi): ghi tóm tắt rồi đi tiếp sang contact sheet. QC hỏng không chặn quy trình."""
+    with _LOCK:
+        s = _load(project)
+        if not s or s["steps"]["test"]["job"] != job.id or s["steps"]["test"]["status"] != "running":
+            return
+        if job.status == "cancelled":
+            _set(s, "test", "cancelled", error="Đã hủy")
+            s["message"] = "Đã hủy"
+            _save(project, s)
+            return
+        s["qc"] = qc_summary(project) if job.status == "done" else {"error": f"QC lỗi: {job.message}"}
+        _set(s, "test", "ok")
+        _advance(project, s, "sheet")
+
+
+def _qc_text(qc: dict | None) -> str:
+    if not qc:
+        return ""
+    if qc.get("error"):
+        return f" · {qc['error']}"
+    if not qc.get("heavy"):
+        return f" · QC: không có lỗi nặng ({qc.get('light', 0)} lỗi nhẹ)"
+    shots = ", ".join(sorted(qc.get("shots") or {}))
+    return f" · QC: {qc['heavy']} lỗi nặng ở {shots} ({qc.get('light', 0)} lỗi nhẹ)"
+
+
+def _qc_brief_note(rnd: int, items: dict[str, list[str]]) -> str:
+    lines = [QC_BEGIN, f"## QC FIX ROUND {rnd} — do this first, nothing else",
+             "The shots of this task ALREADY EXIST and were rendered. An automatic check over the whole video "
+             "(sampled every 0.5 s) found the problems below. Edit ONLY the listed shot files to remove every problem; "
+             "keep the story, timing (a/b), cast, set and acting unchanged except where a fix needs it (move a person "
+             "off an object, move or re-aim the camera, change the lens). Then run your test command for these shots "
+             "and make sure none of these lines comes back. Rules: nobody walks or stands through furniture, fences, "
+             "plants or other people; no head cut by the frame edge; nothing between the camera and the face of the "
+             "person who is speaking; in the first 3 s of the video the main event is clearly visible with the main "
+             f"character large in frame. Append \"QC round {rnd} done\" to your progress file when finished.",
+             ""]
+    for shot in sorted(items):
+        lines += [f"- {shot}: {x}" for x in items[shot]]
+    return "\n".join(lines + [QC_END, ""])
+
+
+def _write_qc_note(d: Path, name: str, note: str) -> None:
+    """Chèn (thay) mục QC FIX ngay sau dòng tiêu đề của brief (dòng tiêu đề giữ nguyên: runner đọc nó)."""
+    bf = d / "agents" / f"brief_{name}.md"
+    text = bf.read_text(encoding="utf-8")
+    text = re.sub(re.escape(QC_BEGIN) + r".*?" + re.escape(QC_END) + r"\n?", "", text, flags=re.S)
+    head, _, rest = text.partition("\n")
+    _write_text(bf, f"{head}\n{note}{rest}")
+    prog = d / "agents" / f"progress_{name}.md"
+    with open(prog, "a", encoding="utf-8") as f:
+        f.write("\n- QC fix round started: shots already exist; only fix the problems in the QC FIX section of the brief.\n")
+
+
+def _clear_qc_notes(d: Path, names) -> None:
+    for name in names:
+        bf = d / "agents" / f"brief_{name}.md"
+        try:
+            text = bf.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if QC_BEGIN in text:
+            _write_text(bf, re.sub(re.escape(QC_BEGIN) + r".*?" + re.escape(QC_END) + r"\n?", "", text, flags=re.S))
+
+
+def _qc_fix(project: str, s: dict) -> bool:
+    """Giao lại agent cảnh của các shot có lỗi QC nặng một vòng sửa. False nếu không có gì để giao."""
+    heavy = (s.get("qc") or {}).get("shots") or {}
+    sc = s.get("scenes") or {}
+    by_agent = {name: [x for x in a["shots"] if x in heavy] for name, a in (sc.get("agents") or {}).items()}
+    by_agent = {k: v for k, v in by_agent.items() if v}
+    if not by_agent:
+        return False
+    d = project_dir(project)
+    rnd = s.get("qc_rounds", 0) + 1
+    for name, shots in by_agent.items():
+        _write_qc_note(d, name, _qc_brief_note(rnd, {x: heavy[x] for x in shots}))
+        sc["agents"][name].update(status="pending", qc_fix=True, note=f"QC vòng {rnd}: sửa lỗi nặng ở {', '.join(shots)}")
+    s["qc_rounds"] = rnd
+    _reset_from(s, "scenes")
+    _launch(project, s, "scenes")
+    s["message"] = (f"QC vòng {rnd}: giao lại {len(by_agent)} agent sửa lỗi nặng ở "
+                    + ", ".join(x for v in by_agent.values() for x in v))
+    _save(project, s)
+    return True
+
+
+def qc_fix(project: str) -> dict:
+    """Nút "Giao agent sửa lỗi QC" ở cổng duyệt hình (dùng tay, không giới hạn số vòng)."""
+    with _LOCK:
+        s = _load(project)
+        s = _require(_reconcile(project, s) if s else None, "approve_shots", ("waiting",))
+        if not (s.get("qc") or {}).get("shots"):
+            raise ProjectError("QC không có lỗi nặng nào để giao sửa")
+        if not _qc_fix(project, s):
+            raise ProjectError("Không tìm thấy agent cảnh của các shot lỗi (chạy lại agent ở tab Agent)")
+    return view(project)
 
 
 def _run_sheet(project: str, s: dict) -> None:
@@ -1233,7 +1384,7 @@ def _run_sheet(project: str, s: dict) -> None:
     bad = s.get("test_failed") or []
     s["message"] = ("Chấm từng shot ở tab Chấm hình rồi bấm Duyệt hình" if not bad else
                     f"{len(bad)} shot lỗi khi dựng ({', '.join(bad[:8])}): chạy lại agent của shot đó ở tab Agent, "
-                    "render test lại ở tab Chấm hình, rồi chấm và duyệt hình")
+                    "render test lại ở tab Chấm hình, rồi chấm và duyệt hình") + _qc_text(s.get("qc"))
 
 
 # ---------- GĐ6c: sau duyệt hình tự chạy full → SOUND → âm thanh → phụ đề → ghép → soạn đăng ----------
@@ -1573,6 +1724,13 @@ def _auto_gate(project: str, s: dict) -> None:
                                 "Chấm hình rồi Duyệt hình")
                 _save(project, s)
                 return
+            qc = s.get("qc") or {}
+            if qc.get("shots") and s.get("qc_rounds", 0) < QC_FIX_ROUNDS and _qc_fix(project, s):
+                return
+            if qc.get("shots"):
+                s.setdefault("warnings", []).append(
+                    f"QC còn {qc.get('heavy', 0)} lỗi nặng sau {s.get('qc_rounds', 0)} vòng sửa ở "
+                    + ", ".join(sorted(qc["shots"])) + "; xem lại các shot đó trong video")
             studio.approve(project, "shots", True)
             _set(s, "approve_shots", "ok")
             _reset_from(s, "full")

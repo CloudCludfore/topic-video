@@ -58,6 +58,21 @@ export default {
 - Frame <W>x<H>. Keep the main face / key object in the safe zone (<SAFE>).
 - The camera always moves a little (p0 ≠ p1). Fill the background (no empty grey/black areas).
 
+## Quality rules (same for every video — copy this section unchanged)
+- First 3 seconds of the video (shot 1): the main event of sentence 1 is already happening and clearly visible —
+  who does what. The main character fills at least 1/3 of the frame height; no scenery / establishing shot, no empty
+  room, no tiny far-away people. A wide shot of the place can come later.
+- Heads: never cut by the frame edge. A deliberate face close-up may lose a little hair, never the forehead or eyes.
+- The person who is speaking: nothing between the camera and their face — no fence, bush, plant, pot, furniture edge,
+  door frame or other person. Outdoors put the camera on the open side of a fence or hedge (or above it), indoors
+  keep furniture behind or beside the speaker, not in front.
+- No clipping, at ANY moment of the shot (not only at the three test frames): walk / run paths go around furniture,
+  fences, plants and people with at least 0.8 of free space; nobody stands inside an object or another person;
+  props held in a hand are attached with handR / handL and do not pass through a body or a table.
+- After all scene agents finish, the runner checks the WHOLE video every 0.5 s for clipping, cut heads, a hidden
+  speaker and a weak opening, and sends serious problems back to the agent that built the shot. Getting it right the
+  first time saves that round.
+
 ## Camera, light and props (adapted from the three.js graphics skill pack scottstts/Threejs-Awesome-Graphics-Agent-Skills)
 - Lens: 35–50 mm for normal shots, 70–85 mm for close-ups, 24–28 mm only for a wide establishing shot of a room.
   Never wider than 24 mm: it bends the room and shrinks the characters. One lens per shot — to reframe, move the

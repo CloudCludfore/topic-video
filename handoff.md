@@ -5,6 +5,26 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-20 — QC trước render full, luật chất lượng chung, thumbnail theo khổ (nhánh `feature/qc-chat-luong`)
+- Vì sao: video dài "Chậu hoa nhà bà Tư" mở 15 s chưa rõ sự kiện, cắt đầu, hàng rào/bụi che người nói, thumbnail 9:16
+  cho video 16:9. Bước kiểm bố cục/chồng hình đã có nhưng chỉ chạy ở 3 khung mỗi shot, chỉ là gợi ý, auto bỏ qua.
+- `robo_render.mjs qc <res%> [--every N] --out <dir>`: chạy Checker + framing trên mọi shot mỗi N khung (mặc định 15,
+  `ROBO_QC_EVERY`), độ phân giải `ROBO_QC_RES` (25 %), ảnh bỏ đi; gom theo shot, xếp loại nặng (xuyên người/vật,
+  camera trong vật, khung bị che, cắt đầu, che người đang nói, 3 giây đầu) / nhẹ; ghi `state/<p>/qc/qc.json`.
+- Engine.tsx framing: người đang nói (`perform().talking` → `userData.robo.talk` ở Actor/CineActor) dùng ngưỡng che
+  chặt hơn; cận mặt cắt quá 30 % đầu cũng báo; t < 3 s mà nhân vật chính thấp hơn 25 % khung (hoặc không thấy ai) báo
+  "mở đầu". Lưới tia "khung bị che" đặt `far = 1.6` (nhanh hơn, kết quả như cũ).
+- Pipeline (chỉ engine three): bước test xong thì chạy job `qc` trong cùng bước, rồi sheet. Auto ở cổng duyệt hình:
+  lỗi nặng → chèn mục `QC FIX` (giữa `<!-- QC_FIX:BEGIN/END -->`) ngay sau tiêu đề brief của agent có shot lỗi, chạy
+  lại đúng agent đó (`qc_fix` cho phép chạy dù đủ file), test + QC lại; hết `ROBO_QC_FIX_ROUNDS` (1) vòng thì chạy tiếp
+  và ghi cảnh báo. Tay: nút "Giao agent sửa lỗi QC" (`POST /pipeline/qc_fix`). `ROBO_QC=0` tắt hẳn. QC hỏng không chặn.
+- Luật chung: mục "Quality rules" trong `templates/three/brief_common.md` (DIRECTOR chép nguyên), hook 3 s + người nói
+  không bị che trong director_three.md, tập dài: câu 1 nêu sự kiện chính, shot 1 trung cảnh, chừa khoảng trên đầu.
+- Thumbnail: `publish.thumb_shape` (story.json length long → 16:9), thumbgen.py nhận khổ, UI prompt/badge theo khổ.
+- So sánh three.js / Blender: `docs/nang_cap_hinh_anh.md` (đề xuất giữ three.js, nâng lớp chuyển động).
+- Test 491 OK (chạy trên Linux với shim `taskkill`); tsc sạch. CHƯA chạy QC trên máy thật: thời gian QC tập dài chưa đo.
+- Lưu ý: GitHub `main` dừng ở 12/12; bản đang chạy trên máy (có tải lên YouTube) mới hơn → gộp cẩn thận.
+
 ## 2026-12-12 — Nước điện ảnh + DOF + bờ hồ (agent CINE_LAKE); sự cố ổ C/Docker
 - `lib/cine/water.tsx` `CineWater`: reflector phẳng (TSL `reflector()`, render mới mỗi khung), fresnel Schlick, màu theo độ sâu, gợn sóng normal + dải chi tiết, lấp lánh, bọt mép, vòng gợn, caustics sin; nhìn xuyên bằng alpha (bỏ viewportSharedTexture vì treo render). `quality=0` tắt reflector.
 - DOF: `Cam.focus`/`aperture` (shot.ts) → `camera.userData.roboDof` → EngineGPU dựng pipeline DOF riêng chỉ khi có focus (blur theo depth tự viết, không halo). Lý do DOF cũ ra một màu: DepthOfFieldNode lấy kích thước từ texture 1×1 ở khung đầu.
