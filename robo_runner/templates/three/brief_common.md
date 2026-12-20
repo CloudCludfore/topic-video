@@ -69,6 +69,12 @@ export default {
 - No clipping, at ANY moment of the shot (not only at the three test frames): walk / run paths go around furniture,
   fences, plants and people with at least 0.8 of free space; nobody stands inside an object or another person;
   props held in a hand are attached with handR / handL and do not pass through a body or a table.
+  In a Cine set give every walk / run / tiptoe `avoid: CINE_<SET>.solids` (CINE_LIVING, CINE_BEDROOM, CINE_KITCHEN,
+  CINE_CLASSROOM, CINE_YARD): the path then goes around the furniture by itself with rounded corners — write only
+  the start and the end point. Add other characters standing in the way as `{at: [x, y], r: 0.9}`.
+- Sitting down or standing up inside a shot: use the acts `{do: "sitDown", from, to, seat: <seat z>}` (start
+  standing ~0.6 in front of the seat, back to it) and `{do: "standUp", from, to}` (character placed with `sit`),
+  about 0.8 s each. Never switch `sit` on or off between shots of the same moment and never teleport into a seat.
 - After all scene agents finish, the runner checks the WHOLE video every 0.5 s for clipping, cut heads, a hidden
   speaker and a weak opening, and sends serious problems back to the agent that built the shot. Getting it right the
   first time saves that round.

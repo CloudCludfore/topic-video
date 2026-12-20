@@ -662,13 +662,13 @@ const CineToonActor = (a: ActorProps) => {
   let rotz = a.rotz ?? 0;
   let pose: Pose = a.pose ?? {};
   const seed = a.seed ?? seedOf(a.look.shirt + a.look.hairColor);
-  let live = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false };
+  let live = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false, seated: a.sit !== undefined };
   if (a.t !== undefined) {
-    const pf = perform(a.t, { at, rotz, pose, acts: (a.act ?? []) as Act[], idle: a.idle !== false, seed, sitting: a.sit !== undefined, scale });
+    const pf = perform(a.t, { at, rotz, pose, acts: (a.act ?? []) as Act[], idle: a.idle !== false, seed, sitting: a.sit !== undefined, scale, sit: a.sit, seatDrop: 2 - DROP - LEG.r });
     at = pf.at;
     rotz = pf.rotz;
     pose = pf.pose;
-    live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash, talking: pf.talking };
+    live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash, talking: pf.talking, seated: pf.seated };
   }
   pose = { ...pose };
   let pos: V3 = B(at[0], at[1], z);
@@ -680,7 +680,7 @@ const CineToonActor = (a: ActorProps) => {
   return (
     <CineBody
       look={a.look} pose={pose} pos={pos} rotY={R(rotz)} scale={scale} face={a.face ?? a.look.face} blink={live.blink} mouth={live.mouth}
-      t={a.t ?? 0} seed={seed} name={a.name} sitting={a.sit !== undefined} talking={live.talking} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
+      t={a.t ?? 0} seed={seed} name={a.name} sitting={live.seated} talking={live.talking} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
       head={a.head} body={a.body} hip={a.hip} handR={a.handR} handL={a.handL}
     />
   );

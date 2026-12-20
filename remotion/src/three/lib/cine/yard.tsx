@@ -11,6 +11,7 @@ import {
 } from "three/tsl";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, R, rng, type V3 } from "../kit";
+import type { Obstacle } from "../motion";
 import { SkyDome, sunDir } from "../gpu";
 import { CINE_PALETTE as P, GLOW, shade, wind as windAt, windNode, WIND } from "./style";
 import { cineMaterial } from "./materials";
@@ -83,6 +84,17 @@ export const CINE_YARD = {
   /** camera toàn cảnh mặc định (từ ngoài cổng, hơi cao) */
   cam: { p: [7, -27, 6.5] as V3, g: [0, 2, 4.2] as V3, lens: 22 },
   sun: CINE_YARD_SUN,
+  /** vật cản trên sân (nhà, hàng rào trừ ô cổng, gốc cây, luống hoa, ghế băng, hòm thư, xe đạp) cho walk {avoid} / route() */
+  solids: [
+    { box: [HOUSE.x0, HOUSE.y0, HOUSE.x1, HOUSE.y1] },
+    { box: [FENCE.x0, FENCE.y - 0.2, -FENCE.gate / 2, FENCE.y + 0.2] },
+    { box: [FENCE.gate / 2, FENCE.y - 0.2, FENCE.x1, FENCE.y + 0.2] },
+    ...TREES.map((t) => ({ at: t.at, r: 0.9 })),
+    ...BEDS.map((b) => ({ box: [b.x0, b.y0, b.x1, b.y1] })),
+    { box: [BENCH.at[0] - 0.65, BENCH.at[1] - 2.4, BENCH.at[0] + 0.65, BENCH.at[1] + 2.4] },
+    { at: [MAILBOX[0], MAILBOX[1]], r: 0.45 },
+    { box: [BIKE[0] - 1.6, BIKE[1] - 0.6, BIKE[0] + 1.6, BIKE[1] + 0.6] },
+  ] as Obstacle[],
 };
 
 // =====================================================================================================================

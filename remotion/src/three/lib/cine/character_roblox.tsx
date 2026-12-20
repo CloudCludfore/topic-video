@@ -813,13 +813,13 @@ export const CineRobloxActor = (a: ActorProps) => {
   let rotz = a.rotz ?? 0;
   let pose: Pose = a.pose ?? {};
   const seed = a.seed ?? seedOf(a.look.shirt + a.look.hairColor);
-  let live = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false };
+  let live = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false, seated: a.sit !== undefined };
   if (a.t !== undefined) {
-    const pf = perform(a.t, { at, rotz, pose, acts: (a.act ?? []) as Act[], idle: a.idle !== false, seed, sitting: a.sit !== undefined, scale });
+    const pf = perform(a.t, { at, rotz, pose, acts: (a.act ?? []) as Act[], idle: a.idle !== false, seed, sitting: a.sit !== undefined, scale, sit: a.sit, seatDrop: SEAT });
     at = pf.at;
     rotz = pf.rotz;
     pose = pf.pose;
-    live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash, talking: pf.talking };
+    live = { blink: pf.blink, mouth: pf.mouth, lift: pf.lift, squash: pf.squash, talking: pf.talking, seated: pf.seated };
   }
   pose = { ...pose };
   // brow acting: emotional gestures pick a matching face while active (explicit a.face always wins)
@@ -840,7 +840,7 @@ export const CineRobloxActor = (a: ActorProps) => {
   return (
     <RobloxBody
       look={a.look} pose={pose} pos={pos} rotY={R(rotz)} scale={scale} face={face} blink={live.blink} mouth={live.mouth}
-      name={a.name} sitting={a.sit !== undefined} talking={live.talking} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
+      name={a.name} sitting={live.seated} talking={live.talking} lift={live.lift} squash={live.squash} acc={a.acc ?? {}}
       head={a.head} body={a.body} hip={a.hip} handR={a.handR} handL={a.handL}
     />
   );
