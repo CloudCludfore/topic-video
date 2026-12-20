@@ -1,4 +1,6 @@
 anthropic==1.8.0
+# av: gói kéo theo của faster-whisper, ghim bản đã chạy Whisper thật (bản mới hơn có thể đổi API, xem tools/observations.md 16/12)
+av==19.1.0
 edge-tts==7.2.8
 fastapi==0.141.1
 faster-whisper==1.2.1
