@@ -29,6 +29,10 @@ BUILT_RE = re.compile(r"^built (s\d{2})\b")
 FAILED_RE = re.compile(r"^!!! FAILED (s\d{2})\b")
 SAVED_RE = re.compile(r"Saved: '.*?(\d{4})\.png'")
 OUT_TIME_RE = re.compile(r"^out_time_us=(\d+)")
+# QC (robo_render.mjs qc): "QC khung 40/120", "QC_SUMMARY nặng=3 nhẹ=5 shots=s02,s07"
+QC_PROG_RE = re.compile(r"^QC khung (\d+)/(\d+)")
+QC_SUM_RE = re.compile(r"^QC_SUMMARY nặng=(\d+) nhẹ=(\d+)")
+QC_RES = int(os.getenv("ROBO_QC_RES", "25"))  # % độ phân giải khi kiểm QC (ảnh bỏ đi, chỉ cần cảnh báo)
 # Thư mục tạm của tiến trình con (TEMP/TMP/TMPDIR): mỗi job một thư mục <TMP_ROOT>/<job id>, xoá khi job xong.
 # Mặc định nằm cạnh các project (ổ E) để profile Chrome, bundle Remotion, file tạm Blender/agent không làm đầy ổ C.
 TMP_ROOT = Path(os.getenv("ROBO_TMP") or ROBO_ROOT / ".tmp").resolve()
@@ -314,7 +318,7 @@ def _render_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None 
 def _check_blender_free() -> None:
     # Job đang finishing đã thoát Blender (on_end của nó có thể chính là bước gọi render tiếp) -> không tính là bận
     if j := next((j for j in JOBS.values() if j.status == "running" and not j.finishing
-                  and j.kind in ("test", "full")), None):
+                  and j.kind in ("test", "full", "qc")), None):
         raise Busy(f"Blender đang bận ({j.kind} {j.project}); mỗi lúc chỉ một lần render")
 
 
@@ -332,6 +336,52 @@ def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:
                   total=len(only) or len(all_shots))
         job.on_end = on_end
         return _start(job, _render_cmd(d, out, "test", res, only), d, _blender_line)
+
+
+def qc_dir(project: str) -> Path:
+    return state_dir(project) / "qc"
+
+
+def load_qc(project: str) -> dict | None:
+    """Báo cáo QC mới nhất (state/<p>/qc/qc.json do robo_render.mjs ghi), None nếu chưa có / hỏng."""
+    try:
+        x = json.loads((qc_dir(project) / "qc.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return x if isinstance(x, dict) else None
+
+
+def _qc_line(job: Job, line: str) -> None:
+    if m := QC_PROG_RE.match(line):
+        job.done, job.total = int(m.group(1)), max(int(m.group(2)), 1)
+        job.progress = job.done / job.total
+        job.message = f"QC khung {job.done}/{job.total}"
+        _tick(job)
+    elif m := QC_SUM_RE.match(line):
+        job.message = f"QC: {m.group(1)} lỗi nặng, {m.group(2)} lỗi nhẹ"
+    else:
+        _blender_line(job, line)
+
+
+def start_qc(project: str, res: int = QC_RES, every: int | None = None, on_end=None) -> Job:
+    """Kiểm chất lượng toàn video trước render full (chỉ engine three.js): chồng hình, xuyên vật, cắt đầu, che người
+    đang nói, 3 giây đầu. Kết quả: state/<p>/qc/qc.json (load_qc)."""
+    d = project_dir(project)
+    if engine(d) != "three":
+        raise ProjectError("QC tự động chỉ có cho engine three.js")
+    if not total_frames(d):
+        raise ProjectError("Không đọc được DUR trong build2.py")
+    with LOCK:
+        _check_blender_free()
+        out = qc_dir(project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "qc.json").unlink(missing_ok=True)
+        job = Job(uuid.uuid4().hex[:10], project, "qc", {"res": res, "every": every}, total=1)
+        job.on_end = on_end
+        cmd = [NODE, str(THREE_RENDER), str(d), "qc", str(res), "--out", str(out)]
+        if every:
+            cmd[-2:-2] = ["--every", str(every)]
+        return _start(job, cmd, d, _qc_line)
 
 
 def start_full(project: str, res: int, source: str, on_end=None) -> Job:

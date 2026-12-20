@@ -43,7 +43,7 @@ import tts  # noqa: E402
 from jobs import Busy, Job  # noqa: E402
 from projects import ProjectError, list_projects, project_dir, state_dir  # noqa: E402
 
-REAL_START_TEST, REAL_START_FULL = jobs.start_test, jobs.start_full  # luồng chung thay bằng job giả; engine three test bản thật
+REAL_START_TEST, REAL_START_FULL, REAL_START_QC = jobs.start_test, jobs.start_full, jobs.start_qc  # luồng chung thay bằng job giả; engine three test bản thật
 
 # Luồng chung dùng IDEAS cố định (5 hình thức đầu): tắt luật "hình thức lâu chưa dùng", phần riêng bên dưới test nó.
 REQUIRED_FORMS = pipeline.required_forms
@@ -1807,6 +1807,104 @@ finally:
     jobs.NODE, jobs.THREE_RENDER = _node0, _rend0
 _b0 = project_dir("thu")  # project Blender vẫn dùng lệnh Blender
 ok(jobs._render_cmd(_b0, TMP, "test", 40, ["s01"])[0] == jobs.BLENDER, "project Blender phải render bằng Blender")
+
+# ---------- QC trước render full (engine three): kiểm cả video, auto giao agent sửa một vòng ----------
+QCS = []
+
+
+def fake_qc(project, res=25, every=None, on_end=None):
+    j = fake_job(project, "qc", None, on_end)
+    QCS.append(j)
+    return j
+
+
+def write_qc(project, shots):
+    jobs.qc_dir(project).mkdir(parents=True, exist_ok=True)
+    heavy = sum(1 for v in shots.values() for it in v if it["serious"])
+    (jobs.qc_dir(project) / "qc.json").write_text(json.dumps(
+        {"version": 1, "heavy": heavy, "light": 1, "failed": [], "shots": shots}), encoding="utf-8")
+
+
+jobs.start_qc = fake_qc
+scaffold.create("qc1")
+_dq = project_dir("qc1")
+pipeline._write_story("qc1", engine="three")
+(_dq / "three").mkdir(exist_ok=True)
+for _x in ("s01", "s02", "s03"):
+    (_dq / "three" / f"{_x}.tsx").write_text("export default {}\n", encoding="utf-8")
+(_dq / "agents" / "brief_A.md").write_text("# Task A — build shots s01 s02 (create ONLY these three/sNN.tsx files)\n"
+                                           "Read agents/brief_common.md first.\n", encoding="utf-8")
+(_dq / "agents" / "brief_B.md").write_text("# Task B — build shots s03 (create ONLY these three/sNN.tsx files)\nX\n",
+                                           encoding="utf-8")
+_sq = pipeline._new("idea", "x", "", 40, eng="three")
+_sq["auto"] = True
+_sq["scenes"] = {"order": ["A", "B"], "agents": {n: {"shots": sh, "status": "ok", "job": None, "error": None,
+                                                     "started": None, "ended": None, "note": None}
+                                                 for n, sh in (("A", ["s01", "s02"]), ("B", ["s03"]))}}
+_tq = fake_job("qc1", "test", None, lambda j: pipeline._test_end("qc1", j))
+pipeline._set(_sq, "test", "running", job=_tq.id)
+pipeline._save("qc1", _sq)
+write_qc("qc1", {"s02": [{"kind": "xuyên vật", "serious": True, "t0": 4.5, "t1": 5.5, "n": 3,
+                          "msg": "Tí (1.00, 2.00) đứng xuyên vào hàng rào — sâu 0.40"},
+                         {"kind": "sát mép", "serious": False, "t0": 5.0, "t1": 5.0, "n": 1, "msg": "Tí nằm sát mép"}]})
+finish(_tq)
+s = P("qc1")
+ok(s["step"] == "test" and s["status"] == "running" and s["steps"]["test"]["job"] == QCS[-1].id,
+   f"test three xong phải chạy QC trong cùng bước: {s['step']} {s['status']}")
+finish(QCS[-1])
+s = P("qc1")
+ok(s.get("qc_rounds") == 1 and s["step"] == "scenes" and s["status"] == "running",
+   f"auto + lỗi QC nặng phải giao lại agent: {s['step']} {s['status']} {s.get('qc')}")
+ok(LAUNCHED[-1].kind == "agent" and LAUNCHED[-1].params["name"] == "A", "chỉ agent có shot lỗi (A) được giao lại")
+_bA = (_dq / "agents" / "brief_A.md").read_text(encoding="utf-8")
+ok(_bA.splitlines()[0].startswith("# Task A") and pipeline.QC_BEGIN in _bA and "s02: t=4.50–5.50 [xuyên vật]" in _bA
+   and "sát mép" not in _bA, f"brief A phải có mục QC FIX ngay sau tiêu đề, chỉ lỗi nặng: {_bA[:400]}")
+ok(pipeline.QC_BEGIN not in (_dq / "agents" / "brief_B.md").read_text(encoding="utf-8"), "brief B không có lỗi")
+ok(agents.brief_files(_bA.splitlines()[0]) == ["three/s01.tsx", "three/s02.tsx"], "tiêu đề brief vẫn đọc được")
+finish(LAUNCHED[-1])  # agent sửa xong -> test lại
+s = P("qc1")
+ok(s["step"] == "test" and s["status"] == "running", f"sửa QC xong phải render test lại: {s['step']}")
+ok(pipeline.QC_BEGIN not in (_dq / "agents" / "brief_A.md").read_text(encoding="utf-8"), "xong vòng sửa phải gỡ mục QC")
+write_qc("qc1", {"s02": [{"kind": "cắt đầu", "serious": True, "t0": 5.0, "t1": 5.0, "n": 1, "msg": "đầu Tí bị cắt"}]})
+_tq2 = LAUNCHED[-1]
+ok(_tq2.kind == "test", "phải có job test mới")
+finish(_tq2)
+finish(QCS[-1])
+s = P("qc1")
+ok(s["step"] == "full" and any("QC còn 1 lỗi nặng" in w for w in s.get("warnings", [])),
+   f"hết vòng sửa: auto chạy tiếp, ghi cảnh báo: {s['step']} {s.get('warnings')}")
+# QC hỏng không chặn quy trình; QC sạch thì không giao agent
+studio.approve("qc1", "shots", False)
+_sq2 = pipeline._new("idea", "x", "", 40, eng="three")
+_sq2["auto"] = False
+_sq2["scenes"] = _sq["scenes"]
+_tq3 = fake_job("qc1", "test", None, lambda j: pipeline._test_end("qc1", j))
+pipeline._set(_sq2, "test", "running", job=_tq3.id)
+pipeline._save("qc1", _sq2)
+finish(_tq3)
+finish(QCS[-1], status="error", message="Lỗi (mã thoát 1)")
+s = P("qc1")
+ok(s["step"] == "approve_shots" and s["status"] == "waiting" and "QC lỗi" in s["message"], f"QC lỗi: {s['message']}")
+raises(ProjectError, pipeline.qc_fix, "qc1")  # không có lỗi nặng để giao
+ok(pipeline.qc_summary("qc1")["shots"] == {"s02": ["t=5.00 [cắt đầu] đầu Tí bị cắt"]}, "qc_summary sai")
+# project Blender: không chạy QC
+ok(not hasattr(jobs, "_never") and jobs.start_qc is fake_qc, "fake qc")
+raises(ProjectError, REAL_START_QC, "thu")
+
+# ---------- thumbnail theo khổ video ----------
+import io as _io  # noqa: E402
+
+import thumbgen  # noqa: E402
+from PIL import Image as _Im  # noqa: E402
+ok(publish.thumb_shape(_dq) == "9:16", "Short: thumbnail dọc")
+pipeline._write_story("qc1", length="long")
+ok(publish.thumb_shape(_dq) == "16:9" and publish.info("qc1")["thumb_shape"] == "16:9", "tập dài: thumbnail ngang")
+_b = _io.BytesIO()
+_Im.new("RGB", (1024, 1024), (9, 9, 9)).save(_b, "PNG")
+ok(thumbgen.to_png(_b.getvalue(), "16:9")[1] == (1024, 576) and thumbgen.to_png(_b.getvalue())[1] == (576, 1024),
+   "to_png phải cắt đúng 16:9 / 9:16")
+ok("HORIZONTAL 16:9" in thumbgen.TASK.format(kind="k", frame=thumbgen.SHAPES["16:9"][1], aspect="a", refs="r", request="q"),
+   "prompt agy phải theo khổ ngang")
 
 # ---------- xoá hẳn project ----------
 import remove  # noqa: E402

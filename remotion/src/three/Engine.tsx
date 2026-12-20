@@ -291,6 +291,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
     for (const { name, boxes } of solids) if (boxes.some((k) => k.containsPoint(c))) out.push(`camera nằm trong ${name}`);
     // khung bị che: bắn lưới 7×7 tia từ camera; nhiều tia trúng vật rất gần camera = vật che kín khung
     const rc = new THREE.Raycaster();
+    rc.far = 1.6; // chỉ vật rất gần camera mới tính là che (bỏ qua sớm mọi mesh xa hơn: nhanh hơn nhiều)
     const near: Record<string, number> = {};
     let blocked = 0;
     const N = 7;
@@ -325,7 +326,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
     }
     for (const m of out) console.log(`ROBO_CHECK ${id} t=${t.toFixed(2)}: ${m}`);
     try {
-      for (const m of framing(scene, camera)) console.log(`ROBO_FRAME ${id} t=${t.toFixed(2)}: ${m}`);
+      for (const m of framing(scene, camera, t)) console.log(`ROBO_FRAME ${id} t=${t.toFixed(2)}: ${m}`);
     } catch {
       // kiểm bố cục chỉ là gợi ý: lỗi ở đây không được làm hỏng render thử
     }
@@ -338,7 +339,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
 // và hộp thân (trục đứng chân → đỉnh đầu, rộng ±1·scale theo trục phải camera). Che khuất: bắn tia camera → điểm mẫu
 // trên đầu + thân; trúng người khác / đồ vật trước khi tới điểm = bị che. In "ROBO_FRAME sNN t=…: <vấn đề> → <cách sửa>".
 type Fig = {
-  name: string; obj: THREE.Object3D; s: number; sit: boolean; x: number; z: number; y0: number; top: number; head: THREE.Box3;
+  name: string; obj: THREE.Object3D; s: number; sit: boolean; talk: boolean; x: number; z: number; y0: number; top: number; head: THREE.Box3;
   body: Rect; headR: Rect; camD: number;
 };
 type Rect = { x0: number; x1: number; y0: number; y1: number };
@@ -359,7 +360,10 @@ const ownerOf = (o: THREE.Object3D | null) => {
   for (; o; o = o.parent) if (o.userData?.robo?.name) return o;
   return null;
 };
-function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
+// Mở đầu video: trong HOOK_SEC giây đầu người xem phải thấy ngay sự kiện chính → nhân vật chính đủ lớn.
+const HOOK_SEC = 3;
+const HOOK_MIN_H = 0.25; // nửa chiều cao khung (NDC) — tức nhân vật chính cao ≥ 25 % khung
+function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
   camera.updateMatrixWorld();
   const cam = camera as THREE.PerspectiveCamera;
   const cp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
@@ -419,10 +423,14 @@ function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
     const headR = rectOf(hb);
     if (!col || !headR) return; // camera ở giữa / sau người: phần kiểm chồng hình đã báo
     const body: Rect = { x0: Math.min(col.x0, headR.x0), x1: Math.max(col.x1, headR.x1), y0: col.y0, y1: Math.max(col.y1, headR.y1) };
-    figs.push({ name: r.name, obj: o, s, sit: !!r.sit, x: p.x, z: p.z, y0, top, head, body, headR, camD: cp.distanceTo(head.getCenter(new THREE.Vector3())) });
+    figs.push({ name: r.name, obj: o, s, sit: !!r.sit, talk: !!r.talk, x: p.x, z: p.z, y0, top, head, body, headR, camD: cp.distanceTo(head.getCenter(new THREE.Vector3())) });
   });
   const vis = figs.filter((f) => areaR(clipR(f.body)) > 0);
-  if (!vis.length) return [];
+  if (!vis.length) {
+    return figs.length && t < HOOK_SEC
+      ? [`mở đầu (${HOOK_SEC} giây đầu): không thấy nhân vật nào trong khung → shot đầu phải cho thấy ngay ai đang làm gì (sự kiện chính), camera hướng vào nhân vật`]
+      : [];
+  }
   const out: string[] = [];
   const at = (f: Fig) => `[${fmt(f.x)}, ${fmt(-f.z)}]`;
   const hOf = (f: Fig) => (4.9 * f.s).toFixed(1);
@@ -430,7 +438,12 @@ function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
   for (const f of vis) {
     const H = f.headR;
     const headFrac = (H.y1 - H.y0) / 2;
-    if (headFrac > 0.35) continue; // cận mặt cố ý
+    if (headFrac > 0.35) {
+      // cận mặt cố ý: được cắt chút đỉnh tóc, không được cắt vào trán/mắt (> 30 % chiều cao đầu)
+      const lost = (Math.max(0, H.y1 - 1) + Math.max(0, -1 - H.y0)) / Math.max(1e-6, H.y1 - H.y0);
+      if (lost > 0.3) out.push(`cận mặt ${f.name} cắt mất ${pct(lost)} đầu (quá chặt, mất trán/mắt) → lùi camera một chút hoặc pushInFace(${at(f)}, {h: ${hOf(f)}}) để đầu nằm trọn trong khung`);
+      continue;
+    }
     const cutTop = H.y1 > 1.0 && H.y0 < 1.0;
     const outTop = H.y0 >= 1.0 && f.body.y0 < 0.9;
     const cutSide = (H.x1 > 1.0 && H.x0 < 1.0) || (H.x0 < -1.0 && H.x1 > -1.0);
@@ -479,13 +492,14 @@ function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
       const label = r ? (r.kind === "actor" ? `người ${r.name}` : r.name) : "vật không tên (tường/đồ đạc)";
       by[label] = (by[label] ?? 0) + 1;
     }
-    if (n >= 3 && (hidden / n > 0.4 || headHidden >= 3)) {
+    // người đang nói: ngưỡng chặt hơn — người xem phải thấy mặt người đang nói
+    if (n >= 3 && (hidden / n > (f.talk ? 0.2 : 0.4) || headHidden >= (f.talk ? 2 : 3))) {
       const who = Object.entries(by).sort((a, b) => b[1] - a[1])[0][0];
       const isActor = who.startsWith("người ");
       const fix = isActor
         ? `cho hai người đứng cạnh nhau theo bề ngang khung: frameGroup([${at(f)}, …]) / twoShot(A, B) tự chọn góc không chồng; hoặc dời ${who.slice(6)} sang bên ≥ 2`
         : `nâng camera (camZ) / đổi góc from, hoặc dời ${who} khỏi đường nhìn tới mặt`;
-      out.push(`${f.name} chỉ thấy ${pct(1 - hidden / n)} (bị ${who} che${headHidden ? ", che cả mặt" : ""}) → ${fix}`);
+      out.push(`${f.name}${f.talk ? " (đang nói)" : ""} chỉ thấy ${pct(1 - hidden / n)} (bị ${who} che${headHidden ? ", che cả mặt" : ""}) → ${fix}`);
     }
   }
   // ---- hai người chồng nhau trên màn hình ----
@@ -505,7 +519,9 @@ function framing(scene: THREE.Scene, camera: THREE.Camera): string[] {
   const main = [...vis].sort((a, b) => clipR(b.body).y1 - clipR(b.body).y0 - (clipR(a.body).y1 - clipR(a.body).y0))[0];
   const mh = (main.body.y1 - main.body.y0) / 2;
   const full = main.body.y0 >= -1 && main.body.y1 <= 1;
-  if (mh < 0.12)
+  if (t < HOOK_SEC && mh < HOOK_MIN_H)
+    out.push(`mở đầu (${HOOK_SEC} giây đầu): nhân vật chính ${main.name} chỉ cao ${pct(mh)} khung, người xem chưa thấy rõ sự kiện → cảnh đầu là trung cảnh/cận: frame(${at(main)}, ${hOf(main)}, {fill: 0.6}) / frameGroup([...]) với người đang làm sự kiện chính, không mở bằng toàn cảnh xa`);
+  else if (mh < 0.12)
     out.push(`nhân vật chính ${main.name} chỉ cao ${pct(mh)} khung (quá nhỏ) → tiến lại: frame(${at(main)}, ${hOf(main)}, {fill: 0.6}) / dollyIn(${at(main)}, {h: ${hOf(main)}}), nhiều người: frameGroup([...])`);
   else if (full && mh > 0.95)
     out.push(`${main.name} cao ${pct(mh)} khung, chân và đầu sát mép → lùi: frame(${at(main)}, ${hOf(main)}, {fill: 0.75}), hoặc cắt hẳn thành trung cảnh/cận: pushInFace(${at(main)}, {h: ${hOf(main)}})`);

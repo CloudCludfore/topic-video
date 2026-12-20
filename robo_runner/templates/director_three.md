@@ -39,7 +39,10 @@ You may create/edit ONLY: shotlist.md, three/cast.tsx, agents/brief_common.md, a
   and real camera numbers. Use `orbit` (see agents/samples/s03.tsx) for 2–4 special shots: the hook (shot 1 or 2)
   and the climax / punchline. A camera `shake` window for impacts.
 - Hook: shot 1 shows the strange rule or situation of sentence 1 already happening from its first frame
-  (no establishing shot, no empty room, no fade-in, no title card).
+  (no establishing shot, no empty room, no fade-in, no title card): within the first 3 s the viewer sees who does
+  what, the main character at least ~1/3 of the frame height.
+- Speakers: in every row, the camera sees the face of whoever is speaking; place fences, hedges, plants, pots and
+  furniture behind or beside them, never between the camera and their face. Walk paths go around objects.
 - Loop (Shorts only): the last shot ends on a picture that matches shot 1 (same place, framing and key object).
 
 ## 2. three/cast.tsx
@@ -51,8 +54,8 @@ imports. Keep it small and data-only: every scene agent imports characters from 
 ## 3. agents/brief_common.md
 Shared rules for all scene agents, adapted from agents/samples/brief_common.md: working dir $workdir, files to read
 (shotlist.md, three/cast.tsx, agents/API3D.md, the sample shots), the shot file format, coordinate and rotz rules,
-the "animation only from t" rule and the forbidden APIs, framing (frame $frame, safe zone: $safe), what "done"
-means, the progress note rule and this exact test command:
+the "animation only from t" rule and the forbidden APIs, framing (frame $frame, safe zone: $safe), the
+"Quality rules" section of the sample copied unchanged, what "done" means, the progress note rule and this exact test command:
 `"$node" "$render" $workdir test 40 sNN,sMM --frames 3 --out $workdir/agents/out_<NAME>`
 the acting and space sections of the sample (t={t} on every character, act, overlap lines to fix), the "Camera, light and props"
 section of the sample copied unchanged (lens, camera height, light, practicals, built props), plus the note that this command is safe to run while other agents render (no retry loops, no sleep) and that it

@@ -241,7 +241,8 @@ const travel = (u: number, r = 0.18) => {
 };
 
 // ---------------- tổng hợp ----------------
-export type Performance = { at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean };
+/** talking: đang trong một act "talk" (đã trộn vào); bước kiểm bố cục coi người đang nói là chủ thể không được che. */
+export type Performance = { at: [number, number, number]; rotz: number; pose: Pose; lift: number; squash: number; mouth: number; blink: boolean; talking: boolean };
 
 /** Tính diễn xuất ở thời điểm t: vị trí, hướng, tư thế, nhún/nhảy, miệng, chớp mắt.
  *  scale = scale đã nhân HEIGHT (để đổi độ cao Blender sang đơn vị gốc của nhân vật). */
@@ -256,6 +257,7 @@ export const perform = (
   let lift = 0;
   let squash = 1;
   let mouth = 0;
+  let talking = false;
   const acts = [...o.acts].sort((p, q) => p.from - q.from);
 
   // 1) di chuyển + xoay theo thứ tự thời gian
@@ -316,6 +318,7 @@ export const perform = (
       const w = fade(t, a.from, a.to, 0.08, 0.1);
       const n = Math.floor(t * 9);
       const v = hash(n + o.seed * 13);
+      if (w > 0.5) talking = true;
       mouth = w > 0.5 ? (v < 0.22 ? 0 : v < 0.5 ? 1 : v < 0.8 ? 2 : 3) : 0;
       const d = t - a.from;
       pose = addPose(pose, { head: [R(4) * osc(d, 1.9, o.seed), R(5) * osc(d, 0.6, o.seed), R(3) * osc(d, 0.8)] }, w);
@@ -353,5 +356,5 @@ export const perform = (
     const tb = k * per - hash(o.seed + 3) * per + per * (0.2 + 0.6 * hash(k + o.seed * 7));
     blink = t >= tb && t < tb + 0.12;
   }
-  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink };
+  return { at: [x, y, z], rotz, pose, lift, squash, mouth, blink, talking };
 };
