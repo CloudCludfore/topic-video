@@ -6,7 +6,7 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 ---
 
 ## 2026-12-20 — Gộp PR #2 + PR #4 của `phamtitans/topic-video` vào máy; chế độ kịch bản đối thoại
-- Repo mới là `phamtitans/topic-video` (cùng lịch sử, tách từ `ffc770e`); remote `origin` trên máy vẫn là `CloudCludfore/topic-video`. Gộp `main` `6b94911` vào nhánh `feature/robo-long-dialogue`, CHƯA push.
+- Repo chính là `CloudCludfore/topic-video` (`origin`), mọi việc làm ở đây. `phamtitans/topic-video` là fork (tách từ `ffc770e`): KHÔNG push hay sửa gì ở đó. Gộp `main` `6b94911` vào nhánh `feature/robo-long-dialogue`, CHƯA push.
 - Xung đột (giữ cả hai phía): `robo_render.mjs` (cineLook + mode qc), `cine/character_roblox.tsx` và `lib/motion.tsx` (động tác v2 + ngồi/đứng, talking/seated), `handoff.md`.
 - Chế độ đối thoại: tuỳ chọn "Kịch bản tình huống đối thoại" trong form (nhiều giọng, dòng `[NHÂN_VẬT] câu`), brief ý tưởng riêng `writer_ideas_long.md`, phụ đề tô màu theo nhân vật, `restart: unless-stopped` cho container app.
 - Test sau gộp: test_pipeline 527, test_youtube 125, test_motion 149 kiểm tra đạt; tsc sạch; `node --check` robo.js + robo_render.mjs ok. CHƯA render thật / chạy QC thật trên máy này. Phải khởi động lại runner để nhận code mới.
