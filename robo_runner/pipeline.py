@@ -47,6 +47,9 @@ VOICES = {"giong-cua-toi": "giongtoi", "Trúc Ly": "trucly"}  # tên giọng Vie
 DEFAULT_VOICE = "Trúc Ly"  # giọng VieNeu mặc định; "giong-cua-toi" là giọng clone của user (chọn trong form)
 # Hình thức kể chuyện / kiểu kết: xoay vòng giữa các video để kênh không bị một khuôn lặp lại.
 FORMS = {
+    "tinh_huong": "Everyday sitcom / moral comedy: a relatable family, school or neighbourhood conflict (a white lie, "
+                  "broken promise, pride, shortcut or misunderstanding) escalates through funny back-and-forth "
+                  "dialogue across 3 acts until a genuine life/moral value lands naturally through action, never a lecture.",
     "neu_thi_sao": "Strange world: in \"this dimension\" one strange law of nature or society is simply normal for everyone (it rains watermelons instead of water; gravity switches off for five minutes every noon…). The script's first words are exactly \"Thế giới ở chiều không gian này,\" (the channel's signature opener) followed by the rule; then show how the whole village lives with it through concrete, funny everyday consequences.",
     "hanh_trinh": "Journey: one character wants one specific thing and tries step by step; obstacles grow; "
                   "it ends at (or just misses) the goal.",
@@ -164,10 +167,11 @@ def _save(project: str, s: dict) -> None:
 
 def _new(mode: str, text: str, mood: str, seconds: int, note: str = "", voice: str = DEFAULT_VOICE,
          vibe: str = "", avoid: list[str] | None = None, series_name: str = "", episode: int = 0,
-         length: str = "short", eng: str = "blender") -> dict:
+         length: str = "short", eng: str = "blender", dialogue: bool = False) -> dict:
     return {"mode": mode, "input": {"text": text, "mood": mood, "seconds": seconds, "note": note,
                                     "vibe": vibe, "avoid": list(avoid or []),
-                                    "series": series_name, "episode": episode, "length": length, "engine": eng},
+                                    "series": series_name, "episode": episode, "length": length, "engine": eng,
+                                    "dialogue": bool(dialogue)},
             "voice": voice, "ideas": [], "idea": "",
             "step": STEPS[0], "status": "idle", "message": "", "created": time.time(),
             "steps": {n: {"status": "pending", "job": None, "started": None, "ended": None, "error": None}
@@ -246,6 +250,8 @@ def read_story(d: Path) -> dict:
     out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine", "renderer") if isinstance(x.get(k), str)}
     if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
         out["episode"] = x["episode"]
+    if isinstance(x.get("dialogue"), bool) and x["dialogue"]:
+        out["dialogue"] = True
     if isinstance(x.get("avoid"), list):  # tên nguồn cảm hứng WRITER tự liệt kê (kiểu che_vibe)
         out["avoid"] = [str(t).strip()[:60] for t in x["avoid"] if isinstance(t, str) and t.strip()][:30]
     if isinstance(x.get("look"), dict):  # nét tạo hình na ná kiểu chế (che_vibe): vai -> 2–3 nét chung
@@ -295,7 +301,7 @@ def recent_endlines(project: str, n: int = 5) -> list[str]:
         except OSError:
             continue
         if lines:
-            out.append(lines[-1][:160])
+            out.append(scripttext.parse_line(lines[-1])[1][:160])
     return out
 
 
@@ -308,7 +314,7 @@ def recent_openlines(project: str, n: int = 8) -> list[str]:
         except OSError:
             continue
         if lines:
-            out.append(lines[0][:160])
+            out.append(scripttext.parse_line(lines[0])[1][:160])
     return out
 
 
@@ -373,16 +379,17 @@ def required_forms(project: str) -> list[str]:
     return list(ALWAYS_FORMS) + rest[:STALE_FORMS]
 
 
-def _forms_block(project: str) -> str:
+def _forms_block(project: str, *, dialogue: bool = False) -> str:
     forms, endings = recent_story(project)
     age = form_ages(project)
+    skip = {VIBE_FORM, ALWAYS_FORMS[0]} if dialogue else {VIBE_FORM}
     lines = ["Story forms (key: description; how many videos ago it was last used):"]
     lines += [f"- {k}: {v} [{'never used' if age[k] is None else f'{age[k]} videos ago' if age[k] else 'latest video'}]"
-              for k, v in FORMS.items() if k != VIBE_FORM]
+              for k, v in FORMS.items() if k not in skip]
     lines.append("Ending types (key: description):")
     lines += [f"- {k}: {v}" for k, v in ENDINGS.items()]
-    forms = [f for f in forms if f not in ALWAYS_FORMS]
-    endings = [e for e in endings if e not in LOOP_ENDINGS]
+    forms = [f for f in forms if f not in skip and (dialogue or f not in ALWAYS_FORMS)]
+    endings = [e for e in endings if dialogue or e not in LOOP_ENDINGS]
     lines.append("Recently used forms, newest first (avoid them): " + (", ".join(dict.fromkeys(forms)) or "none"))
     lines.append("Recently used endings, newest first (avoid them): " + (", ".join(dict.fromkeys(endings)) or "none"))
     lines.append("Settings (key: description):")
@@ -561,6 +568,12 @@ def is_long(project: str) -> bool:
     return (inp.get("length") or read_story(project_dir(project)).get("length")) == "long"
 
 
+def is_dialogue(project: str) -> bool:
+    """Chế độ kịch bản tình huống đối thoại (nhiều nhân vật, giá trị cuộc sống qua hài hước)."""
+    inp = ((_load(project) or {}).get("input") or {})
+    return bool(inp.get("dialogue") or read_story(project_dir(project)).get("dialogue"))
+
+
 def n_shots(project: str, dur: float) -> int:
     return max(4, round(dur / (LONG_SHOT_SEC if is_long(project) else 2.2)))
 
@@ -622,8 +635,52 @@ def _long_block(project: str, who: str) -> str:
     return ""
 
 
+def _dialogue_block(project: str, who: str) -> str:
+    if not is_dialogue(project):
+        return ""
+    sec = ((_load(project) or {}).get("input") or {}).get("seconds") or 240
+    head = "\n\n## OVERRIDES — SITCOM DIALOGUE MODE (multi-character banter + moral/life values)\n"
+    if who == WRITER:
+        x = series_of(project)
+        cast_hint = (", ".join(f"[{c['key'].upper()}]" for c in x[0]["cast"])
+                     if x else "short uppercase ASCII keys per character, e.g. [BO], [ME], [NAM], [CHU_BA]")
+        return head + (
+            "- Override the single-narrator rule. This episode is driven by **back-and-forth character dialogue**.\n"
+            "- CREATIVE DIRECTION (Moral & Life Values through Humor): Carry a genuine, memorable life or moral "
+            "value (honesty, keeping promises, gratitude, empathy, owning mistakes, fairness, kindness, patience, "
+            "family love, respecting others…) woven into a funny, relatable everyday situation where a character's "
+            "shortcut, white lie, pride or misunderstanding escalates comically. "
+            "SHOW, NEVER PREACH: never write a lecture or textbook summary like 'Qua câu chuyện này chúng ta rút ra "
+            "bài học…'. Let the value land naturally through a funny consequence, a quiet kind action, or a warm/witty "
+            "closing exchange.\n"
+            "- DIALOGUE FORMAT (~80% character dialogue + ~20% narrator [KE]):\n"
+            "  * Prefix EVERY line in BOTH script.txt and vieneu/script.txt with [SPEAKER] followed by one space and "
+            f"one sentence. Use [KE] for the narrator, and {cast_hint} for characters.\n"
+            "  * Around 80% of lines must be snappy, natural Vietnamese back-and-forth dialogue between 2–4 characters "
+            "(5–16 words per line: teasing, excuses, reactions, misunderstandings, witty comebacks). "
+            "Use [KE] for only ~20% of lines (scene setup, chapter transitions, or brief dry comic asides; never >40%).\n"
+            f"- When checking script.txt, ALWAYS include --dialogue: "
+            f"`python \"{CHECKER}\" script.txt vieneu/script.txt {sec} --dialogue`.\n")
+    if who == DIRECTOR:
+        return head + (
+            "- DIALOGUE STAGING & LIP-SYNC: This is a multi-character dialogue episode (~80% dialogue + ~20% [KE] "
+            "narrator). Read `vieneu/starts.json`: it contains `speakers` and `lines` (`{i, speaker, t0, t1, text}`) "
+            "giving the exact speaker and [t0, t1] window of every sentence.\n"
+            "  * Direct conversations with 2-shots and shot / reverse-shot cuts: frame the speaker talking, and cut "
+            "to the listener's reaction (`shock`, `annoyed`, `laugh`, `embarrassed`, `nod`, `shrug`) for comic timing "
+            "and emotional beats.\n"
+            "  * Sync talking animations (`{ do: \"talk\", from: t0, to: t1 }` in @robo3d `act`) strictly to the "
+            "exact [t0, t1] of that character's lines in `vieneu/starts.json`. During `[KE]` narrator lines, show "
+            "action, establishing shots or silent comic pantomime — never animate a character lip-syncing to `[KE]`.\n")
+    if who == PUBLISHER:
+        return head + (
+            "- Frame the title and description around the funny situation and relatable life moment (warm and "
+            "inviting, never preachy).\n")
+    return ""
+
+
 def _extra_block(project: str, who: str) -> str:
-    return _series_block(project, who) + _long_block(project, who)
+    return _series_block(project, who) + _long_block(project, who) + _dialogue_block(project, who)
 
 
 def _avoid_setting(project: str) -> str:
@@ -703,10 +760,11 @@ def script_warnings(project: str) -> list[str]:
         text = (d / "script.txt").read_text(encoding="utf-8")
     except OSError:
         return []
+    clean = scripttext.strip_speakers(text) if scripttext.has_speakers(text) else text
     warn = [f"Kịch bản giống {n} ({round(r * 100)}% cụm từ trùng)"
-            for n, r in similar_to(project, text, ("script.txt",), SIM_SCRIPT)]
+            for n, r in similar_to(project, clean, ("script.txt",), SIM_SCRIPT)]
     form, ending = _story_of(d)
-    first = next((l.strip() for l in text.splitlines() if l.strip()), "")
+    first = next((l.strip() for l in clean.splitlines() if l.strip()), "")
     if first and (why := opening_clash(first, recent_openlines(project), form)):
         warn.append(why)
     if _same_as_last(project, form, ending):
@@ -737,21 +795,33 @@ def _run_ideas(project: str, s: dict) -> None:
     if s["input"].get("vibe"):
         return _run_vibe_ideas(project, s)
     kw = s["input"]["text"]
+    dlg = is_dialogue(project)
     block = (f"Keywords from the user (all 5 ideas must clearly build on them): {kw}" if kw else
+             "No keywords given: choose 5 clearly different everyday moral/life situations yourself, set in family, "
+             "school or neighbourhood life (honesty, keeping promises, gratitude, empathy, owning mistakes, chores, "
+             "pocket money, helping neighbours, smartphones at dinner, friendship…)." if dlg else
              "No keywords given: choose 5 clearly different everyday topics yourself, set in family, school or "
              "neighbourhood life (homework, exams, school canteen, chores, dinner, pocket money, pets, weather, "
              "the market, holidays, small science at home…).")
     (project_dir(project) / "ideas.json").unlink(missing_ok=True)
-    _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
-           note_block=_note_block(s["input"].get("note", "")) + _extra_block(project, WRITER),
-           forms_block=_forms_block(project), mood=s["input"]["mood"], existing=_existing(project),
-           forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
-           min_endings=MIN_ENDINGS, strange=ALWAYS_FORMS[0], strange_min=STRANGE_MIN,
-           loop_endings=",".join(LOOP_ENDINGS), loop_min=LOOP_MIN, settings=",".join(SETTINGS),
-           avoid_setting=_avoid_setting(project) or "none")
+    if dlg:
+        dlg_forms = [k for k in FORMS if k not in (VIBE_FORM, ALWAYS_FORMS[0])]
+        _brief(project, "writer_ideas_long.md", seconds=s["input"]["seconds"], keywords_block=block,
+               note_block=_note_block(s["input"].get("note", "")) + _extra_block(project, WRITER),
+               forms_block=_forms_block(project, dialogue=True), mood=s["input"]["mood"], existing=_existing(project),
+               forms=",".join(dlg_forms), endings=",".join(ENDINGS), min_endings=MIN_ENDINGS,
+               settings=",".join(SETTINGS), avoid_setting=_avoid_setting(project) or "none")
+    else:
+        _brief(project, "writer_ideas.md", seconds=s["input"]["seconds"], keywords_block=block,
+               note_block=_note_block(s["input"].get("note", "")) + _extra_block(project, WRITER),
+               forms_block=_forms_block(project), mood=s["input"]["mood"], existing=_existing(project),
+               forms=",".join(FORMS), endings=",".join(ENDINGS), required=",".join(required_forms(project)),
+               min_endings=MIN_ENDINGS, strange=ALWAYS_FORMS[0], strange_min=STRANGE_MIN,
+               loop_endings=",".join(LOOP_ENDINGS), loop_min=LOOP_MIN, settings=",".join(SETTINGS),
+               avoid_setting=_avoid_setting(project) or "none")
     job = _agent(project, WRITER, WRITER_TRIES, lambda j: _ideas_end(project, j))
     _set(s, "ideas", "running", job=job.id)
-    s["message"] = "WRITER đang nghĩ 5 ý tưởng"
+    s["message"] = "WRITER đang nghĩ 5 ý tưởng tình huống đối thoại" if dlg else "WRITER đang nghĩ 5 ý tưởng"
 
 
 def _run_vibe_ideas(project: str, s: dict) -> None:
@@ -800,8 +870,50 @@ def _run_script(project: str, s: dict) -> None:
     s["message"] = "WRITER đang viết kịch bản"
 
 
+SPEAKER_COLORS = ("#FFE066", "#74C0FC", "#FFA8A8", "#8CE99A", "#D0BFFF", "#FFC078")
+SPEAKER_PITCHES = (0.0, -1.8, 1.8, 3.5, -2.8, 2.8)
+
+
+def write_voices(project: str, default_voice: str) -> dict:
+    """Ghi voices.json cho project đối thoại: gán giọng VieNeu, pitch (semitones) và màu phụ đề cho từng nhân vật."""
+    d = project_dir(project)
+    speakers: dict[str, dict] = {
+        "ke": {"name": "", "voice": default_voice, "pitch": 0.0, "color": "#FFFFFF"},
+    }
+    x = series_of(project)
+    idx = 0
+    if x:
+        for c in x[0]["cast"]:
+            key = c["key"].lower()
+            speakers[key] = {
+                "name": c.get("name", key.upper()),
+                "voice": c.get("voice") or default_voice,
+                "pitch": float(c.get("pitch", SPEAKER_PITCHES[(idx + 1) % len(SPEAKER_PITCHES)])),
+                "color": c.get("color") or SPEAKER_COLORS[idx % len(SPEAKER_COLORS)],
+            }
+            idx += 1
+    script_file = d / "script.txt"
+    if script_file.is_file():
+        for spk, _ in scripttext.parse_dialogue(script_file.read_text(encoding="utf-8", errors="replace")):
+            if spk and spk not in speakers:
+                speakers[spk] = {
+                    "name": spk.replace("_", " ").title(),
+                    "voice": default_voice,
+                    "pitch": SPEAKER_PITCHES[(idx + 1) % len(SPEAKER_PITCHES)],
+                    "color": SPEAKER_COLORS[idx % len(SPEAKER_COLORS)],
+                }
+                idx += 1
+    data = {"default": default_voice, "speakers": speakers}
+    _write_text(d / "voices.json", json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    return data
+
+
 def _run_tts(project: str, s: dict) -> None:
     voice = s.get("voice") or DEFAULT_VOICE
+    d = project_dir(project)
+    if is_dialogue(project) or ((d / "script.txt").is_file()
+                                and scripttext.has_speakers((d / "script.txt").read_text(encoding="utf-8", errors="replace"))):
+        write_voices(project, voice)
     job = tts.start(project, voice, VOICES.get(voice, VOICES[DEFAULT_VOICE]), on_end=lambda j: _tts_end(project, j))
     _write_story(project, voice=voice)
     _set(s, "tts", "running", job=job.id)
@@ -1604,9 +1716,10 @@ def _current(project: str, step: str, job: Job) -> dict | None:
 
 
 def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = (), avoid_setting: str = "",
-                vibe: bool = False) -> list[dict]:
+                vibe: bool = False, dialogue: bool = False) -> list[dict]:
     """required = các hình thức bắt buộc có mặt (required_forms của project); avoid_setting = bối cảnh video gần
-    nhất, ý tưởng 1 không được dùng lại. vibe=True: cả 5 ý là chế vibe (bỏ luật hình thức/vòng lặp)."""
+    nhất, ý tưởng 1 không được dùng lại. vibe=True: cả 5 ý là chế vibe; dialogue=True: kịch bản tình huống đối thoại
+    đời thường (không ép neu_thi_sao / kết vòng lặp Shorts)."""
     data = json.loads(raw)
     if not isinstance(data, list) or len(data) != N_IDEAS:
         raise ValueError(f"ideas.json phải là mảng {N_IDEAS} ý tưởng")
@@ -1634,6 +1747,16 @@ def parse_ideas(raw: str, required: list[str] | tuple[str, ...] = (), avoid_sett
             raise ValueError(f"5 ý tưởng phải dùng ít nhất {VIBE_MIN_ENDINGS} kiểu kết (ending) khác nhau")
         return out
     strange = ALWAYS_FORMS[0]
+    if dialogue:
+        if any(x["form"] == strange for x in out):
+            raise ValueError(f"kịch bản tình huống đối thoại không dùng hình thức {strange}")
+        if avoid_setting and out[0]["setting"] == avoid_setting:
+            raise ValueError(f"ý tưởng đầu tiên không được dùng lại bối cảnh {avoid_setting} của video gần nhất")
+        if len({x["form"] for x in out}) < 2:
+            raise ValueError("5 ý tưởng tình huống đối thoại phải dùng ít nhất 2 hình thức (form) khác nhau")
+        if len({x["ending"] for x in out}) < MIN_ENDINGS:
+            raise ValueError(f"5 ý tưởng phải dùng ít nhất {MIN_ENDINGS} kiểu kết (ending) khác nhau")
+        return out
     if sum(x["form"] == strange for x in out) < STRANGE_MIN:
         raise ValueError(f"ít nhất {STRANGE_MIN} trong 5 ý tưởng phải dùng hình thức {strange}")
     if out[0]["form"] != strange:
@@ -1668,7 +1791,7 @@ def _ideas_end(project: str, job: Job) -> None:
         try:
             s["ideas"] = _with_warnings(project, parse_ideas(
                 (project_dir(project) / "ideas.json").read_text(encoding="utf-8"), required_forms(project),
-                _avoid_setting(project), vibe=bool(s["input"].get("vibe"))))
+                _avoid_setting(project), vibe=bool(s["input"].get("vibe")), dialogue=is_dialogue(project)))
         except (OSError, ValueError) as e:
             _set(s, "ideas", "failed", error=f"ideas.json không hợp lệ: {e}")
             s["message"] = "WRITER không ghi được 5 ý tưởng hợp lệ"
@@ -1689,7 +1812,7 @@ def _accept_ideas(project: str, s: dict) -> bool:
         if f.stat().st_mtime < started:
             return False
         ideas = parse_ideas(f.read_text(encoding="utf-8"), required_forms(project), _avoid_setting(project),
-                            vibe=bool(s["input"].get("vibe")))
+                            vibe=bool(s["input"].get("vibe")), dialogue=is_dialogue(project))
     except (OSError, ValueError):
         return False
     s["ideas"] = _with_warnings(project, ideas)
@@ -1709,7 +1832,7 @@ def script_problems(project: str) -> list[str]:
     except OSError as e:
         return [f"Thiếu file kịch bản: {e.filename}"]
     target = ((_load(project) or {}).get("input") or {}).get("seconds")
-    return scripttext.check(a, b, target)
+    return scripttext.check(a, b, target, dialogue=is_dialogue(project))
 
 
 def _script_end(project: str, job: Job) -> None:
@@ -1823,7 +1946,7 @@ START_ENGINES = (*ENGINES, CINE_ENGINE)
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
           voice: str = DEFAULT_VOICE, vibe: str = "", avoid: str = "", series_name: str = "",
-          length: str = "short", eng: str = "blender") -> dict:
+          length: str = "short", eng: str = "blender", dialogue: bool = False) -> dict:
     d = project_dir(project)
     if eng not in START_ENGINES:
         raise ProjectError("Engine phải là " + " hoặc ".join(START_ENGINES))
@@ -1858,7 +1981,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if old and old["steps"]["approve_script"]["status"] == "ok":
             raise ProjectError("Kịch bản đã duyệt; không bắt đầu lại trên project này (tạo video mới)")
         episode = next_episode(project, series_name) if series_name else 0
-        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode, length, eng)
+        s = _new(mode, text, mood, int(seconds), note, voice, vibe, avoid_list, series_name, episode, length, eng,
+                 dialogue=dialogue)
         s["auto"] = bool(auto)
         (d / "story.json").unlink(missing_ok=True)  # hình thức / kiểu kết chọn lại cho lần chạy mới
         if eng != "blender":
@@ -1870,6 +1994,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if length == "long":
             make_wide(project)  # lỗi (mẫu không nhận ra) thì dừng trước khi tốn agent
             _write_story(project, length="long")
+        if dialogue:
+            _write_story(project, dialogue=True)
         if mode == "idea" and vibe:
             _write_story(project, form=VIBE_FORM)
         if mode == "idea":

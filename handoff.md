@@ -5,6 +5,11 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-20 — Commit chế độ kịch bản đối thoại; CHƯA gộp được PR #2
+- Nhánh `feature/robo-long-dialogue`: tuỳ chọn "Kịch bản tình huống đối thoại" trong form (nhiều giọng, dòng `[NHÂN_VẬT] câu`), brief ý tưởng riêng `writer_ideas_long.md`, phụ đề tô màu theo nhân vật, `restart: unless-stopped` cho container app.
+- Test: `test_pipeline.py` 510, `tests/test_youtube.py` 125 kiểm tra đạt; `node --check app/static/robo.js` ok.
+- PR #2 (kiểm chất lượng video, luật dựng chung, thumbnail theo khổ) không có trên `origin`: `origin/main` vẫn ở `ffc770e`, không có ref PR nào. Chưa pull/gộp, chưa push; cần tìm đúng repo/nhánh chứa PR.
+
 ## 2026-12-19 — Đăng video robo thẳng lên YouTube (tab Đăng, mục 4)
 - `app/youtube.py` (chạy trong container, không cần khởi động lại runner): OAuth web một lần (state + PKCE trong cookie HttpOnly), refresh token ở `output/youtube/token.json`; `videos.insert` resumable, chờ YouTube xử lý xong rồi `thumbnails.set` (Shorts bắt buộc thứ tự này); hẹn giờ = private + `publishAt`. Mặc định riêng tư.
 - Trạng thái ở `output/robo/<p>/youtube.json`, có phiên upload nên app khởi động lại thì gửi tiếp, không tạo video trùng; đăng lần hai phải xác nhận.

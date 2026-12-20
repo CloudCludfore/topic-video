@@ -1835,4 +1835,115 @@ raises(ProjectError, remove.remove, "xoa1")  # đã xoá rồi
 raises(ProjectError, remove.remove, "mau")  # project mẫu được bảo vệ
 raises(ProjectError, remove.remove, "../x")
 raises(ProjectError, remove.remove, ".trash")
+
+# ---------- tập dài đối thoại đa nhân vật + giá trị cuộc sống ----------
+import series  # noqa: E402
+import tts_worker  # noqa: E402
+
+_DLG_OK = (
+    "[KE] Cả nhà đang ăn cơm tối thì Tũn đặt đũa xuống.\n"
+    "[TUN] Bố ơi, sao hôm qua bố bảo con không được nói dối?\n"
+    "[BO] Ơ thì bố nói đúng mà, nói dối là không tốt!\n"
+    "[TUN] Vậy sao hồi chiều bố nhờ con bảo ông Bảy là bố đi vắng?\n"
+    "[ME] Cả bàn ăn bỗng im phăng phắc, chỉ nghe tiếng quạt quay.\n"
+    "[BO] Khụ, cái đó là bố đang bận thật nên ngại ra cửa thôi!\n"
+    "[ME] Nếu bố nói thật là bố đang bận thì ông Bảy đâu có giận.\n"
+    "[BO] Ừ nhỉ, để mai bố sang xin lỗi ông Bảy đàng hoàng.\n"
+)
+ok(scripttext.has_speakers(_DLG_OK), "phải nhận ra kịch bản có nhãn [SPEAKER]")
+ok(scripttext.parse_line("[NARRATOR] Xin chào.") == ("ke", "Xin chào."), "narrator chuẩn hoá thành ke")
+ok("[BO]" not in scripttext.strip_speakers(_DLG_OK), "strip_speakers phải bỏ nhãn")
+ok(scripttext.check(_DLG_OK, _DLG_OK, dialogue=True) == [], f"kịch bản đối thoại hợp lệ: {scripttext.check(_DLG_OK, _DLG_OK, dialogue=True)}")
+# thiếu nhãn, ít hơn 2 nhân vật, quá nhiều [KE], lệch nhãn giữa 2 file
+ok(scripttext.check("Không nhãn.\n[BO] Có nhãn.\n", "Không nhãn.\n[BO] Có nhãn.\n", dialogue=True), "thiếu nhãn phải báo lỗi")
+ok(scripttext.check("[KE] Mở.\n[BO] Một.\n[BO] Hai.\n", "[KE] Mở.\n[BO] Một.\n[BO] Hai.\n", dialogue=True), "chỉ 1 nhân vật phải báo lỗi")
+_TOO_MUCH_KE = "[KE] Một.\n[KE] Hai.\n[KE] Ba.\n[BO] Bốn.\n[ME] Năm.\n"
+ok(any("[KE]" in e for e in scripttext.check(_TOO_MUCH_KE, _TOO_MUCH_KE, dialogue=True)), "quá 40% [KE] phải báo lỗi")
+ok(scripttext.check("[BO] A.\n[ME] B.\n", "[BO] A.\n[TUN] B.\n", dialogue=True), "lệch nhãn giữa 2 file phải báo lỗi")
+
+# series cast: voice / pitch / color hợp lệ và kiểm lỗi
+_b_nt = series.load("nha_tun")
+ok(_b_nt["cast"][0].get("voice") == "Minh Đức" and _b_nt["cast"][0].get("pitch") == -0.5
+   and _b_nt["cast"][0].get("color") == "#74C0FC", "nha_tun có voice + pitch + color")
+ok("[BO]" in series.block(_b_nt, 1, "WRITER"), "series block cho WRITER phải hiện nhãn [BO]")
+_bad_cast = json.loads(json.dumps(_b_nt))
+_bad_cast["cast"][0]["pitch"] = 12.0
+raises(ProjectError, series.validate, _bad_cast, "nha_tun")
+_bad_cast["cast"][0]["pitch"] = 0.0
+_bad_cast["cast"][0]["color"] = "red"
+raises(ProjectError, series.validate, _bad_cast, "nha_tun")
+
+# chế độ đối thoại (opt-in): khi dialogue=False thì tập dài vẫn giữ nguyên khuôn cũ; khi dialogue=True thì dùng đối thoại + đạo đức
+scaffold.create("dai_dlg")
+_dd = project_dir("dai_dlg")
+pipeline._save("dai_dlg", {"input": {"length": "long", "seconds": 210, "series": "nha_tun", "episode": 2, "dialogue": False}})
+pipeline._write_story("dai_dlg", length="long", series="nha_tun", episode=2)
+ok(not pipeline.is_dialogue("dai_dlg") and pipeline._dialogue_block("dai_dlg", pipeline.WRITER) == "",
+   "không bật dialogue thì không được chèn _dialogue_block")
+_s_plain = pipeline._new("ideas", "", pipeline.DEFAULT_MOOD, 210, series_name="nha_tun", episode=2, length="long", dialogue=False)
+pipeline._save("dai_dlg", _s_plain)
+pipeline._run_ideas("dai_dlg", _s_plain)
+_bp_plain = (_dd / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("Thế giới ở chiều không gian này" in _bp_plain and "neu_thi_sao" in _bp_plain,
+   "tắt dialogue thì autogen ý tưởng vẫn phải giữ khuôn cũ (neu_thi_sao)")
+
+pipeline._save("dai_dlg", {"input": {"length": "long", "seconds": 210, "series": "nha_tun", "episode": 2, "dialogue": True}})
+pipeline._write_story("dai_dlg", length="long", series="nha_tun", episode=2, dialogue=True)
+ok(pipeline.is_dialogue("dai_dlg"), "is_dialogue phải True khi bật dialogue")
+_bw = pipeline._dialogue_block("dai_dlg", pipeline.WRITER)
+_bd = pipeline._dialogue_block("dai_dlg", pipeline.DIRECTOR)
+ok("--dialogue" in _bw and "SHOW, NEVER PREACH" in _bw and "[BO]" in _bw, "WRITER đối thoại phải có quy tắc đối thoại + đạo đức")
+ok("starts.json" in _bd and "do: \"talk\"" in _bd and "reverse-shot" in _bd, "DIRECTOR đối thoại phải có lip-sync + reverse-shot")
+(_dd / "script.txt").write_text(_DLG_OK + "[CHU_QUAN] Mời cả nhà uống trà nhé!\n", encoding="utf-8")
+_vdata = pipeline.write_voices("dai_dlg", pipeline.DEFAULT_VOICE)
+ok((_dd / "voices.json").is_file() and "bo" in _vdata["speakers"] and "chu_quan" in _vdata["speakers"],
+   f"write_voices thiếu nhân vật: {_vdata}")
+ok(_vdata["speakers"]["tun"]["pitch"] == 2.5 and _vdata["speakers"]["ke"]["pitch"] == 0.0, "pitch từ series sai")
+
+# tts_worker: tự phân biệt giọng/pitch cho nhân vật chưa khai báo
+_vmap = {"ke": ("Trúc Ly", 0.0), "bo": ("Trúc Ly", -2.0)}
+_v1, _p1 = tts_worker._resolve_speaker("bo", _vmap, "Trúc Ly", ["Trúc Ly"])
+_v2, _p2 = tts_worker._resolve_speaker("chu_quan", _vmap, "Trúc Ly", ["Trúc Ly"])
+ok((_v1, _p1) == ("Trúc Ly", -2.0) and _p2 != 0.0, f"resolve_speaker sai: {(_v1, _p1)} {(_v2, _p2)}")
+
+# audio.colorize_captions: tô màu dòng nhân vật, giữ nguyên dòng [KE]
+(_dd / "vieneu" / "starts.json").write_text(json.dumps({
+    "total": 6.0,
+    "starts": [[0.0, 2.0], [2.2, 4.0], [4.2, 5.8]],
+    "speakers": ["ke", "tun", "bo"],
+}), encoding="utf-8")
+(_dd / "captions.ass").write_text(
+    "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    "Dialogue: 0,0:00:00.20,0:00:01.80,Cap,,0,0,0,,{\\pos(480,450)}Mở đầu.\n"
+    "Dialogue: 0,0:00:02.30,0:00:03.90,Cap,,0,0,0,,{\\pos(480,450)}Bố ơi!\n"
+    "Dialogue: 0,0:00:04.30,0:00:05.70,Cap,,0,0,0,,{\\pos(480,450)}Ừ {\\c&H0000FF&}bố{\\c&HFFFFFF&} đây!\n",
+    encoding="utf-8",
+)
+_n_col = audio.colorize_captions(_dd)
+_ass_after = (_dd / "captions.ass").read_text(encoding="utf-8")
+ok(_n_col == 2, f"phải tô màu đúng 2 dòng nhân vật, được {_n_col}")
+ok("{\\c&H66E0FF&}Bố ơi!" in _ass_after and "{\\c&HFCC074&}Ừ " in _ass_after and "{\\c&HFCC074&} đây!" in _ass_after,
+   f"màu phụ đề ASS sai:\n{_ass_after}")
+ok("Cap,,0,0,0,,{\\pos(480,450)}Mở đầu." in _ass_after, "dòng [KE] không được đổi màu")
+
+# autogen ý tưởng khi bật dialogue=True: dùng writer_ideas_long.md, bỏ luật neu_thi_sao / vòng lặp Shorts
+_LONG_IDEAS = [
+    {"title": f"Chuyện {i}", "premise": f"Mâu thuẫn {i}", "pitch": f"Đối thoại hài và bài học {i}.",
+     "form": ["tinh_huong", "tinh_huong", "hanh_trinh", "thu_thach", "so_sanh"][i],
+     "ending": ["am_ap", "hai_huoc", "dao_luat", "am_ap", "hai_huoc"][i],
+     "setting": ["nha", "truong", "xom", "cho", "cong_vien"][i]}
+    for i in range(5)
+]
+ok(len(pipeline.parse_ideas(json.dumps(_LONG_IDEAS), dialogue=True)) == 5, "parse_ideas đối thoại phải nhận 5 ý đời thường")
+_bad_long = json.loads(json.dumps(_LONG_IDEAS))
+_bad_long[0]["form"] = "neu_thi_sao"
+e = raises(ValueError, pipeline.parse_ideas, json.dumps(_bad_long), (), "", False, True)
+ok("neu_thi_sao" in e, f"chế độ đối thoại phải từ chối neu_thi_sao: {e}")
+_s_long = pipeline._new("ideas", "", pipeline.DEFAULT_MOOD, 210, series_name="nha_tun", episode=2, length="long", dialogue=True)
+pipeline._save("dai_dlg", _s_long)
+pipeline._run_ideas("dai_dlg", _s_long)
+_bl = (_dd / "agents" / "brief_WRITER.md").read_text(encoding="utf-8")
+ok("SHOW, NEVER PREACH" in _bl and "tinh_huong" in _bl and "- neu_thi_sao:" not in _bl,
+   "brief ý tưởng khi bật dialogue phải dùng writer_ideas_long.md và không ép neu_thi_sao")
+
 print(f"OK {N} kiểm tra ({TMP})")

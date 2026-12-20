@@ -11,7 +11,7 @@
                files: {}, briefEdit: "", audio: null, pub: null, flow: null, flowTimer: 0,
                projects: [], pQuery: "", inspMode: "auto",
                sideCollapsed: (() => { try { return localStorage.getItem("robo_side_collapsed") === "1"; } catch { return false; } })() };
-  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", engine: "blender", voice: "Trúc Ly" }, pickIdx: null, pickText: "" });
+  const newFlow = () => ({ view: null, sig: "", draft: { mode: "suggest", text: "", mood: "", seconds: 40, note: "", vibe: "", avoid: "", series: "", length: "short", engine: "blender", voice: "Trúc Ly", dialogue: false }, pickIdx: null, pickText: "" });
   let root;
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -809,6 +809,7 @@
         p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx); project mới render bằng WebGPU, project cũ bằng WebGL" }, "three.js") : null,
         p.input?.engine === "three_cine" ? el("span", { class: "badge", title: "three.js Điện ảnh: WebGPU + hậu kỳ điện ảnh, bối cảnh/nhân vật Roblox cine (thư viện lib/cine)" }, "Điện ảnh") : null,
         p.input?.length === "long" ? el("span", { class: "badge", title: "Tập dài khung ngang 1280×720" }, "16:9") : null,
+        p.input?.dialogue ? el("span", { class: "badge", title: "Kịch bản tình huống đối thoại đa nhân vật" }, "Đối thoại") : null,
         p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
           p.auto ? "Tắt tự động" : "Chạy tự động tới cuối") : null,
         p.status === "running" && idx(p.step) > idx("approve_shots") ? (p.pause
@@ -864,7 +865,7 @@
   }
 
   const VOICES = [["Trúc Ly", "Trúc Ly (VieNeu)"], ["giong-cua-toi", "Giọng của tôi (clone)"]];
-  const FORM_LABEL = { neu_thi_sao: "Thế giới luật lạ", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
+  const FORM_LABEL = { tinh_huong: "Tình huống đời thường", neu_thi_sao: "Thế giới luật lạ", hanh_trinh: "Hành trình", nhat_ky: "Nhật ký", phong_van: "Phóng sự",
     giai_thich: "Giải thích", dem_nguoc: "Đếm ngược", so_sanh: "So sánh", thu_thach: "Thử thách", che_vibe: "Chế vibe" };
   const ENDING_LABEL = { dao_luat: "kết lật ngược", lo_nguoi_ke: "lộ người kể", am_ap: "kết ấm áp", vong_lap: "kết vòng lặp",
     ket_mo: "kết mở", hai_huoc: "kết hài" };
@@ -874,7 +875,7 @@
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
       vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
       series: d.series || "", length: d.length === "long" ? "long" : "short", engine: ["three", "three_cine"].includes(d.engine) ? d.engine : "blender",
-      voice: d.voice || VOICES[0][0] });
+      voice: d.voice || VOICES[0][0], dialogue: !!d.dialogue });
   const LONG_SEC = [180, 300];
   // trả về thông báo lỗi độ dài, hoặc "" nếu hợp lệ
   const secError = (d, seconds) => d.length === "long"
@@ -935,6 +936,11 @@
         radio("suggest", "AI gợi ý 5 ý tưởng"), radio("idea", "Ý tưởng của tôi")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Dạng video" },
         lenRadio("short", "Shorts (dọc 9:16)"), lenRadio("long", "Tập dài 3–5 phút (ngang 16:9)")),
+      el("div", { class: "actions" },
+        el("label", { class: "inline" },
+          el("input", { type: "checkbox", id: "flow-dialogue", checked: !!d.dialogue,
+            on: { change: (e) => { d.dialogue = e.target.checked; repaint(); } } }),
+          " Kịch bản tình huống đối thoại (nhiều giọng, hài hước + giá trị cuộc sống)")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Engine dựng hình" },
         engRadio("blender", "Blender"), engRadio("three", "three.js WebGPU (nhanh, thử nghiệm)"),
         engRadio("three_cine", "three.js Điện ảnh (Roblox cine)")),

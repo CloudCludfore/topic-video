@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 import jobs
+import scripttext
 from jobs import FFMPEG, Busy, Job, LOCK, _running, _start, _tick
 from projects import FPS, ProjectError, duration, project_dir, state_dir
 
@@ -148,6 +149,98 @@ def _mix_cmd(dur: float, out: Path, music_db: float = MUSIC_DB) -> list[str]:
             "-map", "[o]", "-c:a", "aac", "-b:a", "192k", "-t", str(dur), str(out)]
 
 
+ASS_TIME_RE = re.compile(r"^(\d+):(\d{1,2}):(\d{1,2})\.(\d{1,2})$")
+DEFAULT_CAP_COLORS = ("#FFE066", "#74C0FC", "#FFA8A8", "#8CE99A", "#D0BFFF", "#FFC078")
+
+
+def _ass_sec(ts: str) -> float | None:
+    m = ASS_TIME_RE.match(ts.strip())
+    if not m:
+        return None
+    h, mi, s, cs = (int(x) for x in m.groups())
+    return h * 3600 + mi * 60 + s + cs / 100.0
+
+
+def _hex_to_ass(color: str) -> str | None:
+    c = (color or "").strip().lstrip("#")
+    if len(c) != 6 or not re.fullmatch(r"[0-9a-fA-F]{6}", c):
+        return None
+    return f"&H{c[4:6].upper()}{c[2:4].upper()}{c[0:2].upper()}&"
+
+
+def colorize_captions(d: Path) -> int:
+    """Tô màu phụ đề captions.ass theo nhân vật dựa trên vieneu/starts.json (speakers) + voices.json.
+    Không đụng captions.ass nếu project chỉ có 1 giọng (không có speakers). Trả về số dòng đã tô màu."""
+    ass_path = d / FILES["captions"]
+    st_path = d / "vieneu" / "starts.json"
+    if not ass_path.is_file() or not st_path.is_file():
+        return 0
+    try:
+        st = json.loads(st_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    starts = st.get("starts")
+    speakers = st.get("speakers")
+    if not isinstance(starts, list) or not isinstance(speakers, list) or len(starts) != len(speakers) or not starts:
+        return 0
+    colors: dict[str, str] = {}
+    vf = d / "voices.json"
+    if vf.is_file():
+        try:
+            vdata = json.loads(vf.read_text(encoding="utf-8"))
+            for k, cfg in (vdata.get("speakers") or {}).items():
+                if isinstance(cfg, dict) and (ac := _hex_to_ass(str(cfg.get("color", "")))):
+                    colors[str(k).lower()] = ac
+        except (OSError, ValueError):
+            pass
+    auto_i = 0
+    for spk in speakers:
+        k = str(spk or "ke").lower()
+        if k != "ke" and k not in colors:
+            colors[k] = _hex_to_ass(DEFAULT_CAP_COLORS[auto_i % len(DEFAULT_CAP_COLORS)]) or "&H66E0FF&"
+            auto_i += 1
+    lines = ass_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    styled = 0
+    out_lines = []
+    for line in lines:
+        if not line.startswith("Dialogue:"):
+            out_lines.append(line)
+            continue
+        parts = line.split(",", 9)
+        if len(parts) < 10:
+            out_lines.append(line)
+            continue
+        t0, t1 = _ass_sec(parts[1]), _ass_sec(parts[2])
+        if t0 is None or t1 is None:
+            out_lines.append(line)
+            continue
+        mid = (t0 + t1) / 2.0
+        spk = None
+        for span, s_name in zip(starts, speakers):
+            if float(span[0]) - 0.05 <= mid <= float(span[1]) + 0.05:
+                spk = str(s_name or "ke").lower()
+                break
+        if not spk or spk == "ke" or spk not in colors:
+            out_lines.append(line)
+            continue
+        ass_col = colors[spk]
+        parts[4] = spk
+        text = parts[9].replace("\\c&HFFFFFF&", f"\\c{ass_col}")
+        m_lead = re.match(r"^(\{[^}]*\})", text)
+        if m_lead:
+            text = m_lead.group(1) + f"{{\\c{ass_col}}}" + text[m_lead.end():]
+        else:
+            text = f"{{\\c{ass_col}}}" + text
+        parts[9] = text
+        out_lines.append(",".join(parts))
+        styled += 1
+    if styled:
+        tmp = ass_path.with_suffix(".ass.tmp")
+        tmp.write_text("".join(out_lines), encoding="utf-8")
+        os.replace(tmp, ass_path)
+    return styled
+
+
 def start(project: str, step: str, after=None) -> Job:
     """after(job): gọi sau khi tiến trình kết thúc (và sau khi thay mix + đo LUFS ở bước mix)."""
     if step not in STEPS:
@@ -161,6 +254,21 @@ def start(project: str, step: str, after=None) -> Job:
     elif step == "captions":
         _need(d, ["make_captions", "words", "script"])
         cmd, on_line = [PYTHON, "-u", FILES["make_captions"]], _plain_line
+        sp = d / FILES["script"]
+        raw_script = sp.read_text(encoding="utf-8")
+        restore_script = raw_script if scripttext.has_speakers(raw_script) else None
+        if restore_script is not None:
+            sp.write_text(scripttext.strip_speakers(raw_script), encoding="utf-8")
+
+        def on_end(job: Job, d=d, sp=sp, restore=restore_script):
+            try:
+                if restore is not None:
+                    sp.write_text(restore, encoding="utf-8")
+            finally:
+                if job.status == "done":
+                    n = colorize_captions(d)
+                    if n:
+                        job.log.append(f"[runner] đã tô màu phụ đề theo nhân vật ({n} dòng)")
     else:
         _need(d, ["voice", "bgm", "sfx"])
         dur = duration(d)

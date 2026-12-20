@@ -86,6 +86,21 @@ def validate(data, name: str) -> dict:
                 "role": _text(c.get("role"), f"cast[{i}].role", 120),
                 "personality": _text(c.get("personality"), f"cast[{i}].personality"),
                 "char": call, "look": _text(c.get("look"), f"cast[{i}].look", required=False)}
+        if c.get("voice") is not None:
+            v = _text(c.get("voice"), f"cast[{i}].voice", 60, required=False)
+            if v:
+                item["voice"] = v
+        if c.get("pitch") is not None:
+            pt = c.get("pitch")
+            if not isinstance(pt, (int, float)) or isinstance(pt, bool) or not -6.0 <= float(pt) <= 6.0:
+                raise ProjectError(f"cast[{i}].pitch phải trong -6..6 (semitones)")
+            item["pitch"] = round(float(pt), 2)
+        if c.get("color") is not None:
+            col = _text(c.get("color"), f"cast[{i}].color", 12, required=False)
+            if col:
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", col):
+                    raise ProjectError(f"cast[{i}].color phải là mã màu #RRGGBB")
+                item["color"] = col.upper()
         if c.get("three") is not None:
             item["three"] = _three(c["three"], i)
         out["cast"].append(item)
@@ -208,7 +223,7 @@ def block(b: dict, episode: int, who: str, engine: str = "blender", renderer: st
     """Đoạn dặn agent: who = WRITER | DIRECTOR | PUBLISHER; engine của project (DIRECTOR three.js dùng cast three);
     renderer "cine" (three.js Điện ảnh): cast là <CineActor style="roblox" …>."""
     cine = renderer == "cine"
-    cast = "\n".join(f"- {c['name']} ({c['role']}): {c['personality']}" for c in b["cast"])
+    cast = "\n".join(f"- {c['name']} ([{c['key'].upper()}], {c['role']}): {c['personality']}" for c in b["cast"])
     places = "\n".join(f"- {p['key']}: {p['name']} — {p['desc']}" for p in b["places"])
     gags = "\n".join(f"- {g}" for g in b["gags"]) or "- (none yet)"
     head = f"## Series \"{b['title']}\" — episode {episode}\n{b['premise']}\n"

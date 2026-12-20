@@ -2,6 +2,7 @@ services:
   app:
     build: .
     image: topic-video:dev
+    restart: unless-stopped
     ports:
       # Chỉ mở cho máy này; đổi APP_PORT nếu 8000 đang bị uvicorn chạy trực tiếp chiếm
       - "127.0.0.1:${APP_PORT:-8000}:8000"
