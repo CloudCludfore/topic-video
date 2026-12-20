@@ -33,11 +33,19 @@ Quay lại Blender cải thiện ánh sáng nhưng **không tự hết lỗi xuy
 Với nhịp 1 Short/ngày + 1 video dài/tuần, Blender làm video dài mất cả buổi tối cho riêng bước render, và mỗi lần sửa
 một shot lại tốn thêm chừng ấy.
 
+## Dựng thử bằng Blender (20/12)
+
+`docs/blender_test/living_room.py` dựng lại cảnh mẫu `cine_sample/s02_roblox.tsx` (Tũn + Mẹ trên sofa, nắng sáng) bằng
+Blender 5.3 / Cycles, dựng từ đầu vì bộ dựng Blender cũ (`robo-videos`: lib.py, build2.py, kit) không có trên GitHub.
+Trên máy cloud 4 nhân CPU, không GPU: 128 mẫu, 720×1280 hoặc 1280×720 mất ~135 s mỗi khung, tức Short 40 s
+(1200 khung) mất ~45 giờ. Trên RTX 3080 (`ROBO_BLENDER_GPU=1`) sẽ nhanh hơn nhiều nhưng chưa đo.
+Hình: ánh sáng dội mềm và ấm hơn, bóng tiếp xúc tự nhiên; nhân vật và chuyển động thì không khác vì dùng cùng toạ độ.
+
 ## Lộ trình đề xuất (sau khi PR QC được duyệt)
 
-1. **Đường đi tự tránh vật** (ưu tiên cao nhất cho lỗi xuyên): bộ dựng sẵn (Cine sets) đã biết vị trí sofa, bàn, hàng
+1. ✓ (PR chuyển động) **Đường đi tự tránh vật** (ưu tiên cao nhất cho lỗi xuyên): bộ dựng sẵn (Cine sets) đã biết vị trí sofa, bàn, hàng
    rào, bụi cây. Thêm hàm `route(from, to)` tìm đường vòng quanh chúng, agent chỉ ghi điểm đầu và điểm cuối.
-2. **Diễn xuất mềm hơn**: động tác ngồi xuống / đứng dậy, chân bám sàn khi đi (không trượt), đầu và tay trễ nhịp nhẹ
+2. ✓ một phần (PR chuyển động: ngồi/đứng, quay mượt, dồn trọng tâm) **Diễn xuất mềm hơn**: động tác ngồi xuống / đứng dậy, chân bám sàn khi đi (không trượt), đầu và tay trễ nhịp nhẹ
    theo thân, dồn trọng tâm khi đứng nói. Một lần sửa trong `motion.tsx` là áp cho mọi video.
 3. **Tay cầm đồ**: gắn đạo cụ vào tay có sẵn tư thế cầm (cốc, điện thoại, chậu hoa), để đồ không xuyên người/bàn.
 4. **Ánh sáng ngoài trời**: bản ngoài trời (CineYard) còn bệt sữa, thiếu tương phản; chỉnh look cho gần bản trong nhà.

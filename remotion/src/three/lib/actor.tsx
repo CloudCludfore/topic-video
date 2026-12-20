@@ -155,15 +155,15 @@ const seedOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0
 export const Actor = (a: ActorProps) => {
   const props = a;
   const scale = (props.scale ?? 1) * HEIGHT;
-  let live: { blink: boolean; mouth: number; lift: number; squash: number; talking: boolean } = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false };
+  let live: { blink: boolean; mouth: number; lift: number; squash: number; talking: boolean; seated: boolean } = { blink: false, mouth: 0, lift: 0, squash: 1, talking: false, seated: props.sit !== undefined };
   if (props.t !== undefined) {
     const at0: [number, number, number] = [props.at[0], props.at[1], props.at[2] ?? 0];
     const p = perform(props.t, {
       at: at0, rotz: props.rotz ?? 0, pose: props.pose ?? {}, acts: props.act ?? [], idle: props.idle !== false,
-      seed: props.seed ?? seedOf(props.look.shirt + props.look.hairColor), sitting: props.sit !== undefined, scale,
+      seed: props.seed ?? seedOf(props.look.shirt + props.look.hairColor), sitting: props.sit !== undefined, scale, sit: props.sit, seatDrop: 1.92,
     });
     a = { ...props, at: p.at, rotz: p.rotz, pose: p.pose };
-    live = { blink: p.blink, mouth: p.mouth, lift: p.lift, squash: p.squash, talking: p.talking };
+    live = { blink: p.blink, mouth: p.mouth, lift: p.lift, squash: p.squash, talking: p.talking, seated: p.seated };
   }
   const { pos, pose } = place(a, scale);
   const acc = a.acc ?? {};
@@ -211,7 +211,7 @@ export const Actor = (a: ActorProps) => {
       scale={scale}
       face={a.face}
       name={a.name}
-      sitting={a.sit !== undefined}
+      sitting={live.seated}
       talking={live.talking}
       blink={live.blink}
       mouth={live.mouth}

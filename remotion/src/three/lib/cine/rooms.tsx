@@ -6,6 +6,7 @@ import * as THREE from "three/webgpu";
 import { color, float, mix, mx_noise_float, positionWorld, sin, smoothstep, uv, vec3 } from "three/tsl";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { B, rng, type V3 } from "../kit";
+import type { Obstacle } from "../motion";
 import { LeafyTree, SkyDome, sunDir } from "../gpu";
 import { CINE_PALETTE as P, CINE_SUN, GLOW, pick, shade, wind as windAt, type CineHour } from "./style";
 import { cineMaterial, type CineMatKind } from "./materials";
@@ -74,6 +75,13 @@ export const CINE_LIVING = {
   curtainRod: CURTAIN_ROD,
   bounds: { x0: X0, x1: X1, y0: Y0, y1: Y1, h: H },
   cam: { p: [7.2, -8.4, 4.6] as V3, g: [-2.8, 1.3, 1.6] as V3, lens: 22 },
+  /** vật cản trên sàn (sofa, bàn trà, giá sách, chậu cây) cho walk {avoid} / route(): đi vòng, không xuyên đồ */
+  solids: [
+    { box: [SOFA.x - SOFA.w / 2, SOFA.y - SOFA.d / 2, SOFA.x + SOFA.w / 2, SOFA.y + SOFA.d / 2] },
+    { box: [-0.2 - 1.5, 3.4 - 0.8, -0.2 + 1.5, 3.4 + 0.8] },
+    { box: [-5.3 - 1.4, 7.5 - 0.6, -5.3 + 1.4, Y1] },
+    { at: [-6.7, 4.4], r: 0.8 },
+  ] as Obstacle[],
 };
 
 // ---------------- vỏ phòng ----------------

@@ -5,6 +5,17 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-20 — Chuyển động mềm hơn + đi vòng đồ vật (nhánh `feature/chuyen-dong-mem`); thử Blender trên máy cloud
+- `lib/motion.tsx`: `route(a, b, avoid, pad)` (đồ thị nhìn thấy + Dijkstra, bỏ vật chứa điểm đầu/cuối, cache), walk
+  `{avoid, pad}` tự vòng + bo góc; hướng mặt khi đi nhìn trước 0,6 (cua mượt); quay về hướng đi 0,22–0,55 s theo góc;
+  chồm/ngả khi bắt đầu/dừng đi; turn: đầu quay trước thân; talk: dồn trọng tâm nhẹ; act `sitDown {seat, back}` /
+  `standUp {back}` (lift giữa sàn và ghế theo `seatDrop` của từng kiểu nhân vật, chân gập, cúi lấy đà); `perform`
+  nhận `sit`, `seatDrop`, trả `seated` (Actor/CineActor dùng cho cờ sit của bước kiểm chồng hình).
+- `solids` cho CINE_LIVING / CINE_BEDROOM / CINE_KITCHEN / CINE_CLASSROOM / CINE_YARD (hộp/tròn trên sàn, lấy từ hằng số bộ dựng).
+- brief_common "Quality rules": walk dùng `avoid: CINE_<SET>.solids`, ngồi/đứng trong shot bằng sitDown/standUp.
+- `remotion/scripts/test_motion.mjs` (node, không cần trình duyệt): 149 kiểm tra. tsc sạch, test_pipeline 491 OK.
+- Thử Blender: `docs/blender_test/living_room.py` (bpy 5.3.1, Cycles CPU 4 nhân): ~135 s/khung ở 128 mẫu.
+
 ## 2026-12-20 — QC trước render full, luật chất lượng chung, thumbnail theo khổ (nhánh `feature/qc-chat-luong`)
 - Vì sao: video dài "Chậu hoa nhà bà Tư" mở 15 s chưa rõ sự kiện, cắt đầu, hàng rào/bụi che người nói, thumbnail 9:16
   cho video 16:9. Bước kiểm bố cục/chồng hình đã có nhưng chỉ chạy ở 3 khung mỗi shot, chỉ là gợi ý, auto bỏ qua.
