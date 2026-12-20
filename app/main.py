@@ -16,11 +16,14 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import (DEFAULT_TEMPLATE, OUTPUT_DIR, RENDERER, SHORT_MAX_IMAGES, SHORT_MAX_SEC, SHORT_METADATA,
-                     SHORT_MAX_UPLOAD_MB, VOICES)
+from .config import (DEFAULT_TEMPLATE, LONG_INPUT_DIR, LONG_MAX_UPLOAD_MB, OUTPUT_DIR, RENDERER, SHORT_MAX_IMAGES,
+                     SHORT_MAX_SEC, SHORT_METADATA, SHORT_MAX_UPLOAD_MB, VOICES)
+from .long_short import (VIDEO_EXTS, analyze_long, create_segment_shorts, is_long, long_info, save_long_info,
+                         validate_segments)
 from .render import audio_duration
 from .short import (ShortError, SubtitleMode, copy_upload, cues_from_json, draft_cues, is_short, parse_durations,
-                    plan_durations, prepare_short, render_short, short_info, short_stage, write_short_meta)
+                    plan_durations, prepare_short, render_short, restore_words, short_info, short_stage,
+                    write_short_meta)
 from .short_meta import MetaError
 from .transcribe import parse_keywords, whisper_available
 from .tts_vieneu import PREFIX as VIENEU_PREFIX, is_vieneu, vieneu_voices
@@ -80,6 +83,8 @@ class Job:
     thumb_variant: int = 0  # số lần đã tạo lại thumbnail, để mỗi lần ra kết quả khác
     short: bool = False  # Short từ audio + ảnh: không có kịch bản, thumbnail AI
     notice: str | None = None  # cảnh báo không làm hỏng job (vd không viết được tiêu đề/hashtag)
+    # "long" = video dài cắt thành nhiều Short; status thêm "segments" (chờ duyệt chỗ cắt) và "shorts" (đã tạo)
+    kind: str = ""
 
 
 JOBS: dict[str, Job] = {}
@@ -386,6 +391,7 @@ def submit_cues(job_id: str, req: ReviewedCues):
         cues = cues_from_json(req.cues, float(short_info(work_dir)["audio_sec"]))
     except ShortError as e:
         raise HTTPException(400, str(e))
+    restore_words(cues, draft_cues(work_dir))  # UI chỉ gửi giờ và chữ; mốc từng chữ cho karaoke lấy từ bản nháp
     job.status, job.progress, job.message, job.error = "running", 0.2, "Đang dựng video...", None
     threading.Thread(target=_short_render_worker, args=(job, work_dir, cues), daemon=True).start()
     return {"id": job.id}
@@ -401,6 +407,171 @@ def get_review_audio(job_id: str):
     path = work_dir / short_info(work_dir)["audio"]
     if not path.exists():
         raise HTTPException(404, "File không tồn tại")
+    return FileResponse(path)
+
+
+# ---- Cắt video dài thành nhiều Short ----
+
+def _long_worker(job: Job, work_dir: Path, video: Path, title: str, script: str, keywords: list[str],
+                 metadata: bool, sub_style: str) -> None:
+    with JOB_LOCK:
+        job.status = "running"
+        try:
+            analyze_long(work_dir, video, title, script, keywords, metadata, sub_style, _job_progress(job))
+            job.status, job.progress = "segments", 1.0
+            job.message = "Xem các đoạn, sửa mốc nếu cần, rồi bấm Tạo các Short"
+        except Exception as e:
+            job.status, job.error = "error", str(e)
+            job.message = "Có lỗi xảy ra"
+
+
+def _video_from_path(text: str) -> Path:
+    """Video lấy thẳng trên máy chạy app (khỏi tải lên), chỉ trong thư mục LONG_INPUT_DIR."""
+    if LONG_INPUT_DIR is None:
+        raise HTTPException(400, "Chưa bật lấy video theo đường dẫn (đặt LONG_INPUT_DIR trong .env)")
+    path = (LONG_INPUT_DIR / text.strip()).resolve()
+    if not path.is_relative_to(LONG_INPUT_DIR):
+        raise HTTPException(400, "Đường dẫn phải nằm trong thư mục LONG_INPUT_DIR")
+    if not path.is_file():
+        raise HTTPException(400, "Không thấy file video ở đường dẫn đó")
+    if path.suffix.lower() not in VIDEO_EXTS:
+        raise HTTPException(400, f"Video phải là {', '.join(sorted(VIDEO_EXTS))}")
+    return path
+
+
+@app.post("/api/long-shorts")
+def create_long_shorts(video: UploadFile | None = File(None), video_path: str = Form("", max_length=500),
+                       title: str = Form("", max_length=200), script: str = Form("", max_length=100_000),
+                       keywords: str = Form("", max_length=1000), metadata: bool = Form(SHORT_METADATA),
+                       sub_style: Literal["karaoke", "plain"] = Form("karaoke")):
+    """Cắt một video dài thành nhiều Short dọc 9:16. Bước 1 chỉ nghe và đề xuất chỗ cắt (job dừng ở "segments");
+    người dùng sửa rồi POST /api/jobs/{id}/segments để tạo các Short (mỗi Short chờ sửa phụ đề như Short thường).
+    script: lời gốc (thơ, kịch bản) để phụ đề đúng chữ; các phần cách nhau bằng dòng '---', mỗi phần một Short."""
+    if not whisper_available():
+        raise HTTPException(400, "Chưa cài faster-whisper nên không nghe video để tìm chỗ cắt được")
+    has_file = video is not None and bool(video.filename)
+    if has_file == bool(video_path.strip()):
+        raise HTTPException(400, "Chọn một file video hoặc nhập đường dẫn (một trong hai)")
+    job = Job(id=uuid.uuid4().hex[:12], topic=title.strip() or "Video dài cắt thành Short",
+              title=title.strip() or None, kind="long")
+    work_dir = OUTPUT_DIR / job.id
+    if has_file:
+        ext = _ext(video, VIDEO_EXTS, "Video")
+        work_dir.mkdir(parents=True)
+        src = work_dir / f"source{ext}"
+        try:
+            copy_upload(video.file, src, LONG_MAX_UPLOAD_MB << 20)
+        except ShortError as e:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            raise HTTPException(400, str(e))
+    else:
+        src = _video_from_path(video_path)
+        work_dir.mkdir(parents=True)
+    JOBS[job.id] = job
+    threading.Thread(target=_long_worker, args=(job, work_dir, src, title.strip(), script, parse_keywords(keywords),
+                                                metadata, sub_style), daemon=True).start()
+    return {"id": job.id}
+
+
+def _long_job(job_id: str) -> tuple[Job, Path, dict]:
+    job = _get(job_id)
+    work_dir = OUTPUT_DIR / job.id
+    if job.kind != "long" or not is_long(work_dir):
+        raise HTTPException(404, "Không phải job cắt video dài")
+    try:
+        return job, work_dir, long_info(work_dir)
+    except ShortError as e:
+        raise HTTPException(404, str(e))
+
+
+def _child_summary(child_id: str) -> dict:
+    try:
+        child = _get(child_id)
+    except HTTPException:
+        return {"id": child_id, "title": None, "status": "missing", "message": "Không còn thư mục"}
+    return {"id": child.id, "title": child.title, "status": child.status, "message": child.message,
+            "error": child.error}
+
+
+class SegmentList(BaseModel):
+    segments: list[dict] = Field(max_length=200)
+
+
+@app.get("/api/jobs/{job_id}/segments")
+def get_segments(job_id: str):
+    """Các đoạn đề xuất (hoặc đã tạo), báo cáo ghép lời, và trạng thái từng Short đã tạo."""
+    _job, _work_dir, info = _long_job(job_id)
+    return {"stage": info.get("stage"), "title": info.get("title"), "video_sec": info.get("video_sec"),
+            "segments": info.get("segments", []), "report": info.get("report", {}),
+            "has_script": info.get("has_script", False), "sub_style": info.get("sub_style"),
+            "children": [_child_summary(c) for c in info.get("children", [])]}
+
+
+def _segments_worker(job: Job, work_dir: Path, segments: list[dict]) -> None:
+    with JOB_LOCK:
+        job.status = "running"
+        try:
+            created = create_segment_shorts(work_dir, segments, OUTPUT_DIR, lambda: uuid.uuid4().hex[:12],
+                                            _job_progress(job))
+            for c in created:
+                JOBS[c["id"]] = Job(id=c["id"], topic=c["title"], title=c["title"], status="review", progress=0.2,
+                                    message="Xem và sửa phụ đề, rồi bấm Dựng video", short=True)
+            job.status, job.progress, job.message = "shorts", 1.0, f"Đã tạo {len(created)} Short, chờ sửa phụ đề"
+        except Exception as e:
+            job.status, job.error = "error", str(e)
+            job.message = "Có lỗi xảy ra"
+
+
+@app.post("/api/jobs/{job_id}/segments")
+def submit_segments(job_id: str, req: SegmentList):
+    """Các đoạn người dùng đã duyệt: mỗi đoạn thành một Short chờ sửa phụ đề."""
+    job, work_dir, info = _long_job(job_id)
+    if job.status != "segments" or info.get("stage") != "segments":
+        raise HTTPException(409, "Video này không ở bước duyệt chỗ cắt")
+    try:
+        segments = validate_segments(req.segments, float(info["video_sec"]))
+    except ShortError as e:
+        raise HTTPException(400, str(e))
+    job.status, job.progress, job.message, job.error = "running", 0.0, "Đang tách các đoạn...", None
+    threading.Thread(target=_segments_worker, args=(job, work_dir, segments), daemon=True).start()
+    return {"id": job.id}
+
+
+def _render_children_worker(children: list[tuple[Job, Path, list]]) -> None:
+    for child, child_dir, cues in children:
+        _short_render_worker(child, child_dir, cues)  # mỗi Short giữ JOB_LOCK riêng khi dựng
+
+
+@app.post("/api/jobs/{job_id}/render-all")
+def render_all(job_id: str):
+    """Dựng luôn mọi Short còn chờ sửa phụ đề, dùng phụ đề nháp (không sửa)."""
+    _job, _work_dir, info = _long_job(job_id)
+    todo = []
+    for cid in info.get("children", []):
+        try:
+            child, child_dir = _review_job(cid)
+        except HTTPException:
+            continue
+        try:
+            cues = cues_from_json(draft_cues(child_dir), float(short_info(child_dir)["audio_sec"]))
+        except ShortError as e:
+            raise HTTPException(400, f"Short {child.title or cid}: {e}")
+        restore_words(cues, draft_cues(child_dir))
+        child.status, child.progress, child.message, child.error = "queued", 0.2, "Đang chờ dựng...", None
+        todo.append((child, child_dir, cues))
+    if not todo:
+        raise HTTPException(409, "Không còn Short nào chờ dựng")
+    threading.Thread(target=_render_children_worker, args=(todo,), daemon=True).start()
+    return {"count": len(todo)}
+
+
+@app.get("/api/jobs/{job_id}/source")
+def get_long_source(job_id: str):
+    """Video gốc, để nghe thử từng đoạn khi duyệt chỗ cắt (trình duyệt tua bằng HTTP Range)."""
+    _job, _work_dir, info = _long_job(job_id)
+    path = Path(info["video"])
+    if not path.exists():
+        raise HTTPException(404, "Không còn video gốc")
     return FileResponse(path)
 
 
@@ -455,6 +626,18 @@ def _load_from_disk(job_id: str) -> Job | None:
     if not JOB_ID_RE.fullmatch(job_id):
         return None
     work_dir = OUTPUT_DIR / job_id
+    if is_long(work_dir):  # video dài cắt thành Short: dừng ở bước duyệt chỗ cắt hoặc đã tạo các Short
+        try:
+            info = long_info(work_dir)
+        except ShortError:
+            return None
+        stage, title = info.get("stage"), info.get("title") or None
+        if stage not in ("segments", "shorts"):  # server tắt giữa lúc Whisper đang nghe
+            return Job(id=job_id, topic=title or "Video dài", status="error", title=title, kind="long",
+                       error="Server đã khởi động lại khi đang nghe video; hãy tạo lại", message="Có lỗi xảy ra")
+        return Job(id=job_id, topic=title or "Video dài", status=stage, progress=1.0, title=title, kind="long",
+                   message="Xem các đoạn, sửa mốc nếu cần, rồi bấm Tạo các Short" if stage == "segments"
+                   else "Đã tạo các Short")
     if short_stage(work_dir) == "review":  # Short đang chờ sửa phụ đề (vd server vừa khởi động lại)
         title = short_info(work_dir).get("title") or None
         return Job(id=job_id, topic=title or "Short từ audio + ảnh", status="review", progress=0.2,

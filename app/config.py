@@ -98,6 +98,27 @@ SHORT_SUB_MARGIN_V = int(os.getenv("SHORT_SUB_MARGIN_V", "700"))
 SHORT_SUB_MARGIN_LR = int(os.getenv("SHORT_SUB_MARGIN_LR", "150"))
 # Claude viết tiêu đề, mô tả, hashtag cho Short từ lời nói (dùng cùng backend với kịch bản: SCRIPT_BACKEND)
 SHORT_METADATA = os.getenv("SHORT_METADATA", "1") != "0"
+# Kiểu phụ đề Short: "karaoke" (chữ to, tô vàng chữ đang đọc) hoặc "plain" (một màu như trước).
+# Short cắt từ video dài chọn kiểu ngay trên form, không theo biến này.
+SHORT_SUB_STYLE = os.getenv("SHORT_SUB_STYLE", "plain").strip().lower()
+# Phụ đề karaoke: chân dòng cách đáy khung 1920 px bấy nhiêu px (phần dưới hình chính,
+# trên vùng tên kênh và nút của YouTube Shorts); 2 dòng cao nhất tới khoảng y=1300
+SHORT_KARAOKE_MARGIN_V = int(os.getenv("SHORT_KARAOKE_MARGIN_V", "440"))
+# Một dòng karaoke tối đa bấy nhiêu chữ; dài hơn thì tách, ưu tiên ở dấu phẩy, để không quá 2 dòng
+SHORT_KARAOKE_MAX_WORDS = int(os.getenv("SHORT_KARAOKE_MAX_WORDS", "8"))
+
+# Cắt video dài thành nhiều Short (POST /api/long-shorts)
+LONG_MAX_SEC = float(os.getenv("LONG_MAX_SEC", str(3 * 3600)))
+LONG_MAX_UPLOAD_MB = int(os.getenv("LONG_MAX_UPLOAD_MB", "4096"))
+# Thư mục được lấy video theo đường dẫn, khỏi tải lên (khi app chạy trên chính máy chứa video); trống = tắt
+_long_dir = os.getenv("LONG_INPUT_DIR", "").strip()
+LONG_INPUT_DIR = Path(_long_dir).expanduser().resolve() if _long_dir else None
+# Tự chia theo khoảng lặng: mỗi Short dài ít nhất bấy nhiêu giây (và không quá SHORT_MAX_SEC)
+LONG_MIN_SEGMENT_SEC = float(os.getenv("LONG_MIN_SEGMENT_SEC", "20"))
+LONG_MAX_SEGMENTS = int(os.getenv("LONG_MAX_SEGMENTS", "60"))
+# Nghe lại vài giây quanh mỗi chỗ cắt để sửa mốc chữ đầu đoạn (Whisper chạy cả video hay dồn chữ đầu tiên sau
+# đoạn nhạc dài sát vào chữ trước). Mỗi chỗ cắt tốn thêm vài giây Whisper; đặt 0 để tắt.
+LONG_REFINE_BOUNDARIES = os.getenv("LONG_REFINE_BOUNDARIES", "1") != "0"
 
 # Giọng Edge TTS; giọng VieNeu (id 'vieneu:<tên>') lấy động từ /health của container
 VOICES = {
@@ -110,7 +131,12 @@ FONT_CANDIDATES = [
     Path("C:/Windows/Fonts/arial.ttf"),
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     Path("/Library/Fonts/Arial.ttf"),
+    Path("/System/Library/Fonts/Supplemental/Arial.ttf"),  # macOS để Arial ở đây, không ở /Library/Fonts
 ]
+# Font đi kèm repo (Inter ExtraBold, giấy phép OFL: assets/fonts/Inter-LICENSE.txt), luôn copy vào thư mục job
+# để phụ đề karaoke trông giống nhau trên Windows, Linux và Mac
+BUNDLED_FONTS_DIR = ROOT / "assets" / "fonts"
+KARAOKE_FONT = "Inter ExtraBold"
 
 # Màn hình Roblox Studio: runner trên Windows host (robo_runner/start.ps1) chạy Blender/ffmpeg cho robo-videos
 ROBO_RUNNER_URL = os.getenv("ROBO_RUNNER_URL", "http://127.0.0.1:8320")

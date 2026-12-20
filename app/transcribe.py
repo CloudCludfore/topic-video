@@ -47,6 +47,16 @@ def parse_srt(text: str) -> list[Cue]:
     return cues
 
 
+def speech_regions(audio: Path) -> list[tuple[float, float]]:
+    """Các khoảng có giọng nói (giây), theo bộ dò giọng Silero đi kèm faster-whisper (cùng bộ Whisper dùng khi
+    vad_filter=True). Không có faster-whisper thì trả về danh sách rỗng."""
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+    except ImportError:
+        return []
+    return [(t["start"] / 16000, t["end"] / 16000) for t in get_speech_timestamps(_decode_16k(audio), VadOptions())]
+
+
 def whisper_available() -> bool:
     try:
         import faster_whisper  # noqa: F401

@@ -219,6 +219,10 @@
   .cue-list button { font-family: var(--mono); font-size: .78rem; padding: 4px 8px; min-width: 0; }
   .cue-list input { margin: 0; }
   #review audio { width: 100%; margin-top: 10px; }
+  #seg-list li { grid-template-columns: auto 5.5rem 5.5rem minmax(0, 1fr) auto; }
+  #seg-list input[type=number] { font-family: var(--mono); font-size: .85rem; }
+  #seg-children li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #seg-warnings { color: #f5c26b; }
   .news-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 300px; overflow: auto; }
   .news-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
   .news-list input { margin-top: 4px; }
@@ -382,6 +386,57 @@
         </div>
       </div>
     </div>
+  </form>
+
+  <form class="card" id="long-form" aria-labelledby="long-heading">
+    <h2 id="long-heading">Cắt video dài thành Short</h2>
+    <p class="hint">Whisper nghe cả video một lần rồi đề xuất chỗ cắt. Bạn xem, nghe thử, sửa mốc, rồi mới tạo các Short.
+      Mỗi Short ra video dọc 1080×1920 (hình gốc ở giữa, nền mờ), tối đa 3 phút, sửa được phụ đề trước khi dựng.</p>
+    <div class="tv-form-grid">
+      <div class="tv-form-col">
+        <label for="long-video">Video (mp4, mov, mkv, webm)</label>
+        <input id="long-video" type="file" accept=".mp4,.mov,.mkv,.webm,.m4v,video/*">
+        <label for="long-path">Hoặc đường dẫn video trên máy chạy app (tùy chọn)</label>
+        <input id="long-path" maxlength="500" placeholder="Ví dụ: tho-thai-giao/tap-12.mp4">
+        <p class="hint">Chỉ dùng được khi đã đặt LONG_INPUT_DIR; đường dẫn tính từ thư mục đó. Đỡ phải tải file lớn lên.</p>
+        <label for="long-title">Tiêu đề (để tìm lại trong danh sách)</label>
+        <input id="long-title" maxlength="200">
+        <label for="long-keywords">Từ khoá cho Whisper (tùy chọn)</label>
+        <input id="long-keywords" maxlength="1000" placeholder="Tên riêng, tên bài, cách nhau bằng dấu phẩy">
+      </div>
+      <div class="tv-form-col">
+        <label for="long-script">Lời gốc (tùy chọn): thơ, kịch bản</label>
+        <textarea id="long-script" rows="8" maxlength="100000"
+          placeholder="Dán lời đúng để phụ đề đúng chữ. Mỗi phần cách nhau bằng một dòng chỉ có ---, mỗi phần thành một Short.&#10;Để trống thì máy tự chia ở các chỗ ngừng dài và dùng chữ Whisper nghe được."></textarea>
+        <label for="long-sub-style">Kiểu phụ đề</label>
+        <select id="long-sub-style">
+          <option value="karaoke">Karaoke: chữ to, tô vàng chữ đang đọc</option>
+          <option value="plain">Một màu (như Short thường)</option>
+        </select>
+        <label class="check" for="long-meta"><input id="long-meta" type="checkbox" checked>
+          Claude viết tiêu đề, mô tả, hashtag cho từng Short</label>
+        <div class="actions">
+          <button id="long-submit" type="submit">Nghe video và đề xuất chỗ cắt</button>
+        </div>
+      </div>
+    </div>
+  </form>
+
+  <form class="card" id="segments" hidden aria-labelledby="seg-heading">
+    <h2 id="seg-heading">Các đoạn sẽ cắt</h2>
+    <p class="hint" id="seg-summary"></p>
+    <ul class="hint" id="seg-warnings"></ul>
+    <audio id="seg-audio" controls preload="none" style="width:100%;margin-top:10px"></audio>
+    <ol class="cue-list" id="seg-list"></ol>
+    <div class="actions" id="seg-actions">
+      <button id="seg-add" type="button" class="secondary">Thêm đoạn</button>
+      <button id="seg-submit" type="submit">Tạo các Short</button>
+    </div>
+    <ol class="cue-list" id="seg-children"></ol>
+    <div class="actions" id="seg-render-wrap" hidden>
+      <button id="seg-render-all" type="button" class="secondary">Dựng tất cả, giữ phụ đề nháp</button>
+    </div>
+    <p class="hint" id="seg-msg" role="status" aria-live="polite"></p>
   </form>
 
   <form class="card" id="review" hidden aria-labelledby="review-heading">
@@ -564,7 +619,7 @@ $("news-load").onclick = () => loadNews(true);
 $("news-wrap").addEventListener("toggle", () => { if ($("news-wrap").open && !newsItems.length) loadNews(); });
 
 function setBusy(busy) {
-  for (const id of ["submit", "sb-btn", "sb-submit", "short-submit"]) $(id).disabled = busy;
+  for (const id of ["submit", "sb-btn", "sb-submit", "short-submit", "long-submit"]) $(id).disabled = busy;
 }
 
 function beginStatus(msg) {
@@ -588,6 +643,7 @@ function closeStoryboard() {
   $("storyboard").hidden = true;
   // Tạo video mới thì bỏ khung sửa phụ đề đang mở (Short đó vẫn chờ trong thư mục output)
   $("review").hidden = true; reviewJob = null; $("review-audio").pause();
+  $("segments").hidden = true; longJob = null; $("seg-audio").pause();
   $("template").disabled = false; $("style").disabled = false;
   document.querySelectorAll("#mix-wrap input").forEach(c => { c.disabled = false; });
 }
@@ -679,6 +735,137 @@ $("storyboard").addEventListener("submit", async (e) => {
   catch (err) { showError(err.message); }
 });
 
+// ---- Cắt video dài thành Short ----
+let longJob = null, segTimer = null;
+
+$("long-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = $("long-video").files[0], path = $("long-path").value.trim();
+  if (!file === !path) { showError("Chọn một file video hoặc nhập đường dẫn (một trong hai)"); return; }
+  closeStoryboard();
+  const fd = new FormData();
+  if (file) fd.append("video", file); else fd.append("video_path", path);
+  fd.append("title", $("long-title").value.trim());
+  fd.append("script", $("long-script").value);
+  fd.append("keywords", $("long-keywords").value.trim());
+  fd.append("sub_style", $("long-sub-style").value);
+  fd.append("metadata", $("long-meta").checked ? "true" : "false");
+  beginStatus(file ? "Đang tải video lên..." : "Đang mở video...");
+  try {
+    const res = await fetch("/api/long-shorts", { method: "POST", body: fd });
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))).detail;
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail) || res.statusText);
+    }
+    trackCreate((await res.json()).id);
+  } catch (err) { showError(err.message); }
+});
+
+function segRow(seg, i) {
+  const audio = $("seg-audio");
+  const play = el("button", { type: "button", className: "secondary", textContent: "▶" });
+  play.setAttribute("aria-label", `Nghe đoạn ${i + 1}`);
+  const start = el("input", { type: "number", step: "0.1", min: "0", value: seg.start, className: "seg-start" });
+  const end = el("input", { type: "number", step: "0.1", min: "0", value: seg.end, className: "seg-end" });
+  const title = el("input", { value: seg.title || "", maxLength: 200, className: "seg-title" });
+  start.setAttribute("aria-label", `Đoạn ${i + 1}: bắt đầu (giây)`);
+  end.setAttribute("aria-label", `Đoạn ${i + 1}: kết thúc (giây)`);
+  title.setAttribute("aria-label", `Đoạn ${i + 1}: tiêu đề`);
+  const del = el("button", { type: "button", className: "secondary", textContent: "Xoá" });
+  del.setAttribute("aria-label", `Xoá đoạn ${i + 1}`);
+  play.onclick = () => {
+    audio.currentTime = +start.value; audio.play().catch(() => {});
+    audio.ontimeupdate = () => { if (audio.currentTime >= +end.value) { audio.pause(); audio.ontimeupdate = null; } };
+  };
+  del.onclick = () => { li.remove(); segCount(); };
+  for (const inp of [start, end]) inp.oninput = segCount;
+  const li = el("li", {}, play, start, end, title, del);
+  return li;
+}
+
+function segCount() {
+  const rows = [...document.querySelectorAll("#seg-list li")];
+  const total = rows.reduce((s, li) => s + Math.max(0, +li.querySelector(".seg-end").value - +li.querySelector(".seg-start").value), 0);
+  const long = rows.filter(li => +li.querySelector(".seg-end").value - +li.querySelector(".seg-start").value > 180).length;
+  $("seg-msg").textContent = `${rows.length} đoạn, tổng ${fmtTime(total)}` + (long ? `. ${long} đoạn dài quá 3 phút, cần sửa.` : "");
+  $("seg-submit").disabled = !rows.length || long > 0;
+}
+
+async function showSegments(id, fromPoll = false) {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/segments`).catch(() => null);
+  if (!res || !res.ok) return fromPoll ? showError("Không tải được các đoạn") : null;
+  const data = await res.json();
+  const fresh = longJob !== id;
+  longJob = id;
+  if (fromPoll) { $("status").hidden = true; setBusy(false); }  // làm mới danh sách thì giữ khung tiến độ đang chạy
+  const editing = data.stage === "segments";
+  if (fresh) $("seg-audio").src = `/api/jobs/${encodeURIComponent(id)}/source`;
+  const r = data.report || {};
+  $("seg-summary").textContent = `Video dài ${fmtTime(data.video_sec)}. ` + (data.has_script
+    ? `Lời gốc: ${r.lines_from_script}/${r.script_lines} dòng tìm thấy trong video, phụ đề dùng đúng chữ của bạn ở các dòng đó.`
+    : "Không có lời gốc: chia ở các chỗ ngừng dài, phụ đề là chữ Whisper nghe được (nên sửa trước khi dựng).");
+  const warns = [...(r.warnings || []),
+    ...(r.lines_not_heard || []).slice(0, 10).map(l => `Không nghe thấy dòng: “${l}” (chỗ đó dùng chữ Whisper)`)];
+  $("seg-warnings").replaceChildren(...warns.map(w => el("li", { textContent: w })));
+  if (fresh || editing) {
+    $("seg-list").replaceChildren(...data.segments.map(segRow));
+    segCount();
+  }
+  $("seg-list").hidden = !editing; $("seg-actions").hidden = !editing;
+  document.querySelectorAll("#seg-list input, #seg-list button").forEach(n => { n.disabled = !editing; });
+  // Các Short đã tạo: sửa phụ đề từng cái, hoặc dựng tất cả với phụ đề nháp
+  const kids = data.children || [];
+  $("seg-children").replaceChildren(...kids.map(c => {
+    const label = { review: "chờ sửa phụ đề", queued: "chờ dựng", running: "đang dựng", done: "đã xong",
+                    error: `lỗi: ${c.error || ""}`, missing: "không còn" }[c.status] || c.message || c.status;
+    const name = el("span", { textContent: `${c.title || c.id} · ${label}` });
+    const act = c.status === "review"
+      ? el("button", { type: "button", className: "secondary", textContent: "Sửa phụ đề", onclick: () => showReview(c.id) })
+      : c.status === "done" ? el("a", { href: `#/outputs/${encodeURIComponent(c.id)}`, textContent: "Xem" }) : el("span");
+    return el("li", {}, name, act, el("span"));
+  }));
+  $("seg-render-wrap").hidden = !kids.some(c => c.status === "review");
+  if (!editing) $("seg-msg").textContent = kids.length ? `${kids.length} Short. Sửa phụ đề từng cái rồi dựng, hoặc dựng tất cả luôn.` : "";
+  $("segments").hidden = false;
+  clearTimeout(segTimer);
+  if (kids.some(c => c.status === "queued" || c.status === "running"))
+    segTimer = setTimeout(() => { if (longJob === id && !$("segments").hidden) showSegments(id); }, 3000);
+}
+
+$("seg-add").onclick = () => {
+  const rows = document.querySelectorAll("#seg-list li");
+  const last = rows.length ? +rows[rows.length - 1].querySelector(".seg-end").value : 0;
+  $("seg-list").append(segRow({ start: last, end: last + 30, title: "" }, rows.length));
+  segCount();
+};
+
+$("segments").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const segments = [...document.querySelectorAll("#seg-list li")].map(li => ({
+    start: +li.querySelector(".seg-start").value, end: +li.querySelector(".seg-end").value,
+    title: li.querySelector(".seg-title").value }));
+  $("seg-submit").disabled = true;
+  try {
+    const id = await post(`/api/jobs/${encodeURIComponent(longJob)}/segments`, { segments });
+    $("seg-audio").pause();
+    beginStatus("Đang tách các đoạn...");
+    trackCreate(id);
+  } catch (err) { $("seg-msg").textContent = `Lỗi: ${err.message}`; $("seg-submit").disabled = false; }
+});
+
+$("seg-render-all").onclick = async () => {
+  $("seg-render-all").disabled = true;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(longJob)}/render-all`, { method: "POST" });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    $("review").hidden = true;
+    $("seg-msg").textContent = `Đang dựng ${body.count} Short, lần lượt từng cái...`;
+    showSegments(longJob);
+  } catch (err) { $("seg-msg").textContent = `Lỗi: ${err.message}`; }
+  finally { $("seg-render-all").disabled = false; }
+};
+
 function setProgress(p, msg) {
   $("bar").style.width = Math.round(p * 100) + "%";
   $("barwrap").setAttribute("aria-valuenow", Math.round(p * 100));
@@ -701,6 +888,7 @@ async function poll(id, onDone) {
   if (!onCreateView()) return;
   setProgress(job.progress, job.message);
   if (job.status === "error") return showError(job.error);
+  if (job.kind === "long" && (job.status === "segments" || job.status === "shorts")) return showSegments(id, true);
   if (job.status === "review") return showReview(id);
   if (job.status !== "done") return setTimeout(() => poll(id, onDone), 1500);
   if (onDone) return onDone(job);
@@ -790,6 +978,7 @@ $("review").addEventListener("submit", async (e) => {
     $("review").hidden = true;
     beginStatus("Đang dựng video...");
     trackCreate(id);
+    if (longJob && !$("segments").hidden) showSegments(longJob);  // Short cắt từ video dài: cập nhật danh sách
   } catch (err) {
     $("review-msg").textContent = `Lỗi: ${err.message}`;
     $("review-submit").disabled = false;

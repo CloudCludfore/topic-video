@@ -307,6 +307,19 @@ Lần đầu dùng Whisper sẽ tải model từ huggingface.co (`small` khoản
 API: `POST /api/shorts` (multipart: `audio`, `images` nhiều file, `durations`, `subtitle_mode` = auto|srt|whisper|none, `title`, `subtitles`), trả `{id}` rồi theo dõi như job thường.
 Kiểm thử: `python -m unittest discover -s tests -t . -v` (không cần mạng, không cần Whisper).
 
+### Cắt video dài thành Short
+
+Mục **Cắt video dài thành Short** tách một video của bạn (tối đa 3 giờ) thành nhiều Short dọc 1080×1920:
+
+1. Chọn file video, hoặc gõ đường dẫn file nằm trong thư mục `LONG_INPUT_DIR` (video lớn không phải tải lên qua trình duyệt).
+2. Lời gốc (tùy chọn): dán chữ thơ hoặc kịch bản, mỗi phần cách nhau một dòng `---`. Mỗi phần thành một Short, phụ đề lấy đúng chữ lời gốc, Whisper chỉ cho biết từng chữ được đọc lúc nào. Không có lời gốc thì máy chia ở các khoảng lặng dài, mỗi đoạn 20 giây tới `SHORT_MAX_SEC`.
+3. Máy đề xuất các đoạn; bạn nghe thử, sửa mốc, xoá hay thêm đoạn rồi bấm **Tạo các Short**.
+4. Mỗi đoạn thành một Short bình thường chờ sửa phụ đề (dòng chữ Whisper không khớp lời gốc hiện ra để sửa), rồi **Dựng tất cả** hoặc dựng từng cái.
+
+Hình gốc nằm giữa khung, phần trên dưới là bản mờ của chính video; phụ đề karaoke (chữ đang đọc tô vàng) nằm ở phần dưới, ngoài vùng nút của YouTube. Âm thanh chuẩn -14 LUFS, nhỏ dần ở hai đầu mà không phủ chữ.
+Video 4 phút trên máy 4 nhân không GPU: nghe khoảng 1,5 phút, dựng 3 Short khoảng 1 phút.
+API: `POST /api/long-shorts` (multipart: `video` hoặc `video_path`, `title`, `script`, `keywords`, `metadata`, `sub_style` = karaoke|plain) → job dừng ở `segments`; `GET`/`POST /api/jobs/{id}/segments` (`{segments:[{start,end,title}]}`); `POST /api/jobs/{id}/render-all`; `GET /api/jobs/{id}/source` (video gốc để nghe thử).
+
 Phát âm từ khó (tên riêng, tiếng Anh) chỉnh trong `assets/pronunciations.json`.
 Nhạc có sẵn theo mood bỏ vào `assets/music/<epic|calm|tense|upbeat|lofi|dark>/`.
 Nhạc AI đã tạo được cache trong `assets/music/_generated/` theo prompt.
@@ -345,6 +358,10 @@ Các biến chính của app (`app/config.py`); xem thêm `.env.example`.
 | `SHORT_MAX_SEC` / `SHORT_MAX_IMAGES` / `SHORT_MAX_UPLOAD_MB` | `180` / `30` / `200` | Giới hạn của Short từ audio + ảnh |
 | `SHORT_ZOOM` | `0.06` | Zoom chậm trên mỗi ảnh của Short, `0` = đứng yên |
 | `WHISPER_MODEL` / `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` / `WHISPER_LANGUAGE` | `small` / `auto` / `default` / `vi` | Phụ đề tự động cho Short |
+| `SHORT_SUB_STYLE` | `plain` | Kiểu phụ đề mặc định của Short từ audio + ảnh: `plain` hoặc `karaoke` |
+| `LONG_INPUT_DIR` | trống | Thư mục được phép đọc video bằng đường dẫn (trống = chỉ nhận tải lên) |
+| `LONG_MAX_SEC` / `LONG_MAX_UPLOAD_MB` / `LONG_MAX_SEGMENTS` | `10800` / `4096` / `60` | Giới hạn của Cắt video dài |
+| `LONG_REFINE_BOUNDARIES` | `1` | Nghe lại vài giây quanh mỗi chỗ cắt để mốc đầu đoạn đúng hơn; `0` = tắt |
 | `ROBO_RUNNER_URL` / `ROBO_RUNNER_TOKEN` | `http://127.0.0.1:8320` | Robo runner |
 | `ROBO_MOUNT` | `/robo` | Nơi mount robo-videos trong container |
 | `APP_PORT` | `8000` | Cổng host của container app |

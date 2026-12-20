@@ -9,8 +9,8 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
-from .config import FONT_CANDIDATES, FPS, VIDEO_H, VIDEO_W
-from .tts import Cue
+from .config import BUNDLED_FONTS_DIR, FONT_CANDIDATES, FPS, KARAOKE_FONT, VIDEO_H, VIDEO_W
+from .tts import Cue, Word
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -67,11 +67,74 @@ def _ass_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
+def cue_words(cue: Cue) -> list[Word]:
+    """Từng chữ của dòng phụ đề kèm mốc. Dòng không có mốc từng chữ (SRT, hoặc chữ đã sửa khác số chữ)
+    thì chia đều thời gian của dòng cho các chữ."""
+    if cue.words and " ".join(w.text for w in cue.words) == cue.text:
+        return cue.words
+    texts = cue.text.split()
+    if not texts:
+        return []
+    step = (cue.end - cue.start) / len(texts)
+    return [Word(t, cue.start + i * step, cue.start + (i + 1) * step) for i, t in enumerate(texts)]
+
+
+def split_karaoke(words: list[Word], max_words: int) -> list[list[Word]]:
+    """Dòng dài chia thành đoạn ≤ max_words chữ để không quá 2 dòng trên màn hình.
+    Ưu tiên cắt sau dấu phẩy gần giữa nhất (mỗi bên ít nhất 2 chữ), rồi chia tiếp từng nửa nếu còn dài."""
+    if len(words) <= max_words:
+        return [words]
+    cut = math.ceil(len(words) / math.ceil(len(words) / max_words))
+    commas = [k + 1 for k, w in enumerate(words[:-1])
+              if w.text.endswith((",", ";", ".", "!", "?")) and 2 <= k + 1 <= len(words) - 2]
+    if commas:
+        cut = min(commas, key=lambda c: abs(c - len(words) / 2))
+    return split_karaoke(words[:cut], max_words) + split_karaoke(words[cut:], max_words)
+
+
+def _karaoke_events(cues: list[Cue], max_words: int) -> list[str]:
+    """Mỗi đoạn chữ là một dòng ASS; thẻ \\k làm chữ đổi màu đúng lúc được đọc.
+    Đoạn được giữ trên màn hình tới khi đoạn sau hiện nếu khoảng nghỉ dưới 0,6 giây (đỡ nháy)."""
+    chunks = [ch for c in cues for ch in split_karaoke(cue_words(c), max_words) if ch]
+    rows = []
+    for i, ch in enumerate(chunks):
+        a, b = ch[0].start, ch[-1].end
+        nxt = chunks[i + 1][0].start if i + 1 < len(chunks) else None
+        b = nxt if nxt is not None and 0 <= nxt - b < 0.6 else b + 0.4
+        parts = []
+        for k, w in enumerate(ch):
+            until = ch[k + 1].start if k + 1 < len(ch) else w.end
+            parts.append(f"{{\\k{max(int(round((until - w.start) * 100)), 1)}}}{_ass_escape(w.text)}")
+        rows.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(max(b, a + 0.1))},Default,,0,0,0,,{' '.join(parts)}")
+    return rows
+
+
 def write_ass(cues: list[Cue], path: Path, font_name: str = "Arial",
               size: tuple[int, int] = (VIDEO_W, VIDEO_H), margin_v: int | None = None,
-              margin_lr: int | None = None) -> None:
-    """margin_v: khoảng cách từ đáy khung tới dòng phụ đề dưới cùng (px); margin_lr: lề trái và phải."""
+              margin_lr: int | None = None, karaoke: bool = False, karaoke_max_words: int = 8) -> None:
+    """margin_v: khoảng cách từ đáy khung tới dòng phụ đề dưới cùng (px); margin_lr: lề trái và phải.
+    karaoke=True: chữ to đậm (font đi kèm repo), viền đen dày, chữ chưa đọc màu trắng, chữ đang và đã đọc
+    tô vàng theo mốc từng chữ."""
     w, h = size
+    if karaoke:
+        margin_v = 440 if margin_v is None else margin_v
+        margin_lr = 90 if margin_lr is None else margin_lr
+        header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {w}
+PlayResY: {h}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{KARAOKE_FONT},76,&H0000D4FF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,7,4,2,{margin_lr},{margin_lr},{margin_v},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+        path.write_text(header + "\n".join(_karaoke_events(cues, karaoke_max_words)) + "\n", encoding="utf-8")
+        return
     # Khung dọc: chữ to hơn và đặt cao hơn mép dưới để nút của YouTube Shorts không che
     font_size, outline, d_lr, d_v = (64, 4, 90, 420) if h > w else (40, 3, 80, 50)
     margin_v = d_v if margin_v is None else margin_v
@@ -167,6 +230,8 @@ def _stage_fonts(work: Path) -> None:
     font = next((p for p in FONT_CANDIDATES if p.exists()), None)
     if font:
         shutil.copy(font, fonts_dir / font.name)
+    for f in BUNDLED_FONTS_DIR.glob("*.[ot]tf"):  # font đi kèm repo (phụ đề karaoke)
+        shutil.copy(f, fonts_dir / f.name)
 
 
 def render_slideshow(stills: list[Path], durations: list[float], audio: Path, ass_file: Path | None,
@@ -209,6 +274,59 @@ def render_slideshow(stills: list[Path], durations: list[float], audio: Path, as
         "-filter_complex", ";".join([*chains, tail]),
         "-map", "[v]", "-map", f"{len(stills)}:a:0", *(["-af", audio_filter] if audio_filter else []),
         "-t", f"{total:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(fps),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
+        out.name,
+    ], cwd=work)
+
+
+def media_info(path: Path) -> dict:
+    """Đọc nhanh phần đầu file (không giải mã cả file): độ dài, có hình không, có tiếng không, cỡ khung."""
+    proc = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    err = proc.stderr
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", err)
+    size = re.search(r"Stream #[^\n]*Video:[^\n]*?\b(\d{2,5})x(\d{2,5})\b", err)
+    return {
+        "duration": int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None,
+        "has_video": bool(re.search(r"Stream #[^\n]*Video:", err)),
+        "has_audio": bool(re.search(r"Stream #[^\n]*Audio:", err)),
+        "width": int(size[1]) if size else None,
+        "height": int(size[2]) if size else None,
+    }
+
+
+def extract_audio(video: Path, start: float, duration: float, out: Path) -> None:
+    """Cắt riêng tiếng của một đoạn (AAC) để nghe lại khi sửa phụ đề và đo âm lượng trước khi dựng."""
+    run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video), "-vn", "-map", "0:a:0",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", out.name], cwd=out.parent)
+
+
+def render_clip(video: Path, start: float, duration: float, ass_file: Path | None, out: Path,
+                size: tuple[int, int], fps: int, audio_filter: str | None = None,
+                fade_in: float = 0.3, fade_out: float = 0.8) -> None:
+    """Một đoạn của video dài thành video dọc: hình gốc giữ nguyên tỉ lệ ở giữa khung, phần trống là bản mờ,
+    tối của chính hình đó (không cắt mất chữ hay người ở hai bên).
+    Âm thanh nhỏ dần ở đầu và cuối để chỗ cắt không bị giật, rồi qua audio_filter (vd loudnorm)."""
+    w, h = size
+    work = out.parent
+    # Làm mờ trên bản nhỏ (1/4) rồi phóng lên: nhanh hơn nhiều so với làm mờ ở 1080x1920
+    vf = (f"[0:v]split[a][b];[a]scale={w // 4}:{h // 4}:force_original_aspect_ratio=increase,"
+          f"crop={w // 4}:{h // 4},boxblur=8:2,scale={w}:{h},eq=brightness=-0.15[bg];"
+          f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];"
+          f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={fps}")
+    if ass_file is not None:
+        _stage_fonts(work)
+        vf += f",subtitles={ass_file.name}:fontsdir=fonts"
+    vf += ",format=yuv420p[v]"
+    af = [f"afade=t=in:d={fade_in:g}"] if fade_in > 0 else []
+    if fade_out > 0 and duration > fade_out + fade_in:
+        af.append(f"afade=t=out:st={duration - fade_out:.3f}:d={fade_out:g}")
+    if audio_filter:
+        af.append(audio_filter)
+    run_ffmpeg([
+        "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video),
+        "-filter_complex", vf, "-map", "[v]", "-map", "0:a:0", *(["-af", ",".join(af)] if af else []),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(fps),
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
         out.name,

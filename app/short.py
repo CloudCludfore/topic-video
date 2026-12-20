@@ -13,12 +13,13 @@ from typing import Callable, Literal
 
 from PIL import Image, ImageFilter, ImageOps
 
-from .config import (SHORT_FPS, SHORT_H, SHORT_LOUDNESS_LUFS, SHORT_SUB_MARGIN_LR, SHORT_SUB_MARGIN_V, SHORT_W,
-                     SHORT_ZOOM)
-from .render import audio_duration, loudnorm_filter, render_slideshow, run_ffmpeg, write_ass, write_srt
+from .config import (SHORT_FPS, SHORT_H, SHORT_KARAOKE_MARGIN_V, SHORT_KARAOKE_MAX_WORDS, SHORT_LOUDNESS_LUFS,
+                     SHORT_SUB_MARGIN_LR, SHORT_SUB_MARGIN_V, SHORT_SUB_STYLE, SHORT_W, SHORT_ZOOM)
+from .render import (audio_duration, loudnorm_filter, render_clip, render_slideshow, run_ffmpeg, write_ass,
+                     write_srt)
 from .short_meta import MetaError, ShortMeta, generate_meta, write_meta
 from .transcribe import SubtitleError, parse_srt, transcribe
-from .tts import Cue
+from .tts import Cue, Word
 
 log = logging.getLogger(__name__)
 
@@ -143,7 +144,34 @@ def short_stage(work_dir: Path) -> str | None:
 
 
 def cues_to_json(cues: list[Cue]) -> list[dict]:
-    return [{"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text} for c in cues]
+    """Mốc từng chữ (nếu có) được giữ lại để làm phụ đề karaoke sau khi duyệt."""
+    out = []
+    for c in cues:
+        item = {"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text}
+        if c.words:
+            item["words"] = [[w.text, round(w.start, 3), round(w.end, 3)] for w in c.words]
+        out.append(item)
+    return out
+
+
+def restore_words(cues: list[Cue], draft: list[dict]) -> list[Cue]:
+    """Gắn lại mốc từng chữ từ phụ đề nháp vào phụ đề người dùng đã sửa (UI chỉ gửi giờ và chữ).
+    Dòng giữ nguyên giờ: chữ không đổi thì lấy nguyên mốc; đổi chữ mà số chữ bằng nhau thì giữ mốc, thay chữ;
+    số chữ khác thì để trống (lúc dựng chia đều thời gian của dòng cho các chữ)."""
+    by_time = {(round(float(d["start"]), 3), round(float(d["end"]), 3)): d for d in draft
+               if isinstance(d, dict) and d.get("words") and "start" in d and "end" in d}
+    for c in cues:
+        d = by_time.get((round(c.start, 3), round(c.end, 3)))
+        if c.words or not d:
+            continue
+        try:
+            words = [Word(str(t), float(s), float(e)) for t, s, e in d["words"]]
+        except (TypeError, ValueError):
+            continue
+        texts = c.text.split()
+        if len(texts) == len(words):
+            c.words = [Word(t, w.start, w.end) for t, w in zip(texts, words)]
+    return cues
 
 
 def cues_from_json(items: list[dict], total: float) -> list[Cue]:
@@ -215,7 +243,7 @@ def render_short(work_dir: Path, cues: list[Cue] | None,
     info = _info(work_dir)
     total = float(info["audio_sec"])
     audio = work_dir / info["audio"]
-    stills = [work_dir / n for n in info["stills"]]
+    from_video = info.get("source") == "video"  # Short cắt từ video dài (long_short.py)
     title = info.get("title", "")
 
     ass = None
@@ -224,7 +252,11 @@ def render_short(work_dir: Path, cues: list[Cue] | None,
     if cues:
         write_srt(cues, work_dir / "subtitles.srt")
         ass = work_dir / "subtitles.ass"
-        write_ass(cues, ass, size=(SHORT_W, SHORT_H), margin_v=SHORT_SUB_MARGIN_V, margin_lr=SHORT_SUB_MARGIN_LR)
+        karaoke = info.get("sub_style", SHORT_SUB_STYLE) == "karaoke"
+        # Hình từ video dài nằm giữa khung (16:9 chiếm y≈656–1264), nên phụ đề đặt ở phần mờ phía dưới
+        margin_v = SHORT_KARAOKE_MARGIN_V if (karaoke or from_video) else SHORT_SUB_MARGIN_V
+        write_ass(cues, ass, size=(SHORT_W, SHORT_H), margin_v=margin_v, margin_lr=SHORT_SUB_MARGIN_LR,
+                  karaoke=karaoke, karaoke_max_words=SHORT_KARAOKE_MAX_WORDS)
 
     audio_filter = None
     if SHORT_LOUDNESS_LUFS is not None:
@@ -233,8 +265,18 @@ def render_short(work_dir: Path, cues: list[Cue] | None,
 
     progress(0.3, "Đang dựng video...")
     final = work_dir / "video.mp4"
-    render_slideshow(stills, info["durations"], audio, ass, final, (SHORT_W, SHORT_H), SHORT_FPS, SHORT_ZOOM,
-                     audio_filter=audio_filter)
+    if from_video:
+        video = Path(info["video"])
+        if not video.exists():
+            raise ShortError("Không còn thấy video gốc của Short này (thư mục video dài đã bị xoá?)")
+        start = float(info["clip"][0])
+        fade_in, fade_out = (info.get("fades") or [0.3, 0.8])[:2]
+        render_clip(video, start, total, ass, final, (SHORT_W, SHORT_H), SHORT_FPS, audio_filter=audio_filter,
+                    fade_in=float(fade_in), fade_out=float(fade_out))
+    else:
+        stills = [work_dir / n for n in info["stills"]]
+        render_slideshow(stills, info["durations"], audio, ass, final, (SHORT_W, SHORT_H), SHORT_FPS, SHORT_ZOOM,
+                         audio_filter=audio_filter)
 
     # Ảnh bìa cho danh sách video: khung hình ở giây thứ 0,5
     progress(0.9, "Tạo ảnh bìa...")
