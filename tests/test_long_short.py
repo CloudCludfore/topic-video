@@ -271,6 +271,17 @@ class TestRefineBoundaries(unittest.TestCase):
         self.assertEqual(ls.clip_fades(cues, 2.3), [0.1, 0.3])  # không phủ chữ đầu (0,1 s) và chữ cuối (2,0 s)
         self.assertEqual(ls.clip_fades(cues, 9.0), [0.1, 0.8])
 
+    def test_cut_wav_works_without_ffmpeg_on_path(self):
+        """Mac, image Docker không cài ffmpeg cho cả hệ thống: tách âm thanh phải dùng ffmpeg đi kèm imageio-ffmpeg."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            video = d / "long.mp4"
+            make_video(video, sec=4.0)
+            out = d / "w.wav"
+            with mock.patch.dict("os.environ", {"PATH": str(d)}):  # PATH không có ffmpeg nào
+                ls._cut_wav(video, 1.0, 2.0, out)
+            self.assertAlmostEqual(media_info(out)["duration"], 2.0, delta=0.05)
+
 
 class TestRenderFromVideo(unittest.TestCase):
     """Từ đầu tới cuối không qua web: nghe (giả) ─► đề xuất ─► tạo Short ─► dựng karaoke từ đoạn video."""

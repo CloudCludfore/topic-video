@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from .config import LONG_MAX_SEC, LONG_MAX_SEGMENTS, LONG_MIN_SEGMENT_SEC, LONG_REFINE_BOUNDARIES, SHORT_MAX_SEC
-from .render import extract_audio, media_info
+from .render import FFMPEG, extract_audio, media_info
 from .short import CUES_FILE, SHORT_FILE, ShortError
 from .transcribe import speech_regions, transcribe_words
 
@@ -423,7 +423,7 @@ def refine_windows(segs: list[dict], total: float) -> list[tuple[float, float]]:
 
 
 def _cut_wav(video: Path, start: float, duration: float, out: Path) -> None:
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i",
+    r = subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i",
                         str(video), "-vn", "-ac", "1", "-ar", "16000", str(out)], capture_output=True, text=True)
     if r.returncode != 0:
         raise ShortError(f"Không tách được âm thanh để nghe lại: {r.stderr[-300:]}")
