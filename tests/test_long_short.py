@@ -409,7 +409,8 @@ class TestLongApi(unittest.TestCase):
         self.assertIn("LONG_INPUT_DIR", res.json()["detail"])
         res = self.client.post("/api/long-shorts", files={"video": ("a.txt", b"x", "text/plain")})
         self.assertEqual(res.status_code, 400)
-        with mock.patch.object(self.main, "LONG_INPUT_DIR", Path(self.tmp.name)):
+        # config.py luôn resolve() LONG_INPUT_DIR; trên macOS thư mục tạm /var/... thực ra là /private/var/...
+        with mock.patch.object(self.main, "LONG_INPUT_DIR", Path(self.tmp.name).resolve()):
             res = self.client.post("/api/long-shorts", data={"video_path": "../../etc/passwd"})
             self.assertEqual(res.status_code, 400)
             res = self.client.post("/api/long-shorts", data={"video_path": "_src.mp4", "metadata": "false"})
