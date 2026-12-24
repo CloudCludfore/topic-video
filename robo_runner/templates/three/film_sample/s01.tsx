@@ -1,15 +1,13 @@
 // Mẫu renderer "film", loại 1 — bối cảnh nướng sẵn: một <FilmSet> + nhân vật, không thêm đèn/tường/sàn.
 // Mẹ đứng bếp quay ra nói, Con chạy từ cửa vào vẫy tay. (Chỉ mẫu định dạng, không dùng lại câu chuyện.)
-import { FilmSet, filmSpot, frameGroup, safeCam, type Shot } from "@robo3d";
+import { FilmSet, filmCam, filmSpot, type Shot } from "@robo3d";
 import { Dad, Kid } from "./cast";
-
-const ROOM = { ceil: 7.8, bounds: [-8.8, 8.6, -5.4, 2.6] as [number, number, number, number] }; // chép từ API3D.md
 
 const shot: Shot = {
   a: 0,
   b: 4,
-  // người lớn ở chỗ "bep_ga", trẻ dừng ở (-3.1, 0.3); camera luôn ở trong phòng
-  cam: safeCam(frameGroup([[-1.3, 2.2], [-3.1, 0.3]], { h: [4.9, 3.9], fill: 0.56, lens: 28, maxDist: 6.8, from: 15, push: 0.03 }), ROOM),
+  // người lớn ở chỗ "bep_ga", trẻ dừng ở (-3.1, 0.3); máy tự chọn góc gần nhất thấy cả hai mặt, ít trần/sàn trống
+  cam: filmCam("bep_viet", [{ at: [-1.3, 2.2], h: 4.9, rotz: -20 }, { at: [-3.1, 0.3], h: 3.9, rotz: 40 }], { from: 15 }),
   render: (t) => (
     <>
       {/* keyAt: ngực–mặt nhân vật chính của shot */}

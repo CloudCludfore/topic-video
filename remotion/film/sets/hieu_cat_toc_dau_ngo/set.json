@@ -1,0 +1,454 @@
+{
+ "title": "Hiệu cắt tóc đầu ngõ",
+ "about": "Hiệu cắt tóc nam nhỏ đầu ngõ Hà Nội, sáng nắng: cửa sắt xếp mở ra ngõ với dãy nhà ống đối diện, ghế cắt tóc da đỏ chân bơm trước bàn gương dài có tông đơ, kéo, chai keo xịt; giá khăn choàng, cột sọc đỏ xanh, bảng giá, áp phích kiểu tóc, ghế băng chờ, điều hoà, tóc vương trên sàn.",
+ "unit": 3,
+ "collection": "HIEU_CAT_TOC_DAU_NGO",
+ "prefix": {
+  "beam": "Tia_nang",
+  "dust": "Bui_nang",
+  "steam": "Hoi_nuoc"
+ },
+ "emis": [
+  "K_tuyp"
+ ],
+ "floorMat": "K_san",
+ "texScale": {
+  "K_tuong": 0.55,
+  "K_tran": 0.3,
+  "K_pho_0": 0.4,
+  "K_pho_dieu_hoa": 0.4,
+  "K_pho_duong": 0.4,
+  "K_pho_la": 0.4,
+  "K_pho_sat": 0.4,
+  "K_pho_mai": 0.4,
+  "K_pho_khung": 0.4,
+  "K_pho_3": 0.4,
+  "K_pho_kinh": 0.4,
+  "K_pho_1": 0.4,
+  "K_pho_2": 0.4
+ },
+ "bounds": [
+  [
+   -2.6,
+   -2.3,
+   0.0
+  ],
+  [
+   2.6,
+   2.2,
+   3.0
+  ]
+ ],
+ "area": [
+  "Cua_sang_0",
+  "Phu",
+  "Key_nguoi"
+ ],
+ "gloss": [
+  "Cua_sang_0",
+  "Key_nguoi"
+ ],
+ "sun": "Nang",
+ "baked": [
+  "Tuyp_guong",
+  "Am_phai"
+ ],
+ "pointOnPeople": [],
+ "sunNear": {
+  "c": [
+   -2.6,
+   -0.65,
+   1.275
+  ],
+  "r": 1.395,
+  "d": 4
+ },
+ "sunFar": {
+  "c": [
+   0.0,
+   -0.05,
+   1.5
+  ],
+  "r": 5.25,
+  "d": 9
+ },
+ "pano": [
+  0.0,
+  -0.25,
+  1.0
+ ],
+ "probes": {
+  "min": [
+   -2.3,
+   -2.05,
+   0.12
+  ],
+  "max": [
+   2.3,
+   1.8,
+   2.1
+  ],
+  "n": [
+   5,
+   5,
+   4
+  ]
+ },
+ "view": {
+  "min": [
+   -2.35,
+   -2.15,
+   0.2
+  ],
+  "max": [
+   2.35,
+   1.35,
+   2.75
+  ],
+  "n": [
+   4,
+   4,
+   2
+  ]
+ },
+ "key": {
+  "light": "Key_nguoi",
+  "target": [
+   -0.35,
+   0.9,
+   1.0
+  ]
+ },
+ "solids": [
+  {
+   "name": "bàn gương cắt tóc",
+   "min": [
+    -1.32,
+    1.73,
+    0.0
+   ],
+   "max": [
+    0.62,
+    2.2,
+    1.965
+   ]
+  },
+  {
+   "name": "ghế cắt tóc",
+   "min": [
+    -0.7,
+    0.748,
+    0.0
+   ],
+   "max": [
+    -0.01,
+    1.58,
+    1.355
+   ],
+   "dong": "ghe"
+  },
+  {
+   "name": "giá treo khăn",
+   "min": [
+    -2.502,
+    2.073,
+    0.98
+   ],
+   "max": [
+    -1.68,
+    2.2,
+    1.79
+   ]
+  },
+  {
+   "name": "ghế nhựa",
+   "min": [
+    -2.389,
+    1.661,
+    0.0
+   ],
+   "max": [
+    -2.001,
+    2.05,
+    0.36
+   ]
+  },
+  {
+   "name": "cột sọc cắt tóc",
+   "min": [
+    -2.6,
+    1.281,
+    1.63
+   ],
+   "max": [
+    -2.401,
+    1.419,
+    2.27
+   ]
+  },
+  {
+   "name": "tủ đồ",
+   "min": [
+    0.963,
+    1.753,
+    0.0
+   ],
+   "max": [
+    2.137,
+    2.2,
+    0.92
+   ]
+  },
+  {
+   "name": "chồng khăn",
+   "min": [
+    1.081,
+    1.834,
+    0.921
+   ],
+   "max": [
+    1.429,
+    2.14,
+    1.131
+   ]
+  },
+  {
+   "name": "phích nước",
+   "min": [
+    1.635,
+    1.935,
+    0.92
+   ],
+   "max": [
+    1.83,
+    2.105,
+    1.285
+   ]
+  },
+  {
+   "name": "ghế băng chờ",
+   "min": [
+    2.21,
+    -0.48,
+    0.0
+   ],
+   "max": [
+    2.57,
+    0.92,
+    0.88
+   ]
+  },
+  {
+   "name": "điều hoà",
+   "min": [
+    2.383,
+    -0.06,
+    2.268
+   ],
+   "max": [
+    2.6,
+    0.76,
+    2.577
+   ]
+  },
+  {
+   "name": "quạt cây",
+   "min": [
+    1.998,
+    1.138,
+    0.0
+   ],
+   "max": [
+    2.562,
+    1.702,
+    1.454
+   ]
+  },
+  {
+   "name": "thùng nước",
+   "min": [
+    2.117,
+    -1.37,
+    0.0
+   ],
+   "max": [
+    2.443,
+    -0.93,
+    0.232
+   ]
+  },
+  {
+   "name": "túi đi chợ",
+   "min": [
+    -2.38,
+    -2.168,
+    0.0
+   ],
+   "max": [
+    -1.896,
+    -1.707,
+    0.334
+   ]
+  },
+  {
+   "name": "quạt trần",
+   "min": [
+    0.553,
+    -0.361,
+    2.695
+   ],
+   "max": [
+    1.742,
+    0.774,
+    3.0
+   ]
+  }
+ ],
+ "movers": {
+  "ghe": {
+   "name": "ghế cắt tóc",
+   "at": [
+    -0.35,
+    1.12,
+    0.0
+   ],
+   "rotz": 180
+  }
+ },
+ "mirrors": {
+  "guong1": {
+   "name": "bàn gương cắt tóc",
+   "at": [
+    -0.35,
+    2.184,
+    1.45
+   ],
+   "n": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "w": 1.7,
+   "h": 0.94
+  }
+ },
+ "spots": {
+  "ghe": {
+   "at": [
+    -1.05,
+    3.36
+   ],
+   "rotz": 180,
+   "sit": 1.67,
+   "note": "Tí ngồi ghế cắt tóc, quay mặt vào gương (quay ra cửa: huong 90)"
+  },
+  "tho": {
+   "at": [
+    1.86,
+    2.34
+   ],
+   "rotz": -140,
+   "note": "bác Sáu đứng sau-phải ghế cắt tóc"
+  },
+  "giua": {
+   "at": [
+    0.15,
+    -1.65
+   ],
+   "rotz": 0,
+   "note": "giữa hiệu, đẹp nhất cho trung/cận cảnh"
+  },
+  "trai": {
+   "at": [
+    -3.45,
+    -1.35
+   ],
+   "rotz": 25,
+   "note": "bên trái gần cửa, nói chuyện với giua"
+  },
+  "phai": {
+   "at": [
+    3.6,
+    -1.8
+   ],
+   "rotz": -25,
+   "note": "bên phải, trước ghế băng"
+  },
+  "cua": {
+   "at": [
+    -6.15,
+    -2.25
+   ],
+   "rotz": 70,
+   "note": "ngưỡng cửa sắt ra ngõ (hàng xóm ghé nhìn vào)"
+  },
+  "ghe_cho": {
+   "at": [
+    7.17,
+    0.15
+   ],
+   "rotz": -90,
+   "sit": 1.32,
+   "note": "ngồi ghế băng chờ, quay vào giữa hiệu"
+  }
+ },
+ "cam": {
+  "x": [
+   -7.05,
+   7.05
+  ],
+  "y": [
+   -6.45,
+   4.05
+  ],
+  "z": [
+   0.6,
+   8.25
+  ],
+  "note": "máy quay phải ở trong phòng"
+ },
+ "goc": [
+  [
+   "ghe_guong",
+   [
+    -0.35,
+    -1.4,
+    1.45
+   ],
+   [
+    -0.35,
+    1.9,
+    1.15
+   ],
+   30
+  ],
+  [
+   "ra_ngo",
+   [
+    1.4,
+    -0.9,
+    1.45
+   ],
+   [
+    -2.6,
+    -0.6,
+    1.15
+   ],
+   28
+  ],
+  [
+   "tuong_phai",
+   [
+    -0.9,
+    -1.3,
+    1.5
+   ],
+   [
+    2.6,
+    0.5,
+    1.2
+   ],
+   30
+  ]
+ ]
+}

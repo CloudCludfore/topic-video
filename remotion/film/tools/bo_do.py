@@ -4,7 +4,7 @@ Bối cảnh mới chỉ cần sets/<tên>/canh.py có build(): gọi bat_dau(..
 xong() tự tính set.json (khung phòng, hộp bao đồ đạc, bản đồ bóng nắng, điểm đo sáng…), không phải viết tay.
 Vật liệu phải dùng Principled BSDF: màu, pháp tuyến, độ nhám được nướng ra ảnh. KHÔNG hỗ trợ kính trong suốt.
 """
-import bpy, bmesh, contextlib, json, math, random, numpy as np
+import bpy, bmesh, contextlib, json, math, random, re, numpy as np
 from mathutils import Vector as V, Matrix, Euler
 rnd=random.Random(3); COL=None; MAT={}
 def bat_dau(ten,seed=3):
@@ -505,6 +505,24 @@ def tam(name, w, h, mat, loc=(0, 0, 0), rot=(0, 0, 0)):
                smooth=False, uv=[(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
+def tam_guong(w, h, loc=(0, 0, 0), rot=(0, 0, 0), tron=False, name="Mat_guong"):
+    """MẶT GƯƠNG phản chiếu thật (cả phòng lẫn nhân vật): tấm phẳng w × h mét, mặt soi quay về -Y; tron=True: hình bầu dục. Chỉ là mặt kính: tự dựng
+    khung và lưng gương quanh nó, để mặt kính nhô trước lưng ít nhất 5 mm. Tối đa 3 mặt phẳng gương mỗi phòng; không dùng cho đồ cử động."""
+    if "guong_soi" not in MAT:
+        m, nt, o = new("guong_soi")
+        b = nd(nt, "ShaderNodeBsdfPrincipled")
+        for k, v in (("Base Color", (.88, .90, .885, 1)), ("Metallic", 1), ("Roughness", .02)):
+            b.inputs[k].default_value = v
+        nt.links.new(b.outputs[0], o.inputs[0])
+    if tron:
+        g = [(math.cos(2 * math.pi * i / 64) / 2, math.sin(2 * math.pi * i / 64) / 2) for i in range(64)]
+    else:
+        g = [(-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)]
+    o = obj(name, [(x * w, 0, z * h) for x, z in g], [tuple(range(len(g)))], "guong_soi", loc, rot, smooth=False, uv=[(x + .5, z + .5) for x, z in g])
+    o["guong"], o["co"] = 2 if tron else 1, [w, h]
+    return o
+
+
 def goi(name, kich, mat, loc=(0, 0, 0), rot=(0, 0, 0), vuong=5, n=9):
     """Khối mềm bo tròn (đệm, gối, vỏ nhựa, yên xe). kich = (dài, sâu, cao); vuong 2 = hình cầu dẹt … 10 = gần như hộp."""
     vs, fs = {}, []
@@ -548,7 +566,27 @@ def khoi(ten, loc=(0, 0, 0), yaw=0, chan=True, treo=False):
     moi = [o for o in COL.objects if o not in cu]
     for o in moi:
         o.matrix_basis = T @ o.matrix_basis
-    NHOM.append({"ten": ten, "objs": moi, "chan": chan, "treo": treo})
+    NHOM.append({"ten": ten, "objs": moi, "chan": chan, "treo": treo, "loc": tuple(loc), "yaw": yaw})
+
+
+@contextlib.contextmanager
+def dong(ma):
+    """Món đồ CỬ ĐỘNG được lúc quay (ghế xoay, xe đẩy, cánh cửa dựng quanh bản lề): bọc quanh đúng một lời gọi dựng đồ. ma = mã a-z0-9_.
+
+    with dong("ghe"): ghe_cat_toc((-.35, 1.12, 0), 180)
+    Trục xoay = điểm loc của món đồ. Shot cho nó xoay/dời bằng <FilmSet move={{ghe: {rotz: …}}} />. Đồ đứng yên thì đừng bọc (đẹp hơn: có ánh sáng dội nướng sẵn)."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,19}", ma) or any(g.get("dong") == ma for g in NHOM):
+        raise SystemExit(f"dong({ma!r}): mã phải là a-z, 0-9, _ và không trùng")
+    n = len(NHOM)
+    yield
+    moi = NHOM[n:]
+    if len(moi) != 1 or not moi[0]["objs"]:
+        raise SystemExit(f"dong({ma!r}) phải bọc đúng MỘT món đồ (một khoi), đang có {len(moi)}")
+    if any(o.get("guong") for o in moi[0]["objs"]):
+        raise SystemExit(f"dong({ma!r}): đồ cử động không được có tam_guong (gương phải đứng yên)")
+    moi[0]["dong"] = ma
+    for o in moi[0]["objs"]:
+        o["dong"] = ma
 
 
 # ---------------------------------------------------------------- kiến trúc
@@ -966,7 +1004,17 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
         a, b = hop_bao(g["objs"])
         a, b = np.maximum(a, (x0, y0, 0)), np.minimum(b, (x1, y1, h))
         if (b - a).min() > .004 and b[2] > .08:
-            solids.append({"name": g["ten"], "min": r3(a), "max": r3(b)})
+            solids.append({"name": g["ten"], "min": r3(a), "max": r3(b), **({"dong": g["dong"]} if g.get("dong") else {})})
+    mirrors = {}
+    bpy.context.view_layer.update()
+    for g in NHOM:
+        for o in g["objs"]:
+            if o.get("guong"):
+                M = o.matrix_world
+                mirrors[f"guong{len(mirrors) + 1}"] = {"name": g["ten"], "at": r3(M @ V((0, 0, 0))), "n": [round(float(x), 5) for x in (M.to_3x3() @ V((0, -1, 0))).normalized()],
+                                                      "w": round(o["co"][0], 3), "h": round(o["co"][1], 3)}
+    if lac := [o.name for o in COL.objects if o.get("guong") and not any(o in g["objs"] for g in NHOM)]:
+        raise SystemExit(f"tam_guong phải nằm trong một khoi(...): {lac}")
     may = may or {}
     cam = {k: [round(v * 3, 2) for v in may.get(k, d)] for k, d in (("x", (x0 + .25, x1 - .25)), ("y", (y0 + .15, y1 - .85)), ("z", (.2, h - .25)))}
     c = DEN["sun_cua"]
@@ -988,6 +1036,8 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
         "probes": {"min": r3((x0 + .3, y0 + .25, .12)), "max": r3((x1 - .3, y1 - .4, min(2.1, h - .4))), "n": n},
         "view": {"min": [round(cam[k][0] / 3, 2) for k in "xyz"], "max": [round(cam[k][1] / 3, 2) for k in "xyz"], "n": [4, 4, 2]},
         "key": DEN["key"], "solids": solids,
+        "movers": {g["dong"]: {"name": g["ten"], "at": r3(g["loc"]), "rotz": g["yaw"]} for g in NHOM if g.get("dong")},
+        **({"mirrors": mirrors} if mirrors else {}),
         "spots": {k: {"at": [round(v["at"][0] * 3, 2), round(v["at"][1] * 3, 2)], "rotz": v["huong"], **({"sit": round(v["ngoi"] * 3, 2)} if v["ngoi"] else {}), "note": v["ghi"]}
                   for k, v in cho.items()},
         "cam": {**cam, "note": ghi_may or "máy quay phải ở trong phòng"},

@@ -5,13 +5,36 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-24 — Gương thật + bớt khung trống cho chế độ Phim
+- Gương: `tam_guong` (bo_do.py) → `guong.{v,i}.bin` → `renderer.ts` vẽ phòng và nhân vật soi qua gương. Chỉ phòng có gương mới phải nướng lại. `ban_guong_cat_toc` trong kho đã đổi sang gương thật, `ve_guong` (tranh giả gương) đã bỏ; bản cũ ở `output/robo/lan_dau_tu_di_cat_toc/truoc_guong/`.
+- Khung hình: `filmCam` tự tìm góc máy; QC có thêm "khung trống" (nặng: > 52%, hoặc > 45% mà người lớn nhất cao dưới 42% khung) và "khung hơi trống" (nhẹ: > 45%). Shot nào cũng phải thấy mặt: "không thấy mặt" (nặng), "ít thấy mặt" (nhẹ).
+- Quy trình tự chạy: shot không biên dịch được thì giao lại agent kèm lỗi, không dừng ở bước duyệt nữa (`_to_fix`). Nút "Giao agent sửa lỗi QC" trên web trước bị 404, đã sửa (`app/robo.py`).
+- Chạy lại `lan_dau_tu_di_cat_toc` trên web từ bước đạo diễn, không sửa tay shot nào: khung trống nhiều nhất 46% (bản 2: 60%), render full 7,5 phút (bản 2: 6,9; góc máy khác nhau nên chỉ so được cả video). QC cuối còn 1 lỗi nặng: khung đầu s01 đầu Tí sát mép trái và tay che một phần; 11 lỗi nhẹ, phần lớn là ghế che người. Giữa chừng Claude có dừng render full, thêm luật khung trống mới rồi cho kiểm lại từ bước test (đặt lại trạng thái trong `pipeline.json`). Bản 2 cất ở `output/robo/lan_dau_tu_di_cat_toc/ban_2/`.
+- Giới hạn: khung dọc không đủ chỗ cho hai người cùng bóng trong gương; shot soi gương nên có một nhân vật chính.
+- Bước kiểm: mặt thấy trong gương được tính là thấy; trong phòng nướng sẵn, hai người lệch lớp trước–sau chỉ bị báo khi chồng trên 60% (trước 30%).
+- Hướng dẫn agent: `sets_film.md`, `skills_three_film.md`, khối Phim trong `pipeline.py`, danh sách "Mirrors" trong API3D.md.
+
+## 2026-12-24 — Kho đồ dùng chung + chống trùng cho bước dựng bối cảnh
+- `robo_runner/film_kho.py` (tách món, so trùng, cất), `remotion/film/tools/{do_mon,kho_do}.py`, kho ở `remotion/film/kho/` (đang có 12 món từ phòng khách). Chi tiết: `remotion/film/README.md`.
+- `film_sets.plan` chặn phòng mới giống phòng cũ ≥ 70% loại đồ nếu không nêu lý do; bước nướng gọi `build-many … --kho <project>` để cất đồ; màn duyệt hiện danh sách.
+- Agent SETS chạy bằng Gemini (agy) trước đây luôn hỏng vì không được đọc bộ đồ nghề ngoài project; nay có quyền chỉ đọc cho đúng chỗ đó (`AGENT_AGY_ALLOW`).
+- Số điện thoại trên tem/biển luôn viết `xxx-xxx` (đã sửa phòng khách và nướng lại).
+- Màn hình **Kho** (nút cạnh Series trong Robo Videos, chỉ xem): `GET /kho`, `GET /kho/{mon|phong}/{tên}.jpg`, `film_kho.tong_quan`, `paintKho` trong `robo.js`. Cần khởi động lại runner mới có dữ liệu.
+- Thử Gemini 4 Neon (xhigh, qua agy) dựng `quan_ca_phe_tap_the`: 1 lượt ~23 phút, 3 vòng tự sửa, 0 lỗi ở bản cuối, nướng ~6,5 phút. So sánh: `robo-videos/ca_phe_neon_thu/so_sanh_boi_canh.jpg`, `thu_ca_phe.mp4`. Đã cài vào `film/sets`; kho thêm 21 món.
+- `film_kho.tach` đi theo cả vật liệu gom trong hàm riêng (`vat_lieu_quan()`), tạo trong vòng lặp hay tên ghép chuỗi; món dựng theo toạ độ của phòng (không quanh gốc) thì không cất.
+- Chạy thử trọn một video chế độ Phim, kịch bản → mp4, không sửa nội dung bằng tay: `robo-videos/lan_dau_tu_di_cat_toc` (32,6 s, bối cảnh mới `hieu_cat_toc_dau_ngo`). Mọi agent chạy Opus 5.5, không lần nào sang Gemini. Khoảng 1 giờ 55 phút: bối cảnh 44, nướng 6,5, đạo diễn 9, cảnh 21 + vòng sửa QC 21, render 7. Agent SETS bị ngắt trước bước chọn đồ cho kho (do tiến trình thử của Claude thoát), nên không có `kho_chon.json`; bước nướng vẫn tự cất 12 món "mới" theo máy so, chưa ai xem lại (kho giờ 45 món).
+- Lỗi quy trình lộ ra ở lượt đó. ĐÃ sửa: (1) đồ nướng đứng yên nên `Ti` xoay mà ghế không xoay: nay có `with dong("ghe")` trong `canh.py` + `<FilmSet move={{ ghe: { rotz } }} />` (lưới, vân riêng, sáng dội từ lưới điểm đo); (2) hộp va chạm bọc cả người ngồi làm QC báo nhầm: nay bước nướng `hop` cho mỗi món nhiều hộp sát hình; (3) QC không thấy tay/chân xuyên áo: thêm hai loại nặng "lòi khỏi áo", "đồ xuyên người ngồi" (`pierced()` trong `Engine.tsx`). (4) gương mờ, không phản chiếu và (5) khung trống: sửa sau, xem mục "Gương thật + bớt khung trống".
+- Khăn choàng cắt tóc là đồ mặc mô phỏng vải (`tools/khan.py` → `mac/khan_cat_toc/`, `lib/wear.tsx`, `acc.barberCape`), chỉ chạy ở renderer film và khi nhân vật ngồi. `canh.py` của tiệm cắt tóc do Claude sửa tay một dòng (bọc ghế bằng `dong`), rồi nướng lại.
+- Kiểm trên shot cũ của video cắt tóc: báo nhầm ở s02 hết, bắt đúng 9 shot lỗi; 7 chỗ ngồi của 4 bối cảnh không báo nhầm.
+- Chạy lại video đó từ bước đạo diễn (kịch bản, giọng, phòng giữ nguyên), không sửa tay shot nào: khoảng 43 phút, vòng sửa QC 4 phút (trước 21), 0 lỗi nặng, 2 nhẹ. Bản cũ cất ở `output/robo/lan_dau_tu_di_cat_toc/ban_1/`. Còn thấy: tay/người bác Sáu chạm vào khăn ở vài shot (QC chưa kiểm người này với khăn của người kia), khăn bay sát ống kính ~0,3 s lúc tung.
+- test_pipeline: 589 kiểm tra OK. Agent thật chưa tự viết `kho_chon.json` lần nào (quán cà phê của Gemini Neon do Claude chọn hộ).
+
 ## 2026-12-24 — Bước "Dựng bối cảnh" cho chế độ Phim (Hà Nội ngày nay)
 - Quy trình `three_film` có thêm ba bước sau giọng: `sets` (agent SETS, Opus 5.5 qua cliproxy, đọc kịch bản → `sets.json`, dùng lại kho hoặc dựng tối đa 2 phòng mới trong `<project>/sets/<tên>/canh.py`), `approve_sets` (user xem ảnh: Duyệt / Giao agent sửa kèm góp ý / Bỏ), `bake` (chép vào `remotion/film/sets/`, nướng ~5 phút). Không cần phòng mới thì đi thẳng tới DIRECTOR. Engine khác không thấy các bước này.
 - Mã: `pipeline.py` (`_run_sets`, `_accept_sets`, `approve_sets`, `revise_sets`, `_run_bake`, `_sets_block`), `jobs.start_bake`, `film_sets.py` (`xem`, `plan`, `install`, `api_text`), brief `templates/sets_film.md`, mẫu `templates/film_canh/canh_mau.py`, đồ nghề `remotion/film/tools/{bo_do,ha_noi,xem}.py`. Căn bếp dùng chung `bo_do.py`, hình học/vật liệu/đèn trùng khít bản cũ.
 - Ảnh nháp chỉ có giá trị với đúng bản mã đã render (hash). Lỗi kiểm tự động (người đâm vào đồ, đồ lơ lửng, sàn không phẳng, quá 5 đèn lớn, lọt khoảng trống…) thì tự giao lại agent tối đa 2 lần rồi mới dừng.
 - Đã chạy thật: project `phong_khach_hn_thu`. Agent dựng 13,5 phút + một vòng sửa theo góp ý; nướng ra `phong_khach_nha_ong` (295 MB); clip thử 3 shot 8 s `thu_phong_khach.mp4` (241 khung, 2 phút, three.js).
-- Chưa làm: chạy trọn WRITER → DIRECTOR → agent cảnh → mp4 với bước này. Chỉ phòng trong nhà; chưa có kính trong suốt, gương, ngoài trời. Phải khởi động lại runner (`robo_runner/start.ps1`) và app web để nhận code mới.
-- Lỗi cũ thấy khi làm, chưa sửa: nút "Giao agent sửa lỗi QC" gọi `pipeline/qc_fix` nhưng `app/robo.py` không cho đường đó đi qua nên báo 404.
+- Chưa làm: chạy trọn WRITER → DIRECTOR → agent cảnh → mp4 với bước này. Chỉ phòng trong nhà; chưa có kính trong suốt, ngoài trời. Phải khởi động lại runner (`robo_runner/start.ps1`) và app web để nhận code mới.
 
 ## 2026-12-24 — Renderer mới "three.js Phim" (`renderer: "film"`)
 - Lựa chọn thứ tư ở form (`three_film`). Blender dựng và nướng sẵn bối cảnh một lần, mọi shot render bằng three.js: bóng mềm, ánh sáng dội, xoá phông, nhoè chuyển động, màu AgX. Agent vẫn viết `three/sNN.tsx` với `<Actor>` như cũ, chỉ thêm `<FilmSet name="bep_viet" keyAt={…} />`.

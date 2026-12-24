@@ -11,6 +11,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { B, R, lerp, smooth } from "./lib/kit";
+import { seenInMirror } from "./lib/film";
 import type { Cam, Shot } from "./lib/shot";
 import { camPose, isCine, toThree } from "./lib/cine/camera";
 
@@ -227,9 +228,36 @@ const Quality = () => {
 // ---------- kiểm chồng hình (chỉ khi render thử: inputProps.check) ----------
 // Người = trụ đứng (bán kính thân), đồ vật rắn (userData.robo.kind "solid") = hộp bao. In "ROBO_CHECK sNN t=…: …"
 // cho renderer gom lại. Toạ độ in ra theo Blender (x, y).
+/** Phần khung (0–1) chỉ có trần trơn / sàn trơn: lưới 12 × 20 tia, tia nào tới trần hay sàn của bối cảnh nướng sẵn mà không gặp người, đồ vật. */
+const bare = (scene: THREE.Scene, camera: THREE.Camera): [number, number] | null => {
+  const film = (window as unknown as { __roboFilm?: { sets: Record<string, { bounds: [number[], number[]]; unit: number }> } }).__roboFilm;
+  let set = "";
+  scene.traverse((o) => void (set ||= o.userData?.filmSet ?? ""));
+  const c = film?.sets[set];
+  if (!c) return null;
+  const [lo, hi] = c.bounds.map((b) => new THREE.Vector3(b[0] * c.unit, b[2] * c.unit, -b[1] * c.unit));
+  const room = { x: [lo.x, hi.x], y: [lo.y, hi.y], z: [hi.z, lo.z] };
+  const rc = new THREE.Raycaster();
+  const N = [12, 20];
+  let tran = 0, san = 0;
+  for (let i = 0; i < N[0]; i++)
+    for (let j = 0; j < N[1]; j++) {
+      rc.setFromCamera(new THREE.Vector2(((i + 0.5) / N[0]) * 2 - 1, ((j + 0.5) / N[1]) * 2 - 1), camera);
+      const { origin: o, direction: d } = rc.ray;
+      const to = (k: "x" | "y" | "z") => (d[k] === 0 ? Infinity : (room[k][d[k] > 0 ? 1 : 0] - o[k]) / d[k]);
+      const flat = to("y");
+      if (flat <= 0 || flat > Math.min(to("x"), to("z"))) continue; // tia gặp tường hoặc ra cửa
+      rc.near = 0.01;
+      rc.far = flat - 0.06;
+      if (rc.intersectObjects(scene.children, true).some(opaqueHit)) continue;
+      if (d.y > 0) tran++;
+      else san++;
+    }
+  return [tran / (N[0] * N[1]), san / (N[0] * N[1])];
+};
 type ActorBox = { name: string; sit: boolean; x: number; z: number; y0: number; y1: number; r: number };
 const fmt = (n: number) => n.toFixed(2);
-const Checker = ({ id, t }: { id: string; t: number }) => {
+const Checker = ({ id, t, wide }: { id: string; t: number; wide?: boolean }) => {
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   useLayoutEffect(() => {
@@ -286,6 +314,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
         if (depth > 0.2) out.push(`${a.name} ${at(a)} đứng xuyên vào ${name} (hộp x ${fmt(box.min.x)}…${fmt(box.max.x)}, y ${fmt(-box.max.z)}…${fmt(-box.min.z)}) — sâu ${fmt(depth)}`);
       }
     }
+    out.push(...pierced(scene));
     const c = camera.position;
     for (const a of actors) {
       if (Math.hypot(c.x - a.x, c.z - a.z) < a.r && c.y > a.y0 && c.y < a.y1) out.push(`camera nằm trong người ${a.name}`);
@@ -328,13 +357,103 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
     }
     for (const m of out) console.log(`ROBO_CHECK ${id} t=${t.toFixed(2)}: ${m}`);
     try {
-      for (const m of framing(scene, camera, t)) console.log(`ROBO_FRAME ${id} t=${t.toFixed(2)}: ${m}`);
+      const b = bare(scene, camera);
+      if (b) console.log(`ROBO_BARE ${id} t=${t.toFixed(2)}: ${b.map((x) => x.toFixed(3)).join(" ")}${wide ? " wide" : ""}`);
+      const mat = (a: number, n: number, h: number) => console.log(`ROBO_FACE ${id} t=${t.toFixed(2)}: ${a} ${n} ${h.toFixed(2)}`);
+      for (const m of framing(scene, camera, t, mat)) console.log(`ROBO_FRAME ${id} t=${t.toFixed(2)}: ${m}`);
     } catch {
       // kiểm bố cục chỉ là gợi ý: lỗi ở đây không được làm hỏng render thử
     }
   });
   return null;
 };
+
+// ---------- người ngồi bị đồ đạc đâm xuyên, tay chân lòi khỏi áo khoác/khăn choàng ----------
+// Tính trong hệ của nhân vật (hông y=2, vai ±1.5 y=3.95, cổ y=4; xem lib/Roblox.tsx) bằng tia bắn vào hình thật.
+const segHits = (rc: THREE.Raycaster, a: THREE.Vector3, b: THREE.Vector3, m: THREE.Object3D[]) => {
+  const d = b.clone().sub(a);
+  rc.near = 0;
+  rc.far = d.length();
+  rc.set(a, d.normalize());
+  return rc.intersectObjects(m, false).filter((h) => (h.object as THREE.Mesh).isMesh);
+};
+const twoSided = <T,>(m: THREE.Mesh, f: () => T): T => {
+  // vải một mặt vẫn phải trúng tia từ cả hai phía
+  const mats = (Array.isArray(m.material) ? m.material : [m.material]).filter(Boolean);
+  const old = mats.map((x) => x.side);
+  mats.forEach((x) => (x.side = THREE.DoubleSide));
+  try {
+    return f();
+  } finally {
+    mats.forEach((x, i) => (x.side = old[i]));
+  }
+};
+function pierced(scene: THREE.Scene): string[] {
+  const out: string[] = [];
+  const rc = new THREE.Raycaster();
+  const actors: THREE.Object3D[] = [];
+  const solids: { name: string; meshes: THREE.Mesh[] }[] = [];
+  const loose: THREE.Mesh[] = []; // đạo cụ, quần áo tự dựng: không thuộc thân nhân vật, không phải đồ đạc
+  const walk = (o: THREE.Object3D, inActor: boolean, solid: { name: string; meshes: THREE.Mesh[] } | null) => {
+    if (!o.visible) return;
+    const r = o.userData?.robo;
+    if (r?.kind === "actor") actors.push(o), (inActor = true);
+    if (r?.kind === "solid") solids.push((solid = { name: r.name, meshes: [] }));
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.geometry?.attributes?.position && !(m as unknown as THREE.InstancedMesh).isInstancedMesh) {
+      if (solid) solid.meshes.push(m);
+      else if (!inActor) loose.push(m);
+    }
+    for (const c of o.children) walk(c, inActor, solid);
+  };
+  walk(scene, false, null);
+  for (const A of actors) {
+    const r = A.userData.robo;
+    const root = A.children[0] ?? A; // nhóm nâng/nhún
+    const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(root.matrixWorld);
+    // người ngồi: đường ngang qua ngực, lùi vào trong thân, không được chạm món đồ nào
+    if (r.sit) {
+      for (const s of solids) {
+        let n = 0;
+        for (const y of [2.6, 3.0, 3.4])
+          for (const z of [-0.12, 0.1, 0.3]) {
+            const L = segHits(rc, at(-0.8, y, z), at(0.8, y, z), s.meshes).length;
+            const D = Math.abs(z - 0.1) < 0.01 ? 0 : segHits(rc, at(z * 2, y, -0.25), at(z * 2, y, 0.4), s.meshes).length;
+            if (L || D) n++;
+          }
+        if (n >= 3) out.push(`${r.name} đang ngồi mà ${s.name} đâm xuyên qua người → ghế và người phải cùng hướng: đồ cử động thì truyền cùng một góc cho cả hai (<FilmSet move={{ … rotz: deg }} /> và rotz={deg}); đồ cố định thì người giữ đúng rotz của chỗ ngồi`);
+      }
+    }
+    // khối bọc quanh thân (áo choàng, khăn, chăn quấn…) = từ giữa ngực bắn ra 8 hướng ngang, ≥ 5 hướng trúng cùng một khối
+    const mid = at(0, 3, 0);
+    const wrap = loose.filter((m) => {
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      const sc = new THREE.Vector3().setFromMatrixScale(m.matrixWorld);
+      const rad = (m.geometry.boundingSphere?.radius ?? 0) * Math.max(sc.x, sc.y, sc.z);
+      const S = new THREE.Vector3().setFromMatrixScale(root.matrixWorld).y;
+      if (rad > 6 * S || rad < 0.8 * S) return false; // tường, sàn / phụ kiện nhỏ
+      return twoSided(m, () => Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4).filter((a) => segHits(rc, mid, at(3.2 * Math.sin(a), 3, 3.2 * Math.cos(a)), [m]).length % 2 === 1).length) >= 5;
+    });
+    if (!wrap.length) continue;
+    // chi = 4 cạnh + trục giữa của khối tay/chân (cạnh lùi vào 0.06); đoạn từ gốc chi tới ngón mà cắt mặt vải = lòi ra ngoài
+    const limbs = root.children.flatMap((g) => [g, ...g.children.flatMap((x) => [x, ...x.children])]).filter((g) => {
+      const [x, y] = [Math.abs(g.position.x), g.position.y];
+      return (x === 1.5 && y === 3.95) || (x === 0.5 && y === 2);
+    });
+    for (const m of wrap) {
+      const bad: string[] = [];
+      for (const g of limbs) {
+        const arm = g.position.y > 3;
+        const e = 0.43;
+        const n = [[0, 0], [e, e], [-e, e], [e, -e], [-e, -e]].filter(([x, z]) =>
+          twoSided(m, () => segHits(rc, new THREE.Vector3(x * 0.6, -0.4, z * 0.6).applyMatrix4(g.matrixWorld), new THREE.Vector3(x, -1.92, z).applyMatrix4(g.matrixWorld), [m]).length % 2 === 1)).length;
+        if (n >= 2) bad.push(`${arm ? "tay" : "chân"} ${g.position.x > 0 ? "trái" : "phải"}`);
+      }
+      if (bad.length) out.push(`${r.name}: ${bad.join(", ")} lòi xuyên qua lớp vải/khối đang quấn quanh người → khăn choàng khi ngồi: dùng acc={{ barberCape: {} }} của Actor; áo/khăn tự dựng: đổi tư thế tay chân cho nằm trong, hoặc nới khối ra`);
+    }
+  }
+  return out;
+}
 
 // ---------- kiểm bố cục khung (render thử): đầu bị cắt, người bị che, hai người chồng nhau trên màn hình, cỡ, mép ----------
 // Tính trong không gian màn hình (NDC −1…1) từ hộp đầu thật (mesh dưới khớp cổ, group đặt ở (0,4,0) của mọi loại Actor)
@@ -343,6 +462,7 @@ const Checker = ({ id, t }: { id: string; t: number }) => {
 type Fig = {
   name: string; obj: THREE.Object3D; s: number; sit: boolean; talk: boolean; x: number; z: number; y0: number; top: number; head: THREE.Box3;
   body: Rect; headR: Rect; camD: number;
+  fwd: THREE.Vector3; // hướng mặt trong thế giới
 };
 type Rect = { x0: number; x1: number; y0: number; y1: number };
 const clipR = (r: Rect): Rect => ({ x0: Math.max(-1, r.x0), x1: Math.min(1, r.x1), y0: Math.max(-1, r.y0), y1: Math.min(1, r.y1) });
@@ -365,7 +485,8 @@ const ownerOf = (o: THREE.Object3D | null) => {
 // Mở đầu video: trong HOOK_SEC giây đầu người xem phải thấy ngay sự kiện chính → nhân vật chính đủ lớn.
 const HOOK_SEC = 3;
 const HOOK_MIN_H = 0.25; // nửa chiều cao khung (NDC) — tức nhân vật chính cao ≥ 25 % khung
-function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
+/** mat: nhận số người thấy được mặt (thấy thẳng hoặc trong gương), số người trong khung, người lớn nhất cao mấy phần khung; chỉ trong bối cảnh nướng sẵn. */
+function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99, mat?: (thay: number, nguoi: number, cao: number) => void): string[] {
   camera.updateMatrixWorld();
   const cam = camera as THREE.PerspectiveCamera;
   const cp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
@@ -425,8 +546,11 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
     const headR = rectOf(hb);
     if (!col || !headR) return; // camera ở giữa / sau người: phần kiểm chồng hình đã báo
     const body: Rect = { x0: Math.min(col.x0, headR.x0), x1: Math.max(col.x1, headR.x1), y0: col.y0, y1: Math.max(col.y1, headR.y1) };
-    figs.push({ name: r.name, obj: o, s, sit: !!r.sit, talk: !!r.talk, x: p.x, z: p.z, y0, top, head, body, headR, camD: cp.distanceTo(head.getCenter(new THREE.Vector3())) });
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(((neck ?? o) as THREE.Object3D).getWorldQuaternion(new THREE.Quaternion()));
+    figs.push({ name: r.name, fwd, obj: o, s, sit: !!r.sit, talk: !!r.talk, x: p.x, z: p.z, y0, top, head, body, headR, camD: cp.distanceTo(head.getCenter(new THREE.Vector3())) });
   });
+  let set = ""; // bối cảnh nướng sẵn (renderer film)
+  scene.traverse((o) => void (set ||= o.userData?.filmSet ?? ""));
   const vis = figs.filter((f) => areaR(clipR(f.body)) > 0);
   if (!vis.length) {
     return figs.length && t < HOOK_SEC
@@ -459,6 +583,8 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
   }
   // ---- bị che (điểm mẫu đầu + thân) ----
   const rc = new THREE.Raycaster();
+  let thay = 0;
+  const soi = new Set<Fig>(); // thấy mặt trong gương: đầu thật ở mép khung hay khuất sau người khác đều không sao
   for (const f of vis) {
     const hc = f.head.getCenter(new THREE.Vector3());
     const hh = f.head.max.y - f.head.min.y;
@@ -494,6 +620,29 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
       const label = r ? (r.kind === "actor" ? `người ${r.name}` : r.name) : "vật không tên (tường/đồ đạc)";
       by[label] = (by[label] ?? 0) + 1;
     }
+    const huong = f.fwd.dot(cp.clone().sub(hc).normalize()), trongKhung = Math.abs(f.headR.x0 + f.headR.x1) < 2 && Math.abs(f.headR.y0 + f.headR.y1) < 2;
+    if (trongKhung && huong > 0.12 && headHidden < 3) thay++;
+    // mặt thấy trong gương của bối cảnh: tính là thấy rõ (máy quay sau lưng người đang soi gương)
+    else if (set) {
+      const bl = (v: THREE.Vector3): [number, number, number] => [v.x, -v.z, v.y];
+      const face = bl(hc);
+      const blocked = (a: [number, number, number], b: [number, number, number]) => {
+        const p = B(...a), d = new THREE.Vector3(...B(...b)).sub(new THREE.Vector3(...p));
+        if (b !== face) {
+          const n = new THREE.Vector3(...B(...b)).project(camera); // ảnh phải nằm trong khung
+          if (Math.abs(n.x) > 0.95 || Math.abs(n.y) > 0.95) return true;
+        }
+        rc.set(new THREE.Vector3(...p), d.clone().normalize());
+        rc.near = b === face ? 0.4 : 0.02; // khung gương nhô ra trước mặt kính vài cm: không tính là chắn
+        rc.far = d.length() - 0.4;
+        return rc.intersectObjects(scene.children, true).some((h) => opaqueHit(h) && (b !== face || ownerOf(h.object) !== f.obj)); // đầu mình chắn máy quay thì vẫn là chắn
+      };
+      if (seenInMirror(set, bl(cp), face, bl(f.fwd), blocked)) {
+        thay++;
+        soi.add(f);
+        continue;
+      }
+    }
     // người đang nói: ngưỡng chặt hơn — người xem phải thấy mặt người đang nói
     if (n >= 3 && (hidden / n > (f.talk ? 0.2 : 0.4) || headHidden >= (f.talk ? 2 : 3))) {
       const who = Object.entries(by).sort((a, b) => b[1] - a[1])[0][0];
@@ -504,6 +653,7 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
       out.push(`${f.name}${f.talk ? " (đang nói)" : ""} chỉ thấy ${pct(1 - hidden / n)} (bị ${who} che${headHidden ? ", che cả mặt" : ""}) → ${fix}`);
     }
   }
+  for (const f of soi) for (let i = out.length - 1; i >= 0; i--) if (out[i].startsWith(`đầu ${f.name} `) || out[i].startsWith(`cận mặt ${f.name} `)) out.splice(i, 1);
   // ---- hai người chồng nhau trên màn hình ----
   for (let i = 0; i < vis.length; i++) {
     for (let j = i + 1; j < vis.length; j++) {
@@ -511,7 +661,8 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
       const b = clipR(vis[j].body);
       const inter = areaR({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), y0: Math.max(a.y0, b.y0), y1: Math.min(a.y1, b.y1) });
       const k = inter / Math.max(1e-6, Math.min(areaR(a), areaR(b)));
-      if (k > 0.3) {
+      // khung dọc trong phòng thật: hai người đứng lệch lớp trước–sau là bố cục đúng, miễn thấy đủ mặt (đã kiểm ở trên)
+      if (k > (set ? 0.6 : 0.3) && !soi.has(vis[i]) && !soi.has(vis[j])) {
         const [fr, bk] = vis[i].camD < vis[j].camD ? [vis[i], vis[j]] : [vis[j], vis[i]];
         out.push(`${fr.name} (trước) và ${bk.name} (sau) chồng nhau ${pct(k)} trên màn hình → frameGroup([${at(fr)}, ${at(bk)}]) / twoShot(${at(fr)}, ${at(bk)}) cho hai người cạnh nhau, hoặc dời một người sang ngang khung ≥ ${(2.2 * Math.max(fr.s, bk.s)).toFixed(1)}`);
       }
@@ -521,6 +672,7 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
   const main = [...vis].sort((a, b) => clipR(b.body).y1 - clipR(b.body).y0 - (clipR(a.body).y1 - clipR(a.body).y0))[0];
   const mh = (main.body.y1 - main.body.y0) / 2;
   const full = main.body.y0 >= -1 && main.body.y1 <= 1;
+  if (set) mat?.(thay, vis.length, mh);
   if (t < HOOK_SEC && mh < HOOK_MIN_H)
     out.push(`mở đầu (${HOOK_SEC} giây đầu): nhân vật chính ${main.name} chỉ cao ${pct(mh)} khung, người xem chưa thấy rõ sự kiện → cảnh đầu là trung cảnh/cận: frame(${at(main)}, ${hOf(main)}, {fill: 0.6}) / frameGroup([...]) với người đang làm sự kiện chính, không mở bằng toàn cảnh xa`);
   else if (mh < 0.12)
@@ -530,7 +682,7 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
   // ---- người nằm sát mép trái/phải ----
   for (const f of vis) {
     const cx = (f.body.x0 + f.body.x1) / 2;
-    if (Math.abs(cx) > 0.84 && Math.abs(cx) < 1.2)
+    if (Math.abs(cx) > 0.84 && Math.abs(cx) < 1.2 && !soi.has(f))
       out.push(`${f.name} nằm sát mép ${cx > 0 ? "phải" : "trái"} (tâm ở ${pct((cx + 1) / 2)} bề ngang) → đưa về đường 1/3: frame(${at(f)}, ${hOf(f)}, {third: ${cx > 0 ? 1 : -1}}) / frameGroup([...]), hoặc bỏ hẳn khỏi khung`);
   }
   return out;
@@ -556,7 +708,7 @@ export const Scene = ({ shots, check, dt = 0 }: { shots: NamedShot[]; check?: bo
       <ShotBoundary key={shot.id} id={shot.id}>
         <ShotBody shot={shot} t={t} />
       </ShotBoundary>
-      {check && <Checker id={shot.id} t={t} />}
+      {check && <Checker id={shot.id} t={t} wide={shot.wide} />}
     </>
   );
 };

@@ -1,0 +1,495 @@
+{
+ "title": "Quán cà phê trứng khu tập thể cũ",
+ "about": "Quán cà phê trứng nhỏ trong khu tập thể cũ Hà Nội, sáng Chủ nhật nắng vàng: tường vôi vàng ố cũ, sàn gạch bông sao cổ điển, quầy pha chế gỗ nan dọc với bảng thực đơn, bộ đánh trứng, phin cà phê và đèn thả men xanh; kệ gỗ thấp bình sen khô, bàn ghế gỗ thấp cạnh cửa sổ chuồng cọp đón vệt nắng sáng rơi lên hai cốc cà phê trứng bốc hơi, và mảng tường treo tấm ảnh cũ cậu bé dính bọt trứng.",
+ "unit": 3,
+ "collection": "QUAN_CA_PHE_TAP_THE",
+ "prefix": {
+  "beam": "Tia_nang",
+  "dust": "Bui_nang",
+  "steam": "Hoi_nuoc"
+ },
+ "emis": [
+  "K_bong_den"
+ ],
+ "floorMat": "K_san",
+ "texScale": {
+  "K_tuong": 0.55,
+  "K_tran": 0.3,
+  "K_pho_1": 0.4,
+  "K_pho_kinh": 0.4,
+  "K_pho_la": 0.4,
+  "K_pho_mai": 0.4,
+  "K_pho_dieu_hoa": 0.4,
+  "K_pho_3": 0.4,
+  "K_pho_sat": 0.4,
+  "K_pho_0": 0.4,
+  "K_pho_2": 0.4,
+  "K_pho_khung": 0.4,
+  "K_pho_duong": 0.4
+ },
+ "bounds": [
+  [
+   -2.8,
+   -2.4,
+   0.0
+  ],
+  [
+   2.8,
+   2.2,
+   3.05
+  ]
+ ],
+ "area": [
+  "Cua_sang_0",
+  "Phu_mem",
+  "Key_nguoi"
+ ],
+ "gloss": [
+  "Cua_sang_0",
+  "Key_nguoi"
+ ],
+ "sun": "Nang",
+ "baked": [
+  "Den_quay",
+  "Hat_quay",
+  "Hat_bang",
+  "Hat_anh",
+  "Hat_hl"
+ ],
+ "pointOnPeople": [
+  "Den_quay"
+ ],
+ "sunNear": {
+  "c": [
+   2.8,
+   0.9,
+   1.465
+  ],
+  "r": 0.97,
+  "d": 4
+ },
+ "sunFar": {
+  "c": [
+   0.0,
+   -0.1,
+   1.525
+  ],
+  "r": 5.43,
+  "d": 9
+ },
+ "pano": [
+  0.0,
+  -0.3,
+  1.0
+ ],
+ "probes": {
+  "min": [
+   -2.5,
+   -2.15,
+   0.12
+  ],
+  "max": [
+   2.5,
+   1.8,
+   2.1
+  ],
+  "n": [
+   5,
+   5,
+   4
+  ]
+ },
+ "view": {
+  "min": [
+   -2.55,
+   -2.25,
+   0.2
+  ],
+  "max": [
+   2.55,
+   1.35,
+   2.8
+  ],
+  "n": [
+   4,
+   4,
+   2
+  ]
+ },
+ "key": {
+  "light": "Key_nguoi",
+  "target": [
+   0.05,
+   -0.55,
+   1.05
+  ]
+ },
+ "solids": [
+  {
+   "name": "cánh cửa",
+   "min": [
+    -2.8,
+    -0.257,
+    0.012
+   ],
+   "max": [
+    -2.423,
+    0.471,
+    2.06
+   ]
+  },
+  {
+   "name": "quầy pha chế",
+   "min": [
+    -2.78,
+    0.845,
+    0.0
+   ],
+   "max": [
+    -0.495,
+    1.36,
+    1.312
+   ]
+  },
+  {
+   "name": "tủ sau quầy",
+   "min": [
+    -2.78,
+    1.854,
+    0.06
+   ],
+   "max": [
+    -0.505,
+    2.2,
+    0.85
+   ]
+  },
+  {
+   "name": "bộ ấm chén",
+   "min": [
+    -1.366,
+    1.873,
+    0.85
+   ],
+   "max": [
+    -0.934,
+    2.187,
+    0.974
+   ]
+  },
+  {
+   "name": "bàn cạnh cửa sổ",
+   "min": [
+    1.606,
+    0.721,
+    0.0
+   ],
+   "max": [
+    2.434,
+    1.319,
+    0.5
+   ]
+  },
+  {
+   "name": "ghế Bống cạnh cửa sổ",
+   "min": [
+    1.837,
+    1.617,
+    0.0
+   ],
+   "max": [
+    2.203,
+    1.983,
+    0.34
+   ]
+  },
+  {
+   "name": "ghế ông",
+   "min": [
+    0.937,
+    0.837,
+    0.0
+   ],
+   "max": [
+    1.303,
+    1.203,
+    0.34
+   ]
+  },
+  {
+   "name": "bàn gỗ nhỏ phải",
+   "min": [
+    1.91,
+    -1.058,
+    0.0
+   ],
+   "max": [
+    2.57,
+    -0.502,
+    0.48
+   ]
+  },
+  {
+   "name": "ghế phụ 1",
+   "min": [
+    1.98,
+    -0.4,
+    0.0
+   ],
+   "max": [
+    2.38,
+    0.0,
+    0.34
+   ]
+  },
+  {
+   "name": "ghế phụ 2",
+   "min": [
+    2.002,
+    -1.518,
+    0.0
+   ],
+   "max": [
+    2.398,
+    -1.122,
+    0.34
+   ]
+  },
+  {
+   "name": "chậu cây",
+   "min": [
+    2.394,
+    0.174,
+    0.0
+   ],
+   "max": [
+    2.766,
+    0.546,
+    0.599
+   ]
+  },
+  {
+   "name": "bàn gỗ góc trái",
+   "min": [
+    -2.429,
+    -1.896,
+    0.0
+   ],
+   "max": [
+    -1.811,
+    -1.344,
+    0.46
+   ]
+  },
+  {
+   "name": "ghế góc trái",
+   "min": [
+    -1.824,
+    -1.784,
+    0.0
+   ],
+   "max": [
+    -1.416,
+    -1.376,
+    0.34
+   ]
+  },
+  {
+   "name": "ghế nhựa",
+   "min": [
+    -2.727,
+    -1.667,
+    0.0
+   ],
+   "max": [
+    -2.313,
+    -1.251,
+    0.315
+   ]
+  },
+  {
+   "name": "kệ gỗ thấp",
+   "min": [
+    0.32,
+    1.86,
+    0.0
+   ],
+   "max": [
+    1.4,
+    2.18,
+    1.198
+   ]
+  },
+  {
+   "name": "quạt cây",
+   "min": [
+    -0.416,
+    1.604,
+    0.0
+   ],
+   "max": [
+    0.096,
+    2.116,
+    1.384
+   ]
+  },
+  {
+   "name": "chậu cây",
+   "min": [
+    2.112,
+    1.691,
+    1.512
+   ],
+   "max": [
+    2.8,
+    2.2,
+    1.925
+   ]
+  },
+  {
+   "name": "chậu cây",
+   "min": [
+    -2.8,
+    0.229,
+    0.0
+   ],
+   "max": [
+    -2.079,
+    1.063,
+    0.708
+   ]
+  },
+  {
+   "name": "quạt trần",
+   "min": [
+    -0.327,
+    -0.541,
+    2.475
+   ],
+   "max": [
+    0.862,
+    0.594,
+    2.88
+   ]
+  }
+ ],
+ "spots": {
+  "giua": {
+   "at": [
+    0.15,
+    -1.65
+   ],
+   "rotz": 0,
+   "note": "giữa quán, rìa vệt nắng — đẹp nhất cho trung/cận cảnh"
+  },
+  "ghe_cua_so": {
+   "at": [
+    6.06,
+    5.4
+   ],
+   "rotz": 0,
+   "sit": 1.02,
+   "note": "Bống ngồi ghế gỗ thấp cạnh cửa sổ đón nắng, nhìn mặt bàn và ảnh cũ"
+  },
+  "quay": {
+   "at": [
+    -4.86,
+    4.89
+   ],
+   "rotz": 0,
+   "note": "cô chủ quán đứng sau quầy pha chế đánh trứng"
+  },
+  "ghe_ong": {
+   "at": [
+    3.36,
+    3.06
+   ],
+   "rotz": 82,
+   "sit": 1.02,
+   "note": "ông ngồi ghế gỗ thấp cạnh bàn cửa sổ, quay sang Bống"
+  },
+  "trai": {
+   "at": [
+    -3.0,
+    -1.05
+   ],
+   "rotz": 28,
+   "note": "bên trái giữa quán, đối thoại với giua hoặc nhìn về quầy"
+  },
+  "phai": {
+   "at": [
+    3.36,
+    -1.86
+   ],
+   "rotz": -25,
+   "note": "bên phải gần vệt nắng trên sàn gạch bông"
+  },
+  "cua": {
+   "at": [
+    -6.36,
+    -1.95
+   ],
+   "rotz": 85,
+   "note": "vừa bước qua cửa gỗ xanh từ hành lang khu tập thể vào quán"
+  }
+ },
+ "cam": {
+  "x": [
+   -7.65,
+   7.65
+  ],
+  "y": [
+   -6.75,
+   4.05
+  ],
+  "z": [
+   0.6,
+   8.4
+  ],
+  "note": "máy quay phải ở trong phòng"
+ },
+ "goc": [
+  [
+   "quay_pha",
+   [
+    -0.55,
+    -0.85,
+    1.38
+   ],
+   [
+    -1.65,
+    1.45,
+    1.2
+   ],
+   28
+  ],
+  [
+   "ban_nang",
+   [
+    0.55,
+    -0.45,
+    1.28
+   ],
+   [
+    2.02,
+    1.12,
+    0.65
+   ],
+   32
+  ],
+  [
+   "anh_cu",
+   [
+    1.18,
+    0.62,
+    1.54
+   ],
+   [
+    1.18,
+    2.2,
+    1.52
+   ],
+   44
+  ]
+ ]
+}

@@ -10,11 +10,13 @@ import urllib.error
 import urllib.request
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import agents
 import audio
 import compilation
+import film_kho
 import jobs
 import modelfwd
 import pipeline
@@ -72,6 +74,18 @@ def health():
 @app.get("/projects")
 def projects():
     return list_projects()
+
+
+@app.get("/kho")
+def kho():
+    return film_kho.tong_quan()
+
+
+@app.get("/kho/{loai}/{ten}.jpg")
+def kho_anh(loai: str, ten: str):
+    if not (f := film_kho.anh(loai, ten)):
+        raise HTTPException(404, "Không có ảnh")
+    return FileResponse(f, media_type="image/jpeg")
 
 
 @app.get("/series")

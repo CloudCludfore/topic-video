@@ -118,9 +118,9 @@ def build():
     o_dien((.35, 2.2, 1.3), n=2)
     vet("Ban_cong_tac", "sau", .35, 1.29, .3, .26, "o_tay")
     vet("Ban_o", "sau", 2.2, 1.19, .28, .24, "o_tay")
-    tem_quang_cao((.62, 2.2, .95), 0, "KHOAN CẮT BÊ TÔNG", "098 765 4321")
-    tem_quang_cao((.3, 2.2, .72), 0, "THÔNG TẮC CỐNG", "091 234 5678", "vang", "nhua_den", .13, .06)
-    tem_quang_cao((2.6, -.35, 1.1), -90, "HÚT BỂ PHỐT", "097 111 2233", "nhua_trang", "giay_do", .14, .06)
+    tem_quang_cao((.62, 2.2, .95), 0, "KHOAN CẮT BÊ TÔNG", "xxx-xxx")
+    tem_quang_cao((.3, 2.2, .72), 0, "THÔNG TẮC CỐNG", "xxx-xxx", "vang", "nhua_den", .13, .06)
+    tem_quang_cao((2.6, -.35, 1.1), -90, "HÚT BỂ PHỐT", "xxx-xxx", "nhua_trang", "giay_do", .14, .06)
     tem_tron([(.75, 1.784, .32), (.82, 1.784, .27), (1.9, 1.784, .36)], ("nhua_xanh", "vang", "nhua_do"))
     # nhà đối diện: vài ô cửa sáng đèn vàng
     o_cua_sang("cửa sáng 1", -2.05, -1.35, .95, 2.05, 3.3)

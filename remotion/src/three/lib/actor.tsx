@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { B, Box, R, type V3, plastic } from "./kit";
 import { type Act, perform } from "./motion";
 import { type CharProps, type Look, type Pose, RobloxChar } from "./Roblox";
+import { CapeMesh, capePose } from "./wear";
 
 /** Hệ số chiều cao: R6 của Blender (mặt đứng z≈4.3 ở scale 1) thấp hơn khối gốc ở đây khoảng 8%. */
 export const HEIGHT = 0.92;
@@ -21,6 +22,9 @@ export type Acc = {
   hat?: { color: string; brim?: boolean }; // mũ chóp tròn
   backpack?: string;
   tie?: string; // cà vạt
+  /** Khăn choàng cắt tóc bằng vải mô phỏng (chỉ renderer "film", nhân vật phải đang ngồi ghế: sit). on: 0 chưa có → 1 phủ yên,
+   *  vd. on: keys(t, [[7, 0], [8, 1]]) = tung khăn trong 1 giây; bỏ trống = đã choàng. Tay tự nằm dưới khăn, chỉ đầu cử động. */
+  barberCape?: { on?: number; color?: string; trim?: string };
 };
 
 export type ActorProps = Omit<CharProps, "look" | "pos" | "rotY" | "scale"> & {
@@ -165,8 +169,12 @@ export const Actor = (a: ActorProps) => {
     a = { ...props, at: p.at, rotz: p.rotz, pose: p.pose };
     live = { blink: p.blink, mouth: p.mouth, lift: p.lift, squash: p.squash, talking: p.talking, seated: p.seated };
   }
-  const { pos, pose } = place(a, scale);
   const acc = a.acc ?? {};
+  const placed = place(a, scale);
+  const pos = placed.pos;
+  const cape = acc.barberCape ? Math.min(1, Math.max(0, acc.barberCape.on ?? 1)) : 0;
+  if (cape > 0 && a.sit === undefined) throw new Error(`${a.name ?? "nhân vật"}: acc.barberCape chỉ dùng khi đang ngồi ghế (truyền sit)`);
+  const pose = capePose(placed.pose, cape);
   const head: ReactNode = (
     <>
       {acc.longHair && <LongHair {...acc.longHair} trail={acc.longHair.trail ?? a.sit === undefined} len={acc.longHair.len ?? (a.sit !== undefined ? 3.4 : 5)} />}
@@ -199,6 +207,7 @@ export const Actor = (a: ActorProps) => {
           <meshStandardMaterial color={acc.skirt} roughness={0.6} />
         </mesh>
       )}
+      {cape > 0 && <CapeMesh on={cape} color={acc.barberCape?.color ?? "#1f9d93"} trim={acc.barberCape?.trim ?? "#f1efe8"} scale={scale} />}
       {a.hip}
     </>
   );

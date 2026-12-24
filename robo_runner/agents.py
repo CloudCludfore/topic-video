@@ -225,7 +225,7 @@ def _agent_end(job: Job) -> None:
         job.message = f"Xong sau {job.done} lần chạy" if job.done else "Xong"
 
 
-def start_agent(project: str, name: str, tries: int, after=None, effort: str | None = None) -> Job:
+def start_agent(project: str, name: str, tries: int, after=None, effort: str | None = None, read: tuple = ()) -> Job:
     """after(job): gọi sau _agent_end khi tiến trình kết thúc (pipeline dùng để đi bước tiếp).
     effort: mức suy nghĩ (low|medium|high) truyền qua AGENT_EFFORT; chỉ có tác dụng với run_agent.sh đã vá
     (patch_runner), bản gốc luôn dùng high."""
@@ -270,6 +270,8 @@ def start_agent(project: str, name: str, tries: int, after=None, effort: str | N
         if effort:
             job.params["effort"] = effort
         env = {"AGENT_EFFORT": effort} if effort else {}
+        if read:  # Gemini (agy) chạy ngầm chỉ đọc được trong project: mở thêm quyền CHỈ ĐỌC cho các chỗ brief bắt đọc
+            env["AGENT_AGY_ALLOW"] = ",".join(f"read_file({Path(p).as_posix()})" for p in read)
         if modelfwd.kiro_down():  # Kiro vừa sập: khởi động thẳng bằng model dự phòng thay vì chờ lỗi lại
             env["AGENT_START_FALLBACK"] = "1"
             job.params["start_fallback"] = True

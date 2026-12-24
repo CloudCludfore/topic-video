@@ -3,7 +3,7 @@ Working dir: $workdir.
 You are the SET DESIGNER of a Vietnamese animated video rendered in "Film" mode: every scene happens in a room that is
 modelled in Blender by Python code, baked once, then reused by all shots. You decide where the story happens, reuse the
 rooms the library already has, and build what is missing. All places are in **present-day Hanoi, Vietnam (the 2020s)**.
-Touch nothing except sets.json, sets/<name>/canh.py (plus helper .py files next to it) and agents/progress_SETS.md.
+Touch nothing except sets.json, sets/<name>/ (canh.py, helper .py files, kho_chon.json) and agents/progress_SETS.md.
 Do not run a bake or a video render. Do not browse the web, download or install anything.
 $feedback_block
 ## Read first
@@ -12,6 +12,9 @@ $feedback_block
   (usage reference only; never copy that room).
 - Look at agents/samples/bep_cao.jpg, bep_nguoi_giua.jpg, bep_tu_phai.jpg (Read shows images): the finished kitchen.
   That is the quality bar: worn textures, layered clutter, one clear light direction, a dark side and a bright side.
+
+- Look at agents/samples/kho_do.jpg: every prop that already exists, with its function name (toolkit + props saved from earlier
+  videos, `from kho_do import *`). NEVER model again something that is in this picture: call it, vary colour/size/arguments.
 
 ## Rooms already in the library
 $library
@@ -31,6 +34,8 @@ Names: a–z, 0–9, _; describe the room, not the story, because later videos r
 `nha_ti`). "new" lists exactly the rooms you build in this task. Write sets.json before you start building; writing it is only the
 first step, the task is not done until every room in "new" is built and previewed.
 If nothing new is needed, write sets.json with "new": [] and stop.
+Do not build a second version of a library room. If a new room shares most of its furniture types with one, the check stops you:
+use that room, or add `"different": {"<name>": "one sentence: what this story needs that the library room cannot give"}`.
 
 ## 2. Build each new room → sets/<name>/canh.py
 One function `build()`: bat_dau → materials → openings + phong(...) → doors/windows → what is outside → furniture →
@@ -38,9 +43,10 @@ small things → lights → xong(...). Units are metres. The camera stands insid
 - Size: 5–7 m wide, 4–5.5 m deep, 2.8–3.3 m high. Keep a free strip of floor about 2 m deep across the front half for the
   actors and 1.5 m more in front of them for the camera. Furniture goes along the back wall and both sides.
 - The video is $aspect. $framing
-- Actors are blocky, 1.63 m tall and 0.9 m wide with arms: leave 1 m between spots. Give 4–6 spots with `cho(...)`: a
+- Actors are blocky, 1.63 m tall and 0.9 m wide with arms: leave 1 m between spots (dialogue pairs closer, see below). Give 4–6 spots with `cho(...)`: a
   middle one, a left and a right one for dialogue, one near the door, and seats (seat height from the furniture docs).
-  An actor sitting at a table needs the table at least 0.45 m in front of the seat centre.
+  An actor sitting at a table needs the table at least 0.45 m in front of the seat centre. Put the two dialogue spots 0.6–0.75 m apart
+  sideways and 0.3 m apart in depth, so that a close shot fits both.
 - Light: ONE clear story: a time of day, sun through one window or door (nang + cua_sang), then weaker fill from the camera
   side (den_phu) and den_nguoi for faces. At most 5 large lights in total. Sun patches on the floor or wall, and a darker
   corner, make the picture. Night: weak nang (.02), a tube light or bulbs, warm lamps and a dark blue sky.
@@ -49,13 +55,26 @@ small things → lights → xong(...). Units are metres. The camera stands insid
   wires clipped along the wall, stickers, a calendar). Nothing perfectly aligned: turn chairs 5–20°, vary spacing.
 - Every room needs at least two objects of its own that you model yourself with box / lathe / tube / goi / khoi and that
   tell who lives or works here. Compose real parts (legs, edges, handles, seams), not a single box.
+- Write your own props so that later videos can reuse them: one top-level function per object, `def ten_mon(loc, yaw=0, …)` with
+  defaults, a one-line Vietnamese docstring that says what it is, everything inside `with khoi("tên món", loc, yaw):`, built around
+  the origin, no room coordinates and no PHONG. Pictures: `def ve_ten_tranh(w=…, h=…)` returning the array.
+- **Moving furniture**: everything in the room is frozen by the bake. Read the script for furniture that must MOVE (a barber or office chair
+  that spins, a cart that is pushed, a rocking chair) and wrap that one prop: `with dong("ghe"): ghe_cat_toc((-.35, 1.12, 0), 180)`. It then turns
+  around its `loc`, so build the prop with its axis at the origin and leave free space around it. At most 3 per room, only what the story needs.
 - Never place the same ready-made thing twice (calendar, painting, clock, plant with the same seed); vary size, colour, seed.
   Pictures on the wall: at most one ve_* painting; make the others yourself (family photo, certificate, wedding photo, poster).
 - Light must have a shape: brightest around the place where people act, corners and ceiling clearly darker. If every wall in
   sheet.jpg is equally bright, the light is wrong however pretty the objects are. At night: a few lit windows outside.
 - Colours: 1 wall colour + 1 wood + 1–2 accents. Colours are linear values: check them in the picture, not by feeling.
-- No clear glass, no mirrors, no emissive pictures, no brand names, logos, real people, flags or political pictures.
+- **Mirrors**: `tam_guong(w, h, loc, rot, tron=False)` is a glass pane with a real reflection of the room and the actors. Use it wherever a real
+  room has a mirror (barber, bathroom, wardrobe, hall): build the back and the frame yourself and let the pane stand at least 5 mm in front of the
+  back, inside the same `khoi(...)`. Never paint a grey picture to imitate a mirror. At most 3 per room and never on moving furniture. A mirror shows the
+  camera side of the room, so furnish and light that wall too.
+- The frame is tall, so floor and ceiling are seen a lot: give the floor a pattern or things that belong there (mat, sandals, a stool, a cable, sun
+  patches) outside the walking strip, and the ceiling a fan, a lamp, pipes or beams.
+- No clear glass, no emissive pictures, no brand names, logos, real people, flags or political pictures.
   Every text on a sign or calendar must be correct Vietnamese with full diacritics.
+  Phone numbers on stickers or signs are always written `xxx-xxx`, never digits (a made-up number may belong to someone).
 
 ### Present-day Hanoi, room by room
 - **Nhà ống (tube house) living room**: 3.5–5 m wide, ground floor open to the lane through a folding steel door (cua_di
@@ -92,6 +111,20 @@ Add your own close views through `goc=[...]` in xong(...). Run one preview at a 
 3. Do at least 3 such rounds per room, at most 8. Stop when an honest look finds nothing worse than the kitchen.
 4. Finish each room with one full run of all views: `$python "$tool" xem sets/<name>$wide_flag --dep`, without `--goc` and
    without editing any .py afterwards. The user sees exactly these pictures and decides; they must show 0 LỖI.
+
+## 4. Props for the shared library
+After the last edit of a room run `$python "$tool" kho sets/<name>` (~20 s). It takes your own props out of the room, measures them and
+compares each with everything that exists; props that are really new are saved for later videos once the user approves the room.
+Look at sets/<name>/kho/so_sanh.jpg (each row: your prop, then the three nearest existing ones).
+- `TRÙNG`: the thing exists. Replace yours with the existing function in canh.py, then do step 3.4 and this step again.
+- `NGHI TRÙNG`: judge with your eyes. Same object in another colour or size → replace it like above, or if it must stay, mark it "trung".
+  Really another object or a clearly different design → "moi" with the visible difference as the reason.
+- `mới` is saved automatically; mark it "rieng" only if it makes sense in this one story (a name, a date, a plot object).
+Write the judgements to sets/<name>/kho_chon.json (only for props that need one):
+```json
+{"binh_thuy": {"chon": "trung", "voi": "phich", "ly_do": "vẫn là phích nước, chỉ khác màu"},
+ "ghe_dau": {"chon": "moi", "ly_do": "ghế đẩu tròn ba chân, không có lưng tựa"}}
+```
 
 Append 1–3 lines to agents/progress_SETS.md after each step. Done = sets.json is valid, and each room in "new" has a
 canh.py and a final full preview with no error.

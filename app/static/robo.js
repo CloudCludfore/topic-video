@@ -103,7 +103,8 @@
               on: { click: () => toggleSidebar(true) } }, "◀")),
           el("div", { class: "robo-proj-actions" },
             el("button", { type: "button", class: "small", on: { click: newProject } }, "+ Video mới"),
-            el("button", { type: "button", class: "small secondary", on: { click: openSeries } }, "Series")),
+            el("button", { type: "button", class: "small secondary", on: { click: openSeries } }, "Series"),
+            el("button", { type: "button", class: "small secondary", on: { click: openKho } }, "Kho")),
           el("input", { type: "search", id: "robo-psearch", class: "robo-psearch", placeholder: "Tìm project...",
             value: st.pQuery, "aria-label": "Tìm project",
             on: { input: (e) => { st.pQuery = e.target.value; renderProjectList(); } } }),
@@ -1091,7 +1092,9 @@
         el("h5", {}, `${m.title} · ${m.name}`), el("p", { class: "hint" }, m.about),
         el("div", { class: "flow-set-shots" }, m.images.map((i) => el("a", { href: src(m, i), target: "_blank", rel: "noopener" },
           el("img", { src: src(m, i), loading: "lazy", alt: `${m.title}: góc ${i.split("/").pop().replace(".png", "")}` })))),
-        m.notes.length ? el("ul", { class: "hint" }, m.notes.map((t) => el("li", {}, t))) : null)),
+        m.notes.length ? el("ul", { class: "hint" }, m.notes.map((t) => el("li", {}, t))) : null,
+        m.near ? el("p", { class: "hint" }, `Phòng giống nhất trong kho: ${m.near}`) : null,
+        m.props?.length ? propsView(m, src) : null)),
       x.problems.length ? el("ul", { class: "err" }, x.problems.map((t) => el("li", {}, t))) : null,
       el("label", {}, "Chỗ cần sửa (nếu có)",
         el("textarea", { rows: 3, maxlength: 600, placeholder: "vd. phòng tối quá; tủ thờ cao hơn; thêm xe máy cạnh cửa",
@@ -1102,6 +1105,18 @@
         el("button", { type: "button", class: "secondary", on: { click: reviseSets } }, "Giao agent sửa"),
         el("button", { type: "button", class: "secondary", on: { click: () => flowAction("skip",
           "Không dùng bối cảnh mới? DIRECTOR sẽ dùng bối cảnh có sẵn và khối đơn giản.") } }, "Bỏ, dùng bối cảnh có sẵn")));
+  }
+
+  // đồ agent tự dựng trong phòng mới: món nào sẽ cất vào kho, món nào không (trùng / riêng của truyện này)
+  function propsView(m, src) {
+    const keep = m.props.filter((q) => q.luu), drop = m.props.filter((q) => !q.luu);
+    return el("div", {},
+      el("p", {}, el("b", {}, keep.length ? `Duyệt xong sẽ cất ${keep.length} món mới vào kho` : "Không có món mới nào để cất vào kho")),
+      keep.length ? el("div", { class: "flow-set-shots flow-props" }, keep.map((q) => el("figure", {},
+        el("img", { src: src(m, `sets/${m.name}/${q.anh}`), loading: "lazy", alt: q.ten }), el("figcaption", {}, q.ten)))) : null,
+      drop.length ? el("details", {}, el("summary", {}, `${drop.length} món không cất`),
+        el("ul", { class: "hint" }, drop.map((q) => el("li", {}, el("b", {}, q.ten), `: ${q.ly_do}`)))) : null,
+      m.compare ? el("a", { href: src(m, m.compare), target: "_blank", rel: "noopener" }, "Xem ảnh so với đồ có sẵn") : null);
   }
 
   async function reviseSets() {
@@ -1212,6 +1227,82 @@
       ta,
       el("div", { class: "actions" }, el("button", { type: "button", on: { click: save } }, "Lưu bible")),
       msg, compileBox(name, bible));
+  }
+
+  // ---------- Kho đồ và bối cảnh của chế độ Phim (chỉ xem) ----------
+  async function openKho() {
+    if (anyDirty() && !await ask("Có phần chưa lưu ở project đang mở, vẫn chuyển?")) return;
+    if (st.project) { st.pendingKho = true; location.hash = "#/robo"; return; }
+    paintKho();
+  }
+
+  const KHO_LOC = [["tat_ca", "Tất cả", () => true], ["them", "Video đã thêm", (m) => !m.goc], ["goc", "Bộ đồ gốc", (m) => m.goc],
+    ["anh", "Tranh, ảnh", (m) => m.loai === "anh"], ["chua", "Chưa phòng nào dùng", (m) => !m.phong.length]];
+  const khongDau = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  const met = (v) => (v < 1 ? `${Math.max(1, Math.round(v * 100))} cm` : `${v.toFixed(1).replace(".", ",")} m`);
+  const hoaDau = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  async function paintKho() {
+    hideInspector();
+    const main = q("#robo-main");
+    if (!main) return;
+    main.replaceChildren(el("p", { class: "hint" }, "Đang tải kho..."));
+    let kho;
+    try { kho = await api("/kho"); } catch (e) {
+      main.replaceChildren(el("h3", { class: "robo-title" }, "Kho"),
+        el("p", { class: "err" }, e.status === 404 ? "Runner đang chạy bản cũ, chưa có màn hình Kho: tắt rồi chạy lại robo_runner/start.ps1." : e.message));
+      return;
+    }
+    const tenPhong = Object.fromEntries(kho.phong.map((p) => [p.id, p.ten]));
+    const t = Date.now(), src = (loai, x) => `${API}/kho/${loai}/${x.id}.jpg?t=${t}`;
+    const hinh = (loai, x, tre = true) => x.anh ? el("img", { src: src(loai, x), loading: tre && "lazy", alt: x.ten }) : el("div", { class: "kho-noimg" }, "Chưa có ảnh");
+    let loc = "tat_ca", tim = "";
+    const luoi = el("div", { class: "kho-grid" }), dem = el("p", { class: "hint", role: "status" });
+    const nut = KHO_LOC.map(([id, nhan, f]) => el("button", { type: "button", class: "small secondary", "aria-pressed": String(id === loc),
+      on: { click: () => { loc = id; ve(); } } }, `${nhan} (${kho.mon.filter(f).length})`));
+    const the = (loai, x, phu) => el("button", { type: "button", class: `kho-card ${loai}`, on: { click: () => chiTiet(loai, x) } },
+      hinh(loai, x), el("strong", {}, hoaDau(x.ten)), el("small", {}, phu));
+    function ve() {
+      nut.forEach((b, i) => b.setAttribute("aria-pressed", String(KHO_LOC[i][0] === loc)));
+      const f = KHO_LOC.find((x) => x[0] === loc)[2], tu = khongDau(tim).split(/\s+/).filter(Boolean);
+      const ds = kho.mon.filter((m) => f(m) && tu.every((w) => khongDau(`${m.ten} ${m.mo_ta} ${m.id}`).includes(w)));
+      dem.textContent = ds.length ? `${ds.length} món` : "Không có món nào khớp.";
+      luoi.replaceChildren(...ds.map((m) => the("mon", m, m.goc ? "Bộ đồ gốc" : `Thêm ${m.ngay ? m.ngay.split("-").reverse().join("/") : "từ video"}`)));
+    }
+    function chiTiet(loai, x) {
+      const dong = (nhan, ...v) => [el("dt", {}, nhan), el("dd", {}, ...v)];
+      const dlg = el("dialog", { class: "kho-dlg", "aria-label": x.ten },
+        hinh(loai, x, false),
+        el("div", {}, el("h3", { class: "robo-title" }, hoaDau(x.ten)), x.mo_ta ? el("p", {}, x.mo_ta) : null,
+          el("dl", {}, (loai === "phong" ? [
+            dong("Cỡ phòng", `${x.kich.map((v) => v.toFixed(1).replace(".", ",")).join(" × ")} m (rộng × sâu × cao)`),
+            dong("Trạng thái", x.san_sang ? "Đã nướng, dùng được ngay" : "Chưa nướng trên máy này"),
+            dong("Chỗ đứng, ngồi", `${x.cho} chỗ`), dong("Đồ đạc", x.do.join(", "))] : [
+            x.loai === "do" ? dong("Cỡ", `${x.kich.map(met).join(" × ")} (ngang × sâu × cao)`) : null,
+            dong("Đang dùng ở", x.phong.length ? x.phong.map((p) => tenPhong[p] || p).join(", ") : "chưa phòng nào"),
+            x.goc ? null : dong("Dựng lần đầu cho", tenPhong[x.nguon] || x.nguon)]).flat(),
+            x.project ? dong("Video", el("a", { href: `#/robo/${x.project}`, on: { click: () => dlg.close() } }, x.project)) : dong("Nguồn", "Có sẵn từ đầu"),
+            dong("Tên trong mã", el("code", {}, loai === "mon" ? x.goi : x.id))),
+          el("div", { class: "actions" }, el("button", { type: "button", on: { click: () => dlg.close() } }, "Đóng"))));
+      dlg.addEventListener("close", () => dlg.remove());
+      dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+      document.body.append(dlg);
+      dlg.showModal();
+    }
+    const them = kho.mon.filter((m) => !m.goc).length;
+    main.replaceChildren(
+      el("h3", { class: "robo-title" }, "Kho đồ và bối cảnh"),
+      el("p", { class: "hint" }, `Dùng cho chế độ three.js Phim: ${kho.phong.length} phòng, ${kho.mon.length} món đồ, trong đó ${them} món do các video đã thêm. `,
+        "Duyệt một bối cảnh mới thì phòng và đồ mới của nó tự vào đây."),
+      el("h4", {}, "Phòng"),
+      kho.phong.length ? el("div", { class: "kho-grid kho-rooms" }, kho.phong.map((p) => the("phong", p, p.san_sang ? "Dùng được ngay" : "Chưa nướng")))
+        : el("p", { class: "hint" }, "Chưa có phòng nào."),
+      el("h4", {}, "Món đồ"),
+      el("div", { class: "kho-tools" },
+        el("input", { type: "search", placeholder: "Tìm món đồ, vd. quạt, bàn thờ...", "aria-label": "Tìm món đồ", on: { input: (e) => { tim = e.target.value; ve(); } } }),
+        nut),
+      dem, luoi);
+    ve();
   }
 
   // Ghép 6–10 tập Shorts đã xong thành một video 16:9 (thẻ "Tập N" + mốc chương), chạy ffmpeg nền trên runner.
@@ -2074,6 +2165,7 @@
       hideInspector();
       if (st.pendingNew) { st.pendingNew = false; paintCreate(); }
       else if (st.pendingSeries) { st.pendingSeries = false; paintSeries(); }
+      else if (st.pendingKho) { st.pendingKho = false; paintKho(); }
       else q("#robo-main").replaceChildren(el("p", { class: "hint" }, "Chọn một project bên trái."));
       return;
     }

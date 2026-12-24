@@ -13,6 +13,7 @@ export type Snapshot = {
   parts: Float32Array; // rỗng khi không có vật động
   rows: number;
   set: string | null;
+  move: Record<string, THREE.Matrix4>; // đồ cử động của bối cảnh: ma trận dời/xoay (mét) so với chỗ đã nướng
   key: [number, number, number] | null; // FilmSet key: điểm đèn chính rọi vào (mét)
   areas: AreaSrc[];
   points: { p: THREE.Vector3; c: THREE.Vector3 }[];
@@ -177,7 +178,7 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
   const C = toMetres(unit);
   const at = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(C);
   const s: Snapshot = {
-    batch: null, parts: new Float32Array(0), rows: 0, set: null, key: null, areas: [], points: [], suns: [],
+    batch: null, parts: new Float32Array(0), rows: 0, set: null, move: {}, key: null, areas: [], points: [], suns: [],
     hemi: { sky: new THREE.Vector3(), gnd: new THREE.Vector3() }, bg: (scene.background as THREE.Color | null)?.isColor ? (scene.background as THREE.Color).clone() : null,
     actors: [], bounds: new THREE.Box3(), all: new THREE.Box3(), cam: C.clone().multiply(camera.matrixWorld), fov: camera.fov, focus: null, look: null,
   };
@@ -205,6 +206,7 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     if (u.filmSet) {
       s.set = u.filmSet;
       if (u.filmKey) s.key = u.filmKey;
+      if (u.filmMove) s.move = u.filmMove;
     }
     if (u.filmProxy) return; // hộp vô hình của đồ đạc trong bối cảnh nướng sẵn (chỉ để bước kiểm chồng hình đọc)
     if (u.robo?.kind === "actor") {

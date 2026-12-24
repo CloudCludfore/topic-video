@@ -21,6 +21,7 @@ from pathlib import Path
 
 import agents
 import audio
+import film_kho
 import film_sets
 import frames_gc
 import jobs
@@ -32,7 +33,7 @@ import studio
 import three_api
 import tts
 from jobs import Busy, Full, Job
-from projects import (ENGINES, PROJECT_RE, ROBO_ROOT, ProjectError, duration, engine, project_dir, renderer, shot_file,
+from projects import (ENGINES, PROJECT_RE, ROBO_ROOT, ProjectError, duration, engine, load_test_status, project_dir, renderer, shot_file,
                       shots, state_dir)
 from sheet import make_sheet
 
@@ -802,11 +803,11 @@ def script_warnings(project: str) -> list[str]:
     return warn
 
 
-def _agent(project: str, name: str, tries: int, after) -> jobs.Job:
+def _agent(project: str, name: str, tries: int, after, read: tuple = ()) -> jobs.Job:
     """Chạy agent với effort theo loại: agent lên kế hoạch/viết chữ dùng medium (nhanh hơn nhiều), agent dựng cảnh
     giữ high vì phải render, xem ảnh và sửa nhiều vòng."""
     agents.patch_runner(project)
-    return agents.start_agent(project, name, tries, after=after, effort=EFFORT.get(name, SCENE_EFFORT))
+    return agents.start_agent(project, name, tries, after=after, effort=EFFORT.get(name, SCENE_EFFORT), **({"read": read} if read else {}))
 
 
 def _brief(project: str, template: str, name: str = WRITER, **values) -> None:
@@ -959,6 +960,7 @@ def _run_sets(project: str, s: dict) -> None:
     shutil.copyfile(TEMPLATES / "film_canh" / "canh_mau.py", out / "canh_mau.py")
     for f in sorted((film_sets.ROOT / "mau").glob("*.jpg")):
         shutil.copyfile(f, out / f.name)
+    film_kho.anh_danh_muc(out / "kho_do.jpg")
     _write_text(d / "agents" / "SETS_API.md", film_sets.api_text() + "\n")
     (d / "sets").mkdir(exist_ok=True)
     lib = []
@@ -976,7 +978,8 @@ def _run_sets(project: str, s: dict) -> None:
            feedback_block="" if not fb else
            "\n## This is a REVISION\nsets.json and sets/ already exist from the previous round. Keep what is good, change only what is "
            "asked here, then do the look-fix rounds and the final full preview again:\n" + fb + "\n")
-    job = _agent(project, SETS, SETS_TRIES, lambda j: _sets_end(project, j))
+    job = _agent(project, SETS, SETS_TRIES, lambda j: _sets_end(project, j),
+                 read=(film_sets.ROOT, Path(film_sets.__file__).resolve()))
     _set(s, "sets", "running", job=job.id)
     s["message"] = "Agent đang sửa bối cảnh theo góp ý" if fb else "Agent đang chọn bối cảnh cho kịch bản và dựng phòng còn thiếu"
 
@@ -1125,7 +1128,13 @@ FILM_BLOCK = (
     "- Sets: a baked set is `<FilmSet name=\"…\" keyAt={[x, y, z]} />`: a whole room with real textures, sun, bounced "
     "light, sun beams, dust and steam. It looks far better than anything built from blocks, so stage every scene that can "
     "plausibly happen there in a baked set, and write in the sets section of shotlist.md which one each place uses. Its "
-    "furniture cannot be moved, recoloured or removed.\n"
+    "furniture cannot be moved, recoloured or removed, except the items listed under \"Furniture that can MOVE\" of that set.\n"
+    "- Moving furniture: when the story spins or pushes a listed item, write it in the row as one shared angle: "
+    "`deg = keys(t, …)`, `<FilmSet … move={{ ghe: { rotz: deg } }} />` and `rotz={deg}` for whoever sits in it, and repeat "
+    "the angle that is in force in EVERY later row (cuts do not reset the story). If the script moves something that is not listed, "
+    "stage it without showing the move.\n"
+    "- Haircut cape: `acc={{ barberCape: { on, color } }}` on the seated actor (simulated cloth). Never design capes, robes or blankets "
+    "from cones or boxes in cast.tsx. While it is worn the arms and body rest under the cloth: give that person head and face acting only.\n"
     "- Never put DayLights, NightLights, Room, floors or walls in a shot that has a FilmSet. Exactly one FilmSet per shot, "
     "with keyAt = chest/face of the main character of that shot.\n"
     "- Places with no baked set: build them from the plain blocks (Room, Yard, …) with DayLights as usual, plus one "
@@ -1134,8 +1143,18 @@ FILM_BLOCK = (
     "- Staging: put people with `filmSpot(set, spot)` or on the free floor area listed for the set, never inside a listed "
     "solid. Keep the camera inside the camera bounds listed for the set, for its whole move: outside there is only the "
     "back of a wall.\n"
-    "- Camera: the engine has real depth of field and motion blur. Prefer lenses 28–50 mm and one slow move per shot; "
-    "groups use frameGroup([...], {h, fill}) wrapped in safeCam(cam, {ceil, bounds}).\n"
+    "- Camera: the engine has real depth of field and motion blur. Prefer lenses 28–50 mm and one slow move per shot.\n"
+    "- Fill the frame. In a tall frame a whole standing person leaves half of the picture to bare floor and ceiling, which looks empty. "
+    "In a baked set write every normal row as `filmCam(\"<set>\", [{ at, h, sit, rotz }, …], { from })` (API3D.md): it searches the room for "
+    "the camera that sees every face with the least bare floor and ceiling. Plan positions for it: people 1.5–2.2 apart and one a little behind the "
+    "other, not spread across the room; cut at thigh or chest instead of showing shoes; tell a scene with singles and pairs, not with repeated "
+    "group shots from far away. An orbit or other special move starts from the numbers filmCam would give, so it is as close. The automatic check "
+    "rejects a shot whose frame is more than half bare floor + ceiling. One shot that shows off the room may be `wide: true` (long videos: one in eight); never the "
+    "first shot.\n"
+    "- Every shot shows a face. Someone who enters walks toward the camera or across the frame, not away from it, above all in the first shot; a chair or "
+    "desk that faces a wall is shot from the side or through a mirror. Give filmCam the same rotz as the actor. A shot of only backs is rejected.\n"
+    "- Mirrors: a set with \"Mirrors\" in API3D.md reflects the room and the people for real. When someone looks into one, use it: the camera behind their "
+    "shoulder, the face in the glass (`filmMirror`), only that one person as the subject. Write in the row what the mirror shows.\n"
     "- Shot length: 2.5–5 s; fewer, richer shots.\n"
     "- In agents/brief_common.md tell scene agents to read agents/SKILLS.md and to clear every ROBO_CHECK / \"! bố cục\" "
     "line, including \"camera nằm trong tường\".\n\n")
@@ -1635,9 +1654,20 @@ def _clear_qc_notes(d: Path, names) -> None:
             _write_text(bf, re.sub(re.escape(QC_BEGIN) + r".*?" + re.escape(QC_END) + r"\n?", "", text, flags=re.S))
 
 
+def _to_fix(project: str, s: dict) -> dict[str, list[str]]:
+    """{shot: lỗi} phải giao agent sửa: lỗi QC nặng + shot dựng lỗi (sai kiểu, sai thuộc tính, ném lỗi lúc chạy)."""
+    out = {k: list(v) for k, v in ((s.get("qc") or {}).get("shots") or {}).items()}
+    if bad := s.get("test_failed"):
+        st = load_test_status(project)
+        for x in bad:
+            why = " ".join(str((st.get(x) or {}).get("traceback") or "no detail").split())[-900:]
+            out.setdefault(x, []).insert(0, "DOES NOT BUILD, the whole video stops until this is fixed: " + why)
+    return out
+
+
 def _qc_fix(project: str, s: dict) -> bool:
-    """Giao lại agent cảnh của các shot có lỗi QC nặng một vòng sửa. False nếu không có gì để giao."""
-    heavy = (s.get("qc") or {}).get("shots") or {}
+    """Giao lại agent cảnh của các shot dựng lỗi hoặc có lỗi QC nặng một vòng sửa. False nếu không có gì để giao."""
+    heavy = _to_fix(project, s)
     sc = s.get("scenes") or {}
     by_agent = {name: [x for x in a["shots"] if x in heavy] for name, a in (sc.get("agents") or {}).items()}
     by_agent = {k: v for k, v in by_agent.items() if v}
@@ -1662,8 +1692,8 @@ def qc_fix(project: str) -> dict:
     with _LOCK:
         s = _load(project)
         s = _require(_reconcile(project, s) if s else None, "approve_shots", ("waiting",))
-        if not (s.get("qc") or {}).get("shots"):
-            raise ProjectError("QC không có lỗi nặng nào để giao sửa")
+        if not _to_fix(project, s):
+            raise ProjectError("Không có shot dựng lỗi hay lỗi QC nặng nào để giao sửa")
         if not _qc_fix(project, s):
             raise ProjectError("Không tìm thấy agent cảnh của các shot lỗi (chạy lại agent ở tab Agent)")
     return view(project)
@@ -2014,6 +2044,9 @@ def _auto_gate(project: str, s: dict) -> None:
             _do_approve_sets(project, s)
         elif step == "approve_shots":
             if bad := s.get("test_failed"):
+                # shot dựng lỗi thì không ghép được video: thêm một vòng ngoài hạn mức QC rồi mới dừng chờ user
+                if s.get("qc_rounds", 0) < QC_FIX_ROUNDS + 1 and _qc_fix(project, s):
+                    return
                 s["message"] = (f"Tự động dừng: {len(bad)} shot dựng lỗi ({', '.join(bad[:8])}); sửa ở tab Agent / "
                                 "Chấm hình rồi Duyệt hình")
                 _save(project, s)

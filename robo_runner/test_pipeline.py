@@ -143,7 +143,7 @@ def fake_job(project, kind, name=None, cb=None):
     return j
 
 
-def fake_agent(project, name, tries, after=None, effort=None):
+def fake_agent(project, name, tries, after=None, effort=None, read=()):
     j = fake_job(project, "agent", name, after)
     j.params["effort"] = effort
     return j
@@ -1765,6 +1765,10 @@ ok("frameGroup" in _skc and "frameGroup" in _brc and "safeCam" in _skc,
 ok("Cinematic mode" not in (_d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
    and not list((_d / "agents" / "samples").glob("cine_*")), "project webgpu không có block/mẫu cine")
 # ---------- three.js Phim (renderer film: bối cảnh nướng sẵn) ----------
+import random  # noqa: E402
+import shutil  # noqa: E402
+
+import film_kho  # noqa: E402
 import film_sets  # noqa: E402
 _fr = TMP / "film"
 (_fr / "sets" / "bep_thu").mkdir(parents=True)
@@ -1786,6 +1790,24 @@ for _f in film_sets.FILES:
 _fc = "\n".join(film_sets.catalogue(_fr))
 ok("### bep_thu" in _fc and "giua: at [0, 0]" in _fc and "sit 0.8" in _fc and "Bàn x 1.5…3.0" in _fc
    and "bounds: [-2.5, 2.5, -2.5, 2.5]" in _fc, f"catalogue bối cảnh phải theo đơn vị robo: {_fc}")
+ok("can MOVE" not in _fc and "barberCape" in _fc, "phòng không có đồ cử động thì không chào move; khăn choàng luôn có")
+_cj = _fr / "sets" / "bep_thu" / "set.json"
+_c0 = _cj.read_text(encoding="utf-8")
+_cj.write_text(json.dumps({**json.loads(_c0), "movers": {"ghe": {"name": "ghế xoay", "at": [1, 1, 0], "rotz": 180}}}), encoding="utf-8")
+ok(film_sets.missing("bep_thu", _fr) == ["dong_ghe.v.bin", "dong_ghe.i.bin", "dong_ghe_c.png", "dong_ghe_nr.png"], "đồ cử động chưa nướng thì phòng chưa dùng được")
+for _f in film_sets.missing("bep_thu", _fr):
+    (_fr / "data" / "bep_thu" / _f).write_bytes(b"x")
+_fm = "\n".join(film_sets.catalogue(_fr))
+ok("ghe = ghế xoay, pivot at [3.00, 3.00], normally faces rotz 180" in _fm and "move={{ ghe: { rotz: deg } }}" in _fm and "keyAt={…}" in _fm, f"API3D.md phải chỉ cách xoay đồ: {_fm}")
+_cj.write_text(json.dumps({**json.loads(_c0), "mirrors": {"guong1": {"name": "gương nhà tắm", "at": [0, 2, 1.5], "n": [0, -1, 0], "w": 1, "h": .8}}}), encoding="utf-8")
+ok(film_sets.missing("bep_thu", _fr) == ["guong.v.bin", "guong.i.bin"], "gương chưa nướng thì phòng chưa dùng được")
+for _f in film_sets.missing("bep_thu", _fr):
+    (_fr / "data" / "bep_thu" / _f).write_bytes(b"x")
+_fm = "\n".join(film_sets.catalogue(_fr))
+ok("guong1 = gương nhà tắm, centre [0.00, 6.00, 4.50], 3.0 wide × 2.4 high, faces (0, -1)" in _fm and 'filmMirror("bep_thu", [x, y, z])' in _fm
+   and 'keep: [face] })`' in _fm, f"API3D.md phải chỉ cách dùng gương: {_fm}")
+ok("Mirrors" not in _fc and 'filmCam("bep_thu", people, { from })' in _fc, "phòng không gương thì không chào gương; máy quay mặc định là filmCam")
+_cj.write_text(_c0, encoding="utf-8")
 raises(SystemExit, film_sets.build, "../x", film_sets.STEPS, _fr)
 raises(SystemExit, film_sets.build, "bep_thu", ("la",), _fr)
 _df = project_dir("fm1")
@@ -1799,15 +1821,16 @@ pipeline._run_direct("fm1", pipeline._new("idea", "x", "", 40, eng="three_film")
 _apif = (_df / "agents" / "API3D.md").read_text(encoding="utf-8")
 _brf = (_df / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
 ok("### bep_thu" in _apif and "FilmSet = (" in _apif and "FilmArea = (" in _apif and "function frameGroup" in _apif and "Actor = (a: ActorProps)" in _apif
-   and "SkyDome =" not in _apif and "CineActor" not in _apif, "API3D.md film: bối cảnh + FilmSet + camera, không có khối WebGPU/cine")
-ok("Film mode" in _brf and "Cinematic mode" not in _brf and "$" not in _brf.replace("$workdir", ""), "brief DIRECTOR film phải có block Phim và thay hết biến")
+   and "SkyDome =" not in _apif and "CineActor" not in _apif and "CapeMesh" not in _apif and "FilmMove = {" in _apif and "filmCam = (" in _apif and "filmMirror = (" in _apif, "API3D.md film: bối cảnh + FilmSet + camera, không có khối WebGPU/cine")
+ok("filmCam(" in _brf and "Film mode" in _brf and "Cinematic mode" not in _brf and "$" not in _brf.replace("$workdir", ""), "brief DIRECTOR film phải có block Phim và thay hết biến")
 ok((_df / "agents" / "SKILLS.md").read_text(encoding="utf-8") == (pipeline.TEMPLATES / "skills_three_film.md").read_text(encoding="utf-8"), "SKILLS.md film")
 ok((_df / "agents" / "samples" / "film_s01.tsx").is_file() and not list((_df / "agents" / "samples").glob("cine_*")), "mẫu shot film")
 # ---------- bước dựng bối cảnh (SETS -> duyệt -> nướng) ----------
-_sets_fns = [film_sets.sets, film_sets.missing, film_sets.plan, film_sets.install, film_sets.owner]
+_sets_fns = [film_sets.sets, film_sets.missing, film_sets.plan, film_sets.install, film_sets.owner, film_sets.giong_phong]
 _sets_def = [f.__defaults__ for f in _sets_fns]
 film_sets.sets.__defaults__ = film_sets.missing.__defaults__ = film_sets.owner.__defaults__ = film_sets.install.__defaults__ = (_fr,)
 film_sets.plan.__defaults__ = (_fr, "")
+film_sets.giong_phong.__defaults__ = ("", _fr)
 BAKES = []
 
 
@@ -1816,12 +1839,12 @@ def fake_bake(project, names, on_end=None):
     return fake_job(project, "bake", None, on_end)
 
 
-def make_set(d, name, loi=(), ma="x = 1\n", xem=True):
+def make_set(d, name, loi=(), ma="x = 1\n", xem=True, do=None):
     q = d / "sets" / name / "xem"
     q.mkdir(parents=True, exist_ok=True)
     (q.parent / "canh.py").write_text(ma, encoding="utf-8")
     c = json.loads((_fr / "sets" / "bep_thu" / "set.json").read_text(encoding="utf-8"))
-    (q.parent / "set.json").write_text(json.dumps({**c, "title": "Phòng khách"}), encoding="utf-8")
+    (q.parent / "set.json").write_text(json.dumps({**c, "title": "Phòng khách", "solids": [{"name": n, "min": [0, 0, 0], "max": [1, 1, 1]} for n in do or (name + " a", name + " b")]}), encoding="utf-8")
     (q / "toan.png").write_bytes(b"png")
     if xem:
         (q / "xem.json").write_text(json.dumps({"hash": film_sets.source_hash(q.parent), "du_goc": True, "loi": list(loi), "chu_y": ["hơi tối"], "anh": ["toan"]}), encoding="utf-8")
@@ -1886,6 +1909,14 @@ try:
     make_set(_d1, "phong_khach", ma="x = 2\n")
     finish(LAUNCHED[-1])
     ok(P("st1")["step"] == "approve_sets" and not P("st1").get("sets_feedback"), "sửa xong quay lại cổng")
+    # phòng gần trùng một phòng trong kho: phải dùng lại hoặc nêu lý do
+    _ds = [x["name"] for x in json.loads((_fr / "sets" / "bep_thu" / "set.json").read_text(encoding="utf-8"))["solids"]]
+    make_set(_d1, "phong_khach", ma="x = 2\n", do=_ds)
+    ok(any("gần trùng phòng bep_thu" in x for x in film_sets.plan(_d1, project="st1")[1]), "phòng gần trùng phải bị chặn")
+    _sj = json.loads((_d1 / "sets.json").read_text(encoding="utf-8"))
+    (_d1 / "sets.json").write_text(json.dumps({**_sj, "different": {"phong_khach": "cần cửa ra ngõ"}}), encoding="utf-8")
+    ok(not film_sets.plan(_d1, project="st1")[1], "nêu lý do thì được dựng riêng")
+    make_set(_d1, "phong_khach", ma="x = 2\n")
     # duyệt -> chép vào kho + nướng; nướng thiếu dữ liệu thì không đi tiếp
     pipeline.approve_sets("st1")
     s = P("st1")
@@ -1948,6 +1979,106 @@ finally:
     jobs.start_bake = _bake0
     for _fn, _dv in zip(_sets_fns, _sets_def):
         _fn.__defaults__ = _dv
+# ---------- kho đồ dùng chung (film_kho) ----------
+_kr, _ks = TMP / "kho_root", TMP / "kho_phong" / "quan_nuoc"
+(_kr / "kho").mkdir(parents=True)
+_ks.mkdir(parents=True)
+shutil.copytree(film_sets.ROOT / "tools", _kr / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+(_ks / "phu.py").write_text("""import math
+from bo_do import *
+HP = math.pi / 2
+def _canh(r): return r * HP
+def ve_bien(w=40, h=30):
+    \"\"\"Biển giá nước chè.\"\"\"
+    return np.zeros((h, w, 3))
+def bien_gia(loc, yaw=0):
+    \"\"\"Biển giá treo tường.\"\"\"
+    with khoi("biển giá", loc, yaw):
+        tam("B", _canh(.4), .3, "bien")
+""", encoding="utf-8")
+(_ks / "canh.py").write_text("""from bo_do import *
+from ha_noi import *
+from phu import *
+def binh_thuy(loc, yaw=0):
+    with khoi("bình thuỷ", loc, yaw): box("A", (0, 0, 0), (1, 1, 1), "nhua_do")
+def quat_dien(loc, yaw=0):
+    with khoi("quạt cây", loc, yaw): box("A", (0, 0, 0), (1, 1, 2), "nhua_do")
+def chep(loc, yaw=0):
+    \"\"\"Chép y nguyên bình thuỷ.\"\"\"
+    with khoi("bình thuỷ", loc, yaw): box("A", (0, 0, 0), (1, 1, 1), "nhua_do")
+def vat_lieu_quan():
+    for t in "xz": go("go_cu_" + t, (.2, .1, .05), t)
+def ghe_cu(loc, yaw=0):
+    with khoi("chõng tre", loc, yaw): box("G", (0, 0, 0), (1, 1, 1), "go_cu_z")
+def the_bai(loc, so): 
+    with khoi("thẻ bài", loc): text("T", so, .1, "giay_do", (0, 0, 0), (0, 0, 0))
+def day_dien():
+    with khoi("dây điện"): tube("D", [(0, 0, 0), (1, 1, 1)], .01, "sat")
+def ke_goc(loc):
+    with khoi("kệ góc", loc): box("K", (0, 0, 0), (PHONG["x1"], 1, 1), "go")
+def build():
+    bat_dau("Q"); vat_lieu(); vat_lieu_quan(); anh_ve("bien", ve_bien())
+    binh_thuy((0, 0, 0)); the_bai((1, 0, 0), "SỐ 7")
+""", encoding="utf-8")
+_mon, _hong = film_kho.tach(_ks, _kr)
+_mk = {m["id"]: m for m in _mon}
+ok(set(_mk) == {"ve_bien", "bien_gia", "binh_thuy", "quat_dien", "chep", "the_bai", "ghe_cu"} and {h["id"] for h in _hong} == {"day_dien", "ke_goc"}, f"tách món: {set(_mk)} {_hong}")
+_ma = _mk["bien_gia"]["ma"]
+ok("def _canh" in _ma and "HP = " in _ma and "def ve_bien" in _ma and "VAT_LIEU_RIENG" in _ma and "import *\nfrom phu" not in _ma and "def binh_thuy" not in _ma, "món phải mang theo hàm phụ, hằng, vật liệu riêng")
+compile(_ma, "bien_gia", "exec")
+ok("'go_cu_z': lambda: go('go_cu_' + 'z'" in _mk["ghe_cu"]["ma"], "vật liệu gom trong hàm riêng, tạo trong vòng lặp, vẫn phải đi theo món")
+ok(_mk["the_bai"]["them"] == {"so": "SỐ 7"}, "tham số bắt buộc lấy từ chỗ gọi trong build()")
+_doi = []
+
+
+def fake_do(viec, out, root=None):
+    """Số đo giả: món nào cũng có hình riêng, trừ cặp bình thuỷ ~ cây nước (cùng hình, cùng cỡ)."""
+    _doi.append(len(viec))
+    out.mkdir(parents=True, exist_ok=True)
+    ra = {}
+    for v in viec:
+        k = "cay_nuoc" if v["id"] in ("binh_thuy", "chep") else v["id"]
+        (out / f"{v['id']}.jpg").write_bytes((film_sets.ROOT / "mau" / "bep_cao.jpg").read_bytes())
+        g = random.Random(k)
+        h = [0.0] * 64
+        for a, b in ((0, 32), (32, 48), (48, 64)):
+            h[g.randrange(a, b)] = 1.0
+        ra[v["id"]] = {"kich": [round(g.uniform(.1, 2), 2) for _ in range(3)], "tam_giac": 10, "hinh": h}
+    return ra
+
+
+_do0, film_kho._do = film_kho._do, fake_do
+try:
+    _kq = {m["id"]: m for m in film_kho.kiem(_ks, _kr)["mon"]}
+    ok(_kq["binh_thuy"]["muc"] == "nghi" and _kq["binh_thuy"]["gan"][0]["id"] == "cay_nuoc", f"khác tên nhưng cùng hình phải nghi trùng: {_kq['binh_thuy']['gan']}")
+    ok(_kq["quat_dien"]["muc"] == "nghi" and _kq["quat_dien"]["gan"][0]["id"] == "quat_cay", f"cùng tên khác hình phải nghi trùng: {_kq['quat_dien']['gan']}")
+    ok(_kq["chep"]["muc"] == "giong_het" and _kq["bien_gia"]["muc"] == "moi", f"chép nguyên mã phải là trùng: {_kq['chep']['muc']} {_kq['bien_gia']['muc']}")
+    ok((_ks / "kho" / "so_sanh.jpg").is_file(), "ảnh so sánh")
+    _q = {q["id"]: q for q in film_kho.quyet(_ks)}
+    ok(not _q["binh_thuy"]["luu"] and _q["bien_gia"]["luu"] and not _q["day_dien"]["luu"], "nghi trùng mà chưa ai xác nhận thì không cất")
+    (_ks / "kho_chon.json").write_text(json.dumps({"binh_thuy": {"chon": "moi"}, "quat_dien": {"chon": "moi", "ly_do": "quạt công nghiệp"}, "chep": {"chon": "moi", "ly_do": "x"},
+                                                   "the_bai": {"chon": "rieng"}, "ve_bien": "sai kiểu"}), encoding="utf-8")
+    _q = {q["id"]: q for q in film_kho.quyet(_ks)}
+    ok(not _q["binh_thuy"]["luu"], "nói là mới nhưng không nêu lý do: không cất")
+    ok(_q["quat_dien"]["luu"] and not _q["chep"]["luu"] and not _q["the_bai"]["luu"], "agent quyết định món nghi, không cãi được món giống hệt")
+    _ct = film_kho.cat(_ks, "kh1", _kr)
+    ok(sorted(_ct) == ["bien_gia", "ghe_cu", "quat_dien", "ve_bien"] and (_kr / "kho" / "bien_gia.py").is_file(), f"cất món mới: {_ct}")
+    _cu = (_kr / "kho" / "bien_gia.py").read_bytes()
+    ok(film_kho.cat(_ks, "kh1", _kr) == [] and (_kr / "kho" / "bien_gia.py").read_bytes() == _cu, "cất lại không thêm, không ghi đè")
+    ok("`bien_gia(loc, yaw=0)`" in film_sets.api_text(_kr) and "bien_gia" in film_kho.danh_muc(_kr), "agent sau phải thấy món trong kho")
+    # màn hình Kho: món gốc + món đã cất, món nào đang ở phòng nào; ảnh chỉ trả theo tên có thật
+    shutil.copytree(_ks, _kr / "sets" / "quan_nuoc", ignore=shutil.ignore_patterns("kho*"))
+    (_kr / "sets" / "quan_nuoc" / "set.json").write_text((_fr / "sets" / "bep_thu" / "set.json").read_text(encoding="utf-8"), encoding="utf-8")
+    _tq = film_kho.tong_quan(_kr)
+    _tm = {m["id"]: m for m in _tq["mon"]}
+    ok(_tm["bien_gia"]["project"] == "kh1" and not _tm["bien_gia"]["goc"] and _tm["bien_gia"]["ngay"] and _tm["quat_cay"]["goc"] and _tm["quat_cay"]["anh"], f"màn hình Kho: {_tm['bien_gia']}")
+    ok(_tm["ve_bien"]["phong"] == ["quan_nuoc"] and _tm["quat_cay"]["phong"] == [], "món đang dùng ở phòng nào")
+    ok([p["id"] for p in _tq["phong"]] == ["quan_nuoc"] and not _tq["phong"][0]["san_sang"] and not _tq["phong"][0]["anh"], f"phòng trong kho: {_tq['phong']}")
+    ok(film_kho.anh("mon", "bien_gia", _kr) and not any(film_kho.anh(*x, _kr) for x in (("mon", "../tools/bo_do"), ("phong", "quan_nuoc"), ("la", "bien_gia"))), "ảnh kho theo tên có thật")
+    (_ks / "canh.py").write_text("def build(): pass\n", encoding="utf-8")
+    ok(film_kho.quyet(_ks) == [], "mã đổi sau khi kiểm: kết luận cũ hết giá trị")
+finally:
+    film_kho._do = _do0
 _bj = Job(id="bk", project="st1", kind="bake", params={}, total=10)
 for _l in ("Blender: x", "BẮT ĐẦU phong_khach canh", "BẮT ĐẦU phong_khach hinh"):
     jobs._bake_line(_bj, _l)
@@ -2063,6 +2194,26 @@ finish(QCS[-1])
 s = P("qc1")
 ok(s["step"] == "full" and any("QC còn 1 lỗi nặng" in w for w in s.get("warnings", [])),
    f"hết vòng sửa: auto chạy tiếp, ghi cảnh báo: {s['step']} {s.get('warnings')}")
+# shot dựng lỗi: auto giao lại agent kèm lỗi biên dịch (thêm một vòng ngoài hạn mức QC), hết lượt mới dừng
+studio.approve("qc1", "shots", False)
+_sb = pipeline._new("idea", "x", "", 40, eng="three")
+_sb.update(auto=True, test_failed=["s03"], qc_rounds=1,
+           scenes={"order": ["A", "B"], "agents": {n: {"shots": sh, "status": "ok", "job": None, "error": None, "started": None, "ended": None, "note": None}
+                                                   for n, sh in (("A", ["s01", "s02"]), ("B", ["s03"]))}})
+pipeline._set(_sb, "approve_shots", "waiting")
+pipeline._save("qc1", _sb)
+__import__("projects").save_test_status("qc1", {"s03": {"status": "failed", "traceback": "s03.tsx:25:48 error TS2353: 'pose' does not exist"}})
+pipeline._auto_gate("qc1", _sb)
+s = P("qc1")
+ok(s["step"] == "scenes" and s["qc_rounds"] == 2 and LAUNCHED[-1].params["name"] == "B", f"shot dựng lỗi phải giao lại đúng agent: {s['step']} {s['message']}")
+ok("DOES NOT BUILD" in (_bb := (_dq / "agents" / "brief_B.md").read_text(encoding="utf-8")) and "TS2353" in _bb, "brief phải có lỗi biên dịch")
+finish(LAUNCHED[-1])
+_sb = pipeline._load("qc1")
+_sb["test_failed"] = ["s03"]
+pipeline._set(_sb, "approve_shots", "waiting")
+pipeline._save("qc1", _sb)
+pipeline._auto_gate("qc1", _sb)
+ok(P("qc1")["status"] == "waiting" and "s03" in P("qc1")["message"], f"hết lượt sửa thì dừng chờ user: {P('qc1')['step']} {P('qc1')['status']} {P('qc1').get('qc_rounds')} {P('qc1')['message']}")
 # QC hỏng không chặn quy trình; QC sạch thì không giao agent
 studio.approve("qc1", "shots", False)
 _sq2 = pipeline._new("idea", "x", "", 40, eng="three")

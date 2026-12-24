@@ -46,6 +46,7 @@ def _signature(text: str, start: int) -> str:
 
 GPU_ONLY = "gpu.tsx"  # khối chỉ chạy trên engine WebGPU
 FILM_ONLY = "film.tsx"  # khối chỉ chạy trên renderer "film" (bối cảnh nướng sẵn, đèn diện tích)
+WEAR = "wear.tsx"  # phần trong của Actor (khăn mô phỏng vải), shot không gọi thẳng
 CINE_DIR = "cine"  # lib/cine: thư viện của chế độ "three.js Điện ảnh" (renderer "cine"), chỉ liệt kê cho renderer đó
 CINE_ORDER = ["rooms.tsx", "character.tsx", "fx.tsx", "camera.ts", "style.ts", "materials.ts", "shapes.tsx"]
 # khối @robo3d cơ bản vẫn hữu ích trong chế độ cine (tọa độ/keys, act của nhân vật, đạo cụ, khối WebGPU ngoài trời)
@@ -98,7 +99,7 @@ def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
     else:
         files = [lib / f for f in ORDER if (lib / f).is_file()]
         files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
-                        and p.name != FILM_ONLY
+                        and p.name not in (FILM_ONLY, WEAR)
                         and (gpu or p.name != GPU_ONLY))
     for f in files:
         out += _section(f, f.name + (" (WebGPU only)" if f.name == GPU_ONLY else ""))

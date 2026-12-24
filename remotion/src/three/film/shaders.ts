@@ -35,29 +35,47 @@ uniform sampler2D tPart;
 vec4 part(int k,int c){return texelFetch(tPart,ivec2((k%${PART_ROW})*${PART_W}+c,k/${PART_ROW}),0);}
 `;
 
-export const VS_STATIC = /* glsl */ `precision highp float;uniform mat4 uVP;uniform float uMirror;in vec2 uv2;in vec4 mat;out vec3 vP,vN;out vec2 vUv;out vec4 vMat;
-void main(){vP=position;vN=normal;vUv=uv2;vMat=mat;vec3 p=position;p.z*=uMirror;gl_Position=uVP*vec4(p,1.);}`;
+/** uRef = ma trận soi gương (đơn vị khi vẽ thường): cả thế giới lật qua mặt sàn hoặc mặt gương, máy quay giữ nguyên.
+ *  MOVE = đồ cử động của bối cảnh (ghế xoay…): cùng lưới + vân nướng sẵn, thêm ma trận dời/xoay của khung này. */
+export const VS_STATIC = /* glsl */ `precision highp float;uniform mat4 uVP,uRef;in vec2 uv2;in vec4 mat;out vec3 vP,vN;out vec2 vUv;out vec4 vMat;
+#ifdef MOVE
+uniform mat4 uMove;
+#endif
+void main(){vP=position;vN=normal;vUv=uv2;vMat=mat;
+#ifdef MOVE
+  vP=(uMove*vec4(position,1.)).xyz;vN=mat3(uMove)*normal;
+#endif
+  gl_Position=uVP*(uRef*vec4(vP,1.));}`;
 
 /** Vật động gộp chung một lưới; ma trận từng mảnh đọc từ tPart. uCast: 0 = vẽ hình, 1 = bản đồ bóng, 2 = bóng che ánh sáng dội. */
 export const VS_DYN = /* glsl */ `precision highp float;precision highp int;precision highp sampler2D;${PART}
-uniform mat4 uVP;uniform float uMirror;uniform int uCast;in vec2 uv2;in vec3 tint;in float pid;out vec3 vP,vN,vO;out vec2 vUv;out vec3 vTint;flat out int vK;
+uniform mat4 uVP,uRef;uniform int uCast;in vec2 uv2;in vec3 tint;in float pid;out vec3 vP,vN,vO;out vec2 vUv;out vec3 vTint;flat out int vK;
 void main(){int k=int(pid+.5);vec4 a=part(k,0),b=part(k,1),c=part(k,2);vec4 q=vec4(position,1.);vP=vec3(dot(a,q),dot(b,q),dot(c,q));
   vec3 u=vec3(a.x,b.x,c.x),v=vec3(a.y,b.y,c.y),w=vec3(a.z,b.z,c.z);vec3 n=mat3(cross(v,w),cross(w,u),cross(u,v))*normal;vN=n*inversesqrt(max(dot(n,n),1e-20));
   vO=position*vec3(length(u),length(v),length(w));vUv=uv2;vTint=tint;vK=k;int f=int(part(k,4).w+.5);
   if((uCast==1&&(f&F_NOSHADOW)!=0)||(uCast==2&&(f&(F_NOSHADOW|F_BIG))!=0)){gl_Position=vec4(0.,0.,-2.,1.);return;}
-  vec3 p=vP;p.z*=uMirror;gl_Position=uVP*vec4(p,1.);}`;
+  gl_Position=uVP*(uRef*vec4(vP,1.));}`;
 export const FS_SHADOW = `out vec4 o;void main(){o=vec4(1.);}`;
 
 export const FS_MAIN = /* glsl */ `
 in vec3 vP,vN;in vec2 vUv;
 #ifdef DYN
 ${PART}
-in vec3 vO,vTint; flat in int vK; uniform sampler2DArray tMaps; uniform sampler3D tSH; uniform vec3 uSHmin,uSHmax,uSHn; uniform vec3 uSky,uGnd; uniform vec3 uFillD[2],uFillC[2];
+in vec3 vO,vTint; flat in int vK; uniform sampler2DArray tMaps; uniform vec3 uSky,uGnd; uniform vec3 uFillD[2],uFillC[2];
 #else
-in vec4 vMat; uniform sampler2D tCol,tNR,tLM;
+in vec4 vMat; uniform sampler2D tCol,tNR;
+#ifndef MOVE
+uniform sampler2D tLM;
+#endif
+#endif
+#if defined(DYN)||defined(MOVE)
+uniform sampler3D tSH; uniform vec3 uSHmin,uSHmax,uSHn;
+/** Ánh sáng dội tại P theo hướng N, nội suy từ lưới điểm đo trong phòng. */
+vec3 bounce(vec3 P,vec3 N){vec3 g=clamp((P-uSHmin)/(uSHmax-uSHmin),0.,1.)*(uSHn-1.)+.5;vec3 c[9];for(int k=0;k<9;k++)c[k]=texture(tSH,vec3(g.xy/uSHn.xy,(float(k)*uSHn.z+g.z)/(9.*uSHn.z))).rgb;
+  return max(vec3(0.),c[0]*.282095+.488603*(c[1]*N.y+c[2]*N.z+c[3]*N.x)+1.092548*(c[4]*N.x*N.y+c[5]*N.y*N.z+c[7]*N.x*N.z)+.315392*c[6]*(3.*N.z*N.z-1.)+.546274*c[8]*(N.x*N.x-N.y*N.y));}
 #endif
 layout(location=0) out vec4 o;
-uniform vec3 uEye; uniform float uMirror; uniform float uDebug; uniform bool uHasSet;
+uniform vec3 uEye; uniform float uMirror; uniform vec4 uClip; uniform float uDebug; uniform bool uHasSet;
 struct Light{vec3 p,n;float e;vec3 c;float w;float spec;mat4 vp;float tex;};
 uniform Light uL[NL]; uniform sampler2DShadow tS[NL];
 uniform vec3 uSunD,uSunC; uniform mat4 uSunVP[2]; uniform sampler2DShadow tSun[2]; uniform float uSunTex[2];
@@ -78,8 +96,9 @@ float G1(float c,float a){float a2=a*a;return 2.*c/(c+sqrt(a2+(1.-a2)*c*c)+1e-6)
 vec3 bumpN(vec3 N,vec3 q0,vec3 q1,float h){vec3 R1=cross(q1,N),R2=cross(N,q0);float d=dot(q0,R1);vec3 g=sign(d)*(dFdx(h)*R1+dFdy(h)*R2);return normalize(abs(d)*N-g);}
 void main(){
   vec3 P=vP,V=normalize(uEye-P);vec4 r0=rnd4(gl_FragCoord.xy,1u),r1=rnd4(gl_FragCoord.xy,2u);
-  if(uMirror<0.){if(P.z<.0005)discard;V=normalize(vec3(uEye.xy,-uEye.z)-P);}
-  float dist=length(P-(uMirror<0.?vec3(uEye.xy,-uEye.z):uEye));
+  // lượt soi gương: uEye = mắt đã lật qua mặt gương, uClip = chỉ giữ phần trước mặt gương
+  if(dot(uClip,vec4(P,1.))<.0005)discard;
+  float dist=length(P-uEye);
   vec3 q0=dFdx(P),q1=dFdy(P),Ng=normalize(cross(q0,q1));if(dot(Ng,V)<0.)Ng=-Ng;vec3 N=normalize(vN);if(dot(N,Ng)<0.)N=-N;
   vec3 alb,ind,emi=vec3(0.);float rough,metal=0.,coat=0.,crough=.18,f0=.04,socc=1.;
 #ifdef DYN
@@ -102,13 +121,18 @@ void main(){
     else {rough=clamp(rough+.12*(fbm(vO*30.,3)-.5),.08,1.);}
     if(h!=0.)N=bumpN(N,q0,q1,h);
   }
-  if(uHasSet){vec3 g=clamp((P-uSHmin)/(uSHmax-uSHmin),0.,1.)*(uSHn-1.)+.5;vec3 c[9];for(int k=0;k<9;k++)c[k]=texture(tSH,vec3(g.xy/uSHn.xy,(float(k)*uSHn.z+g.z)/(9.*uSHn.z))).rgb;
-    ind=max(vec3(0.),c[0]*.282095+.488603*(c[1]*N.y+c[2]*N.z+c[3]*N.x)+1.092548*(c[4]*N.x*N.y+c[5]*N.y*N.z+c[7]*N.x*N.z)+.315392*c[6]*(3.*N.z*N.z-1.)+.546274*c[8]*(N.x*N.x-N.y*N.y));}
+  if(uHasSet)ind=bounce(P,N);
   else ind=mix(uGnd,uSky,N.z*.5+.5)+uFillC[0]*max(dot(N,uFillD[0]),0.)+uFillC[1]*max(dot(N,uFillD[1]),0.);
 #else
   vec3 Ns=N;
-  alb=texture(tCol,vUv).rgb;vec3 nr=texture(tNR,vUv).rgb;rough=nr.b;metal=vMat.x;coat=vMat.y;crough=.03;f0=pow((vMat.w-1.)/(vMat.w+1.),2.);ind=texture(tLM,vUv).rgb;
+  alb=texture(tCol,vUv).rgb;vec3 nr=texture(tNR,vUv).rgb;rough=nr.b;metal=vMat.x;coat=vMat.y;crough=.03;f0=pow((vMat.w-1.)/(vMat.w+1.),2.);
+#ifndef MOVE
+  ind=texture(tLM,vUv).rgb;
+#endif
   {vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 p1=cross(q1,N),p0=cross(N,q0);vec3 T=p1*s0.x+p0*s1.x,B=p1*s0.y+p0*s1.y;float dm=max(dot(T,T),dot(B,B));float sc=dm==0.?0.:inversesqrt(dm)*sign(dot(cross(q0,q1),N));vec2 n2=nr.xy*2.-1.;float nz=sqrt(max(0.,1.-dot(n2,n2)));N=normalize(T*(n2.x*sc)+B*(n2.y*sc)+N*nz);}
+#ifdef MOVE
+  ind=bounce(P,N);
+#endif
   socc=mix(clamp(dot(ind,vec3(.3333))*1.6,0.,1.),.85,metal);
 #endif
   float nv0=dot(N,V);if(nv0<.02)N=normalize(N+V*(.02-nv0));float nv=max(dot(N,V),.06);
@@ -135,7 +159,7 @@ void main(){
   {vec3 h=vndf(V,N,a,r0.xy),r=reflect(-V,h);float nl=dot(N,r);if(nl>0.&&dot(Ng,r)>0.){vec3 F=F0+(1.-F0)*F1(dot(V,h));vec3 L;
 #ifdef FLOOR
     // sàn: dò trong ảnh soi gương (dựng lại điểm ảo từ khoảng cách lưu ở kênh a), không thấy thì dùng ảnh toàn cảnh
-    L=pano(P,r,1.+rough*3.);{vec3 rm=vec3(r.xy,-r.z);vec2 u=gl_FragCoord.xy/uRes;float t=0.;bool ok=false;for(int k=0;k<5;k++){float ca=abs(texture(tMir,u).a);
+    L=pano(P,r,1.+rough*3.);if(uMirror>0.){vec3 rm=vec3(r.xy,-r.z);vec2 u=gl_FragCoord.xy/uRes;float t=0.;bool ok=false;for(int k=0;k<5;k++){float ca=abs(texture(tMir,u).a);
         vec3 Q=P+rm*max(t,.001);vec3 dir=k==0?normalize(P-uEye):normalize(Q-uEye);vec3 X=uEye+dir*ca;t=max(dot(X-P,rm),.002);vec4 q=uCamVP*vec4(P+rm*t,1.);u=q.xy/q.w*.5+.5;ok=q.w>0.&&all(greaterThan(u,vec2(.002)))&&all(lessThan(u,vec2(.998)));if(!ok)break;}
       if(ok)L=textureLod(tMir,u,0.).rgb;}
 #else
@@ -148,7 +172,19 @@ void main(){
   o=vec4(c,dist);
 }`;
 
-export const FS_EMIS = /* glsl */ `in vec3 vP;in vec4 vMat;out vec4 o;uniform vec3 uEye;uniform float uMirror;void main(){o=vec4(vMat.rgb,length(vP-vec3(uEye.xy,uEye.z*uMirror)));}`;
+export const FS_EMIS = /* glsl */ `in vec3 vP;in vec4 vMat;out vec4 o;uniform vec3 uEye;uniform vec4 uClip;void main(){if(dot(uClip,vec4(vP,1.))<.0005)discard;o=vec4(vMat.rgb,length(vP-uEye));}`;
+/** Mặt gương phẳng: đọc ảnh cảnh đã lật (tWall) đúng điểm ảnh đang vẽ. Gương nhìn thấy TRONG một mặt phản chiếu khác, hoặc gương quá
+ *  nhỏ/thừa (uLive 0), dùng ảnh toàn cảnh. vMat.yz = rộng, cao (m); vMat.w = 1 gương tròn. */
+export const FS_GUONG = /* glsl */ `in vec3 vP,vN;in vec2 vUv;in vec4 vMat;out vec4 o;uniform sampler2D tWall,tPano;uniform vec3 uEye,uPanoP,uPanoK,uBmin,uBmax;uniform vec4 uClip;uniform float uMirror,uLive;
+void main(){if(dot(uClip,vec4(vP,1.))<.0005)discard;vec3 V=normalize(uEye-vP),N=normalize(vN);float dist=length(vP-uEye);if(dot(N,V)<0.)N=-N;vec4 c;
+  if(uMirror>0.&&uLive>.5){c=texelFetch(tWall,ivec2(gl_FragCoord.xy),0);}
+  else{vec3 r=reflect(-V,N);vec3 t=(mix(uBmin,uBmax,step(0.,r))-vP)/(r+sign(r)*1e-6+1e-9);vec3 d=normalize(vP+r*max(min(t.x,min(t.y,t.z)),0.)-uPanoP);
+    c=vec4(textureLod(tPano,vec2(atan(d.x,d.y)/(2.*PI)+.5,asin(clamp(d.z,-1.,1.))/PI+.5),0.).rgb*uPanoK,1.);}
+  // mép vát sáng nhẹ, lớp bạc ngả xanh, chút bụi: gương dùng hằng ngày chứ không phải lỗ thủng trên tường
+  vec2 q=abs(vUv-.5)*vMat.yz;float e=vMat.w>.5?(.5-length(vUv-.5))*min(vMat.y,vMat.z):min(vMat.y*.5-q.x,vMat.z*.5-q.y);
+  vec2 m=vUv*vMat.yz;float h=.012+.03*smoothstep(.5,.8,fbm(vec3(m*7.,3.),4))+.03*exp(-e/.03);
+  vec3 k=vec3(.905,.93,.915)*(1.-h)*mix(.72,1.,smoothstep(.0015,.004,e))*(1.+.10*smoothstep(.013,.012,e));
+  o=c.a<0.?vec4(c.rgb*k,-dist):vec4(c.rgb*k+h*vec3(.35,.36,.35),dist);}`;
 export const VS_DUST = /* glsl */ `precision highp float;uniform mat4 uVP;uniform vec3 uDust[4];in vec4 mat;void main(){gl_Position=uVP*vec4(position+uDust[int(mat.x)%4],1.);}`;
 export const FS_DUST = `out vec4 o;void main(){o=vec4(5.5,4.4,2.86,2.);}`;
 export const FS_STEAM = /* glsl */ `in vec3 vP;in vec2 vUv;out vec4 o;uniform float uT;void main(){vec2 u=vUv;vec3 p=vec3(u*vec2(1.3,1.9)-vec2(0.,uT*.405),uT*.24)*2.4;p+=.9*(vec3(vnoise(p+3.),vnoise(p+13.),vnoise(p+23.))-.5)*2.;float n=(fbm(p,5)-.5)*.80+.53;

@@ -324,7 +324,8 @@ def _check_blender_free() -> None:
 
 
 BAKE_RE = re.compile(r"^BẮT ĐẦU (\w+) (\w+)")
-BAKE_STEP = {"canh": "dựng phòng", "hinh": "gộp lưới, trải UV", "tex": "nướng vân bề mặt", "lm": "nướng ánh sáng", "probe": "đo ánh sáng trong phòng"}
+BAKE_STEP = {"canh": "dựng phòng", "hinh": "gộp lưới, trải UV", "tex": "nướng vân bề mặt", "lm": "nướng ánh sáng", "probe": "đo ánh sáng trong phòng", "hop": "đo hình khối đồ đạc",
+             "kho": "cất đồ mới vào kho"}
 
 
 def _bake_line(job: Job, line: str) -> None:
@@ -339,9 +340,9 @@ def start_bake(project: str, names: list[str], on_end=None) -> Job:
     project_dir(project)
     with LOCK:
         _check_blender_free()
-        job = Job(uuid.uuid4().hex[:10], project, "bake", {"sets": names}, total=5 * len(names), on_end=on_end)
+        job = Job(uuid.uuid4().hex[:10], project, "bake", {"sets": names}, total=7 * len(names), on_end=on_end)
         script = Path(__file__).with_name("film_sets.py")
-        return _start(job, [sys.executable, str(script), "build-many", *names], script.parent.parent, _bake_line)
+        return _start(job, [sys.executable, str(script), "build-many", *names, "--kho", str(project_dir(project))], script.parent.parent, _bake_line)
 
 
 def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:

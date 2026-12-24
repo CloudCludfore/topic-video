@@ -13,12 +13,17 @@ export type SetConfig = {
   pano: number[]; probes: { min: number[]; max: number[]; n: number[] }; key?: { light: string; target: number[] };
   solids: { name: string; min: number[]; max: number[] }[]; spots: Record<string, { at: [number, number]; rotz: number; sit?: number }>;
   cam: { x: number[]; y: number[]; z: number[] };
+  movers?: Record<string, { name: string; at: number[]; rotz: number }>;
+  mirrors?: Record<string, { name: string; at: number[]; n: number[]; w: number; h: number }>;
 };
 export type FilmProps = { url: string; sets: Record<string, SetConfig>; spp: number; sub: number; debug?: number };
 
 type Lamp = { m: THREE.Matrix4; sx: number; sy: number; e: number; c: THREE.Vector3; spec: number };
 type SetData = {
   cfg: SetConfig; scenes: { stat: THREE.Mesh[]; em: THREE.Mesh | null; floor: THREE.Mesh; steam: THREE.Mesh | null; dust: THREE.Mesh | null; beam: THREE.Mesh | null };
+  movers: { id: string; main: THREE.Mesh; cast: THREE.Mesh; m: { value: THREE.Matrix4 }; box: THREE.Box3 }[];
+  /** gương phẳng: mặt phẳng n·p = d (mét), các góc tấm gương, lưới để vẽ */
+  mirrors: { n: THREE.Vector3; d: number; pts: THREE.Vector3[]; mesh: THREE.Mesh }[];
   shadow: THREE.Mesh[]; lamps: (Lamp & { name: string })[]; sun: { m: THREE.Matrix4; e: number; c: THREE.Vector3; angle: number }; points: { p: THREE.Vector3; c: THREE.Vector3 }[];
   sky: number[]; pano: THREE.Texture; sh: THREE.Data3DTexture; cards: { c: THREE.Vector3; s: number; z: number }[]; dispose: () => void;
 };
@@ -64,6 +69,7 @@ export class FilmRenderer {
   private rtAmb: THREE.WebGLRenderTarget;
   private rMain: THREE.WebGLRenderTarget;
   private rMir: THREE.WebGLRenderTarget;
+  private rWall: THREE.WebGLRenderTarget | null = null; // ảnh trong gương; chỉ tạo khi bối cảnh có gương
   private rAcc: THREE.WebGLRenderTarget;
   private rTone: THREE.WebGLRenderTarget;
   private rB: THREE.WebGLRenderTarget[];
@@ -113,7 +119,7 @@ export class FilmRenderer {
     const arr = <T,>(n: number, f: () => T) => Array.from({ length: n }, f);
     this.U = {
       uPass: { value: 0 }, uSeed: { value: 0 }, uK: { value: P.spp }, uDebug: { value: P.debug ?? 0 }, uT: { value: 0 },
-      uEye: { value: V() }, uVP: { value: new THREE.Matrix4() }, uCamVP: { value: new THREE.Matrix4() }, uMirror: { value: 1 },
+      uEye: { value: V() }, uVP: { value: new THREE.Matrix4() }, uCamVP: { value: new THREE.Matrix4() }, uMirror: { value: 1 }, uRef: { value: new THREE.Matrix4() }, uClip: { value: new THREE.Vector4(0, 0, 0, 1) }, tWall: { value: null }, uLive: { value: 0 },
       uL: { value: arr(S.NL, () => ({ p: V(), n: V(0, 0, -1), e: 0, c: V(), w: 0, spec: 0, vp: new THREE.Matrix4(), tex: (2 * Math.tan((FOV * Math.PI) / 360)) / this.SM })) },
       tS: { value: this.rtL.map((r) => r.depthTexture) }, uSunD: { value: V(0, 0, 1) }, uSunC: { value: V() }, uSunVP: { value: arr(2, () => new THREE.Matrix4()) },
       tSun: { value: this.rtSun.map((r) => r.depthTexture) }, uSunTex: { value: [0, 0] }, uAmbD: { value: V(0, 0, 1) }, uAmbVP: { value: new THREE.Matrix4() },
@@ -219,6 +225,29 @@ export class FilmRenderer {
     const stat = (c: THREE.Texture, nr: THREE.Texture, l: THREE.Texture, def = {}) =>
       keep(this.mat(S.VS_STATIC, S.FS_MAIN, { tCol: { value: c }, tNR: { value: nr }, tLM: { value: l } }, { ...this.def(), ...def }));
     const cast = keep(this.mat(S.VS_STATIC, S.FS_SHADOW, {}, {}, { colorWrite: false }));
+    const movers = await Promise.all(Object.keys(cfg.movers ?? {}).map(async (id) => {
+      const [g, c, nr] = await Promise.all([geo(`dong_${id}`), img(`dong_${id}_c.png`), img(`dong_${id}_nr.png`)]);
+      const m = { value: new THREE.Matrix4() };
+      const p = g.attributes.position as THREE.InterleavedBufferAttribute, box = new THREE.Box3(), v = V();
+      for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i));
+      return {
+        id, m, box, main: mesh(g, keep(this.mat(S.VS_STATIC, S.FS_MAIN, { tCol: { value: c }, tNR: { value: nr }, uMove: m }, { ...this.def(), MOVE: 1 }))),
+        cast: mesh(g, keep(this.mat(S.VS_STATIC, S.FS_SHADOW, { uMove: m }, { MOVE: 1 }, { colorWrite: false }))),
+      };
+    }));
+    // gương: mỗi mặt phẳng một lưới con (dùng chung đỉnh) vì mỗi mặt phẳng cần một lượt soi riêng
+    const mirrors: SetData["mirrors"] = [];
+    if (J.mirrors?.length) {
+      const g = await geo("guong"), fs = keep(this.mat(S.VS_STATIC, S.FS_GUONG));
+      const p = g.attributes.position as THREE.InterleavedBufferAttribute, plane = g.attributes.mat as THREE.InterleavedBufferAttribute, ix = g.index!.array;
+      (J.mirrors as { n: number[]; d: number }[]).forEach((m, k) => {
+        const own = Array.from(ix).filter((i) => Math.round(plane.getX(i)) === k);
+        const part = keep(new THREE.BufferGeometry());
+        for (const a of ["position", "normal", "uv2", "mat"]) part.setAttribute(a, g.attributes[a]);
+        part.setIndex(new THREE.BufferAttribute(new Uint32Array(own), 1));
+        mirrors.push({ n: V(...m.n), d: m.d, pts: [...new Set(own)].map((i) => V(p.getX(i), p.getY(i), p.getZ(i))), mesh: mesh(part, fs) });
+      });
+    }
     const lamp = (l: any) => ({ name: l.name, m: new THREE.Matrix4().fromArray(l.m), sx: l.sx, sy: l.sy, e: l.e, c: V(...l.c), spec: cfg.gloss.includes(l.name) ? 1 : 0 });
     const byName = (k: string) => {
       const l = J.lights.find((x: any) => x.name === k);
@@ -246,7 +275,7 @@ export class FilmRenderer {
         steam: gh && mesh(gh, keep(this.mat(S.VS_STATIC, S.FS_STEAM, {}, {}, premul)), 5), dust: gb && mesh(gb, keep(this.mat(S.VS_DUST, S.FS_DUST))),
         beam: gt && mesh(gt, keep(this.mat(S.VS_STATIC, S.FS_BEAM, {}, {}, ADD))),
       },
-      shadow: [mesh(gd, cast), mesh(gs, cast)],
+      movers, mirrors, shadow: [mesh(gd, cast), mesh(gs, cast)],
       lamps: cfg.area.map((k) => lamp(byName(k))),
       sun: { m: new THREE.Matrix4().fromArray(sun.m), e: sun.e, c: V(...sun.c), angle: sun.angle },
       points: cfg.pointOnPeople.map((k) => byName(k)).map((l: any) => ({ p: V(l.m[12], l.m[13], l.m[14]), c: V(...l.c).multiplyScalar(l.e / (4 * Math.PI) / Math.PI) })),
@@ -266,9 +295,24 @@ export class FilmRenderer {
     this.R.render(s, this.cam);
     s.children = [];
   }
+  /** Nhìn thẳng (không soi gương). */
+  private look1(eye?: THREE.Vector3) {
+    this.U.uMirror.value = 1;
+    this.U.uRef.value.identity();
+    this.U.uClip.value.set(0, 0, 0, 1);
+    if (eye) this.U.uEye.value.copy(eye);
+  }
+  /** Soi gương qua mặt phẳng n·p = d (n quay về phía người xem). */
+  private lookIn(n: THREE.Vector3, d: number, eye: THREE.Vector3) {
+    const { x, y, z } = n;
+    this.U.uMirror.value = -1;
+    this.U.uRef.value.set(1 - 2 * x * x, -2 * x * y, -2 * x * z, 2 * d * x, -2 * x * y, 1 - 2 * y * y, -2 * y * z, 2 * d * y, -2 * x * z, -2 * y * z, 1 - 2 * z * z, 2 * d * z, 0, 0, 0, 1);
+    this.U.uClip.value.set(x, y, z, -d);
+    this.U.uEye.value.copy(eye).applyMatrix4(this.U.uRef.value);
+  }
   private shadowMap(t: THREE.WebGLRenderTarget, vp: THREE.Matrix4, m: (THREE.Mesh | null)[]) {
     this.U.uVP.value.copy(vp);
-    this.U.uMirror.value = 1;
+    this.look1();
     this.R.setRenderTarget(t);
     this.R.clear(true, true, false);
     this.draw(t, ...m);
@@ -323,6 +367,8 @@ export class FilmRenderer {
     const focus = focusDistance(mid);
     // vùng bóng che ánh sáng dội: quanh nhân vật + đạo cụ
     const b = mid.bounds.isEmpty() ? new THREE.Box3(V(-1, -1, 0), V(1, 1, 1)) : mid.bounds;
+    // đồ cử động không có bóng che nướng sẵn: kéo vùng này ra cho trùm cả nó
+    for (const q of set?.movers ?? []) b.union(q.box.clone().applyMatrix4(mid.move[q.id] ?? new THREE.Matrix4()));
     const ac = b.getCenter(V()), ar = Math.min(3.2, Math.max(0.5, b.getSize(V()).length() / 2 + 0.1));
     const wasClear = R.autoClear, tm = R.toneMapping, cs = R.outputColorSpace, sh = R.shadowMap.enabled;
     R.autoClear = false;
@@ -334,11 +380,14 @@ export class FilmRenderer {
     R.clear(true, false, false);
     const rx = V(), ry = V(), fw = V(), eye = V(), s = V();
     const orth = (r: number, f: number) => new THREE.Matrix4().makeOrthographic(-r, r, r, -r, 0, f);
-    const statS = set?.shadow ?? [];
+    const mov = set?.movers ?? [];
+    const sees = set?.mirrors.length ? new Set(snaps.flatMap((s) => [...this.seen(set, s)])) : new Set<SetData["mirrors"][number]>();
+    const statS = [...(set?.shadow ?? []), ...mov.map((q) => q.cast)];
     for (let k = 0; k < K; k++) {
       const j = Math.min(n - 1, Math.floor(((((k * 37) % K) + 0.5) / K) * n));
       const sn = snaps[j];
       const has = !!sn.batch;
+      for (const q of mov) q.m.value = sn.move[q.id] ?? new THREE.Matrix4();
       U.uPass.value = k;
       U.tPart.value = this.partTex[j] ?? null;
       const D = this.dyn;
@@ -373,7 +422,7 @@ export class FilmRenderer {
       const d = V(q * Math.cos(w), q * Math.sin(w), z);
       U.uAmbD.value.copy(d);
       U.uAmbVP.value.copy(look(ac.clone().addScaledVector(d, ar * 1.5), d.clone().negate(), Math.abs(d.z) > 0.9 ? V(1, 0, 0) : UP, orth(ar, ar * 4)));
-      this.shadowMap(this.rtAmb, U.uAmbVP.value, [has ? D.amb : null]);
+      this.shadowMap(this.rtAmb, U.uAmbVP.value, [has ? D.amb : null, ...mov.map((q) => q.cast)]);
 
       // máy quay: điểm trên ống kính + xê dịch dưới điểm ảnh
       const c = sn.cam, tan = Math.tan((sn.fov * Math.PI) / 360), dist = focus.d;
@@ -396,14 +445,34 @@ export class FilmRenderer {
         this.gl.clearBufferfv(this.gl.COLOR, 0, L.clear);
       };
       if (set) {
-        U.uMirror.value = -1;
+        const things = [...set.scenes.stat, ...mov.map((q) => q.main), has ? D.main : null, set.scenes.em];
+        this.lookIn(UP, 0, eye);
         clr(this.rMir);
-        this.draw(this.rMir, ...set.scenes.stat, has ? D.main : null, set.scenes.em);
+        this.draw(this.rMir, ...things, ...set.mirrors.map((q) => q.mesh));
+        U.uMirror.value = 1;
+        // gương treo tường: vẽ cả cảnh đã lật, chỉ trong ô chữ nhật mà tấm gương chiếm trên màn hình, rồi dán vào khung chính
+        clr(this.rMain);
+        for (const g of set.mirrors) {
+          const live = sees.has(g);
+          if (live) {
+            const w = this.wall(), q = this.onScreen(g, U.uCamVP.value, 2);
+            this.lookIn(g.n, g.d, eye);
+            w.scissor.set(...(q ?? [0, 0, 1, 1]));
+            w.scissorTest = true;
+            clr(w);
+            if (q) this.draw(w, ...things, set.scenes.floor, ...set.mirrors.filter((x) => x !== g).map((x) => x.mesh));
+          }
+          this.look1(eye);
+          U.uLive.value = live ? 1 : 0;
+          this.draw(this.rMain, g.mesh);
+          U.uLive.value = 0;
+        }
+        this.look1(eye);
         if (set.scenes.steam && k === 0) this.faceCards(set, eye);
       }
-      U.uMirror.value = 1;
-      clr(this.rMain);
-      if (set) this.draw(this.rMain, ...set.scenes.stat, set.scenes.floor, has ? D.main : null, set.scenes.em, set.scenes.dust, set.scenes.steam);
+      this.look1(eye);
+      if (!set) clr(this.rMain);
+      if (set) this.draw(this.rMain, ...set.scenes.stat, ...mov.map((q) => q.main), set.scenes.floor, has ? D.main : null, set.scenes.em, set.scenes.dust, set.scenes.steam);
       else if (has) this.draw(this.rMain, D.main);
       this.draw(this.rAcc, this.quads.acc);
       if (set?.scenes.beam) this.draw(this.rAcc, set.scenes.beam);
@@ -422,6 +491,37 @@ export class FilmRenderer {
     R.outputColorSpace = cs;
     R.shadowMap.enabled = sh;
     return mid;
+  }
+
+  private wall() {
+    if (!this.rWall) {
+      this.rWall = new THREE.WebGLRenderTarget(this.W, this.H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+      this.U.tWall.value = this.rWall.texture;
+    }
+    return this.rWall;
+  }
+  /** Ô chữ nhật (điểm ảnh) mà tấm gương chiếm trên màn hình; null = ngoài khung hoặc nhìn từ phía sau. */
+  private onScreen(g: SetData["mirrors"][number], vp: THREE.Matrix4, pad = 0): [number, number, number, number] | null {
+    const { W, H } = this, v = new THREE.Vector4();
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, behind = 0;
+    for (const p of g.pts) {
+      v.set(p.x, p.y, p.z, 1).applyMatrix4(vp);
+      if (v.w < 0.03) behind++;
+      else x0 = Math.min(x0, v.x / v.w), x1 = Math.max(x1, v.x / v.w), y0 = Math.min(y0, v.y / v.w), y1 = Math.max(y1, v.y / v.w);
+    }
+    if (behind === g.pts.length) return null;
+    if (behind) return [0, 0, W, H]; // tấm gương vắt qua sau lưng máy quay: vẽ cả khung cho chắc
+    const a = Math.max(0, Math.floor((x0 * 0.5 + 0.5) * W) - pad), b = Math.min(W, Math.ceil((x1 * 0.5 + 0.5) * W) + pad);
+    const c = Math.max(0, Math.floor((y0 * 0.5 + 0.5) * H) - pad), d = Math.min(H, Math.ceil((y1 * 0.5 + 0.5) * H) + pad);
+    return b > a && d > c ? [a, c, b - a, d - c] : null;
+  }
+  /** Những gương đáng vẽ thật ở khung này: nhìn thấy mặt trước, to nhất trước, tối đa 3 mặt phẳng (thêm nữa thì chậm). */
+  private seen(set: SetData, s: Snapshot) {
+    const tan = Math.tan((s.fov * Math.PI) / 360), n = 0.03, a = this.W / this.H;
+    const vp = new THREE.Matrix4().makePerspective(-tan * n * a, tan * n * a, tan * n, -tan * n, n, 80).multiply(s.cam.clone().invert());
+    const eye = V().setFromMatrixPosition(s.cam);
+    return new Set(set.mirrors.map((g) => ({ g, r: g.n.dot(eye) - g.d > 0.01 ? this.onScreen(g, vp, 12) : null }))
+      .filter((x) => x.r).sort((p, q) => q.r![2] * q.r![3] - p.r![2] * p.r![3]).slice(0, 3).map((x) => x.g));
   }
 
   private faceCards(set: SetData, eye: THREE.Vector3) {

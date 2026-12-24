@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from .config import OUTPUT_DIR, ROBO_MOUNT, ROBO_RUNNER_TOKEN, ROBO_RUNNER_URL
 
@@ -28,6 +28,8 @@ async def _runner(method: str, path: str, *, json=None, params=None, content=Non
                                 headers={**(headers or {}), "X-Runner-Token": ROBO_RUNNER_TOKEN})
     except httpx.HTTPError:
         raise HTTPException(503, "Runner chưa bật: chạy robo_runner/start.ps1 trên máy Windows")
+    if r.is_success and r.headers.get("content-type") == "image/jpeg":
+        return Response(r.content, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
     try:
         body = r.json()
     except ValueError:
@@ -63,6 +65,21 @@ def _series(name: str) -> str:
     if not SERIES_RE.fullmatch(name):
         raise HTTPException(400, "Tên series không hợp lệ")
     return name
+
+
+KHO_RE = re.compile(r"[a-z][a-z0-9_]{1,63}", re.ASCII)
+
+
+@router.get("/kho")
+async def kho():
+    return await _runner("GET", "/kho")
+
+
+@router.get("/kho/{loai}/{ten}.jpg")
+async def kho_anh(loai: str, ten: str):
+    if loai not in ("mon", "phong") or not KHO_RE.fullmatch(ten):
+        raise HTTPException(404)
+    return await _runner("GET", f"/kho/{loai}/{ten}.jpg")
 
 
 @router.get("/series")
@@ -211,7 +228,7 @@ async def project_action(p: str, action: str, request: Request):
                       "publish/export", "publish/refs", "publish/thumb_gen", "pipeline/start", "pipeline/pick",
                       "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite",
                       "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip",
-                      "pipeline/auto", "pipeline/approve_sets", "pipeline/revise_sets"):
+                      "pipeline/auto", "pipeline/approve_sets", "pipeline/revise_sets", "pipeline/qc_fix"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 

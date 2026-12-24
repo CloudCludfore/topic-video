@@ -397,10 +397,11 @@ body.wide .bar > div {
 }
 .robo-proj-actions {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
   margin-bottom: 8px;
 }
+.robo-proj-actions button:first-child { grid-column: 1 / -1; }
 .robo-proj-actions button {
   margin: 0;
   padding: 7px 9px !important;
@@ -1236,6 +1237,9 @@ pre.agent-log { max-height: 420px; }
 .scene-agents .err { color: #f7a4a7; font-size: .84rem; flex-basis: 100%; }
 .flow-set-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
 .flow-set-shots img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--border); }
+.flow-props { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.flow-props figure { margin: 0; }
+.flow-props figcaption { font-size: .8em; text-align: center; }
 .flow-sheet { display: block; max-width: 100%; border-radius: 6px; border: 1px solid var(--border); margin: 10px 0; }
 
 /* Dòng thời gian các bước (Tactical Timeline) */
@@ -1375,3 +1379,23 @@ body.wide dialog::backdrop {
 @container (max-width: 420px) {
   .robo-tabs .tab-lbl { font-size: .6rem; letter-spacing: 0; }
 }
+
+/* ===== Màn hình Kho (đồ + bối cảnh chế độ Phim) ===== */
+.kho-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.kho-tools input { flex: 1 1 220px; max-width: 340px; margin: 0; }
+.kho-tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.kho-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 8px 0 18px; }
+.kho-grid.kho-rooms { grid-template-columns: repeat(auto-fill, minmax(170px, 200px)); }
+body.wide .kho-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; text-align: left; text-transform: none; letter-spacing: 0;
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font: inherit; font-size: .85rem; white-space: normal; box-shadow: none; }
+body.wide .kho-card:hover, body.wide .kho-card:focus-visible { border-color: var(--border-strong); background: var(--surface-3); }
+.kho-card img, .kho-noimg { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); }
+.kho-card.phong img { aspect-ratio: 3 / 4; }
+.kho-noimg { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
+.kho-card small { color: var(--muted); }
+body.wide dialog.kho-dlg[open] { display: grid; max-width: none; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 18px; width: min(720px, calc(100vw - 24px)); }
+.kho-dlg img { width: 100%; border-radius: var(--radius-sm); }
+.kho-dlg dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: .9rem; }
+.kho-dlg dt { color: var(--muted); }
+.kho-dlg dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { body.wide dialog.kho-dlg[open] { grid-template-columns: 1fr; max-height: 90vh; overflow: auto; } }

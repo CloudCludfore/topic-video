@@ -1,10 +1,11 @@
 """Bối cảnh nướng sẵn cho renderer "film" (three.js Phim): liệt kê, kiểm tra, nướng bằng Blender.
 
     python -m robo_runner.film_sets list
-    python -m robo_runner.film_sets build <tên> [bước…]     (các bước: canh hinh tex lm probe; bỏ trống = tất cả)
+    python -m robo_runner.film_sets build <tên> [bước…]     (các bước: canh hinh tex lm probe hop; bỏ trống = tất cả)
     python -m robo_runner.film_sets build-many <tên> <tên>…
     python robo_runner/film_sets.py xem <thư mục có canh.py> [--out <thư mục, mặc định <thư mục>/xem>] [--dep] [--ngang] [--goc toan,tu_trai]
         dựng thử + tự kiểm + ảnh nháp (~40 s); agent SETS dùng lệnh này để nhìn ảnh rồi sửa
+    python robo_runner/film_sets.py kho <thư mục có canh.py>      so món đồ mới của phòng với kho đồ (film_kho.py)
 
 Nguồn (vào git): remotion/film/sets/<tên>/{canh.py, set.json}. Dữ liệu nướng (KHÔNG vào git, ~370 MB mỗi bối cảnh):
 remotion/film/data/<tên>/. Máy mới, hoặc đổi đồ đạc/đèn trong canh.py → chạy lại build (vài phút, cần GPU).
@@ -21,11 +22,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "remotion" / "film"
-STEPS = ("canh", "hinh", "tex", "lm", "probe")
+STEPS = ("canh", "hinh", "tex", "lm", "probe", "hop")
 FILES = ("canh.json", "lm.json", "lut.bin", "sh.bin", "pano.bin", "san.v.bin", "do.v.bin", "san_c.png", "san_nr.png", "do_c.png",
          "do_nr.png", "san_l.bin", "do_l.bin")
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 MAX_NEW = 2  # số bối cảnh mới tối đa mỗi video
+TRUNG_PHONG = .7  # phòng mới có từng này phần loại đồ giống một phòng trong kho: phải nêu lý do
 
 
 def blender() -> str:
@@ -45,7 +47,17 @@ def sets(root: Path = ROOT) -> dict[str, dict]:
 
 def missing(name: str, root: Path = ROOT) -> list[str]:
     """File dữ liệu nướng còn thiếu; rỗng = dùng được ngay."""
-    return [f for f in FILES if not (root / "data" / name / f).is_file()]
+    return [f for f in (*FILES, *_dong_files(name, root)) if not (root / "data" / name / f).is_file()]
+
+
+def _dong_files(name: str, root: Path = ROOT) -> list[str]:
+    """File nướng riêng của phòng này: đồ cử động (`movers`) và gương (`mirrors` trong set.json)."""
+    try:
+        c = json.loads((root / "sets" / name / "set.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    dong = c.get("movers", {})
+    return ["guong.v.bin", "guong.i.bin"] * bool(c.get("mirrors")) + [f"dong_{k}{d}" for k in dong for d in (".v.bin", ".i.bin", "_c.png", "_nr.png")]
 
 
 def ready(root: Path = ROOT) -> dict[str, dict]:
@@ -60,14 +72,33 @@ def catalogue(root: Path = ROOT) -> list[str]:
         out += [f"### {n} — {c['title']}", c["about"],
                 f"- Room: x {lo[0] * u:.1f}…{hi[0] * u:.1f}, y {lo[1] * u:.1f}…{hi[1] * u:.1f}, height {hi[2] * u:.1f}.",
                 f"- Camera must stay inside x {c['cam']['x']}, y {c['cam']['y']}, z {c['cam']['z']}. {c['cam']['note']}",
-                f"  Wrap every camera: `safeCam(cam, {{ ceil: {c['cam']['z'][1]}, bounds: [{', '.join(str(v) for k in 'xy' for v in c['cam'][k])}] }})`.",
+                f"  Camera: `filmCam(\"{n}\", people, {{ from }})` first (already inside the room). Any other camera: `safeCam(cam, {{ ceil: {c['cam']['z'][1]}, bounds: [{', '.join(str(v) for k in 'xy' for v in c['cam'][k])}] }})`.",
                 "- Spots (filmSpot(\"%s\", \"<name>\") returns at/rotz/sit):" % n]
         out += [f"  - {k}: at {s['at']}, rotz {s['rotz']}" + (f", sit {s['sit']}" if "sit" in s else "") + f" — {s['note']}"
                 for k, s in c["spots"].items()]
         out.append("- Furniture (already in the set, never rebuild it; keep people outside these boxes): " + "; ".join(
             f"{s['name']} x {s['min'][0] * u:.1f}…{s['max'][0] * u:.1f}, y {s['min'][1] * u:.1f}…{s['max'][1] * u:.1f}, top z {s['max'][2] * u:.1f}"
             for s in c["solids"]))
-    return out if len(out) > 1 else [*out, "(none on this machine)"]
+        if c.get("movers"):
+            out.append(f"- Furniture that can MOVE (everything else is fixed): " + "; ".join(
+                f"{k} = {m['name']}, pivot at [{m['at'][0] * u:.2f}, {m['at'][1] * u:.2f}], normally faces rotz {m['rotz']:g}" for k, m in c["movers"].items()))
+            k = next(iter(c["movers"]))
+            out.append(f"  Turn or slide it with `<FilmSet name=\"{n}\" keyAt={{…}} move={{{{ {k}: {{ rotz: deg }} }}}} />` (rotz is absolute and means the same as an "
+                       "actor's rotz; `at: [x, y]` and `z` move it). Someone sitting in it: give the SAME number to the furniture and to the actor "
+                       "(`const deg = keys(t, …)`; no `turn` act), and repeat the last angle in every later shot until it is turned back.")
+        if c.get("mirrors"):
+            m = c["mirrors"]
+            out.append("- Mirrors (real reflections of the room and the actors): " + "; ".join(
+                f"{k} = {q['name']}, centre [{q['at'][0] * u:.2f}, {q['at'][1] * u:.2f}, {q['at'][2] * u:.2f}], {q['w'] * u:.1f} wide × {q['h'] * u:.1f} high, "
+                f"faces ({q['n'][0]:g}, {q['n'][1]:g})" for k, q in m.items()))
+            out.append(f"  Someone looking into it shows their face there: put the camera behind and beside them and pass the reflected face as a point to keep: "
+                       f"`const face = filmMirror(\"{n}\", [x, y, z])`, `filmCam(\"{n}\", [{{ at, h, sit }}], {{ from, keep: [face] }})` (no rotz for that person), "
+                       "plus `focus: face`. Everything reflected must exist: do not leave props or people out because they are behind the camera.")
+    if len(out) == 1:
+        return [*out, "(none on this machine)"]
+    return [*out, "### Simulated clothes (film only)",
+            "- Barber cape: `<Ti sit … acc={{ barberCape: { on: keys(t, [[7, 0], [8, 1]]), color: \"#1f9d93\" } }} />` — real draped cloth for an actor sitting in a barber "
+            "chair. on: 0 = not there, 0 → 1 over about 1 s = thrown over from the front and falling into place, omitted = already worn. Arms rest under it, only the head acts."]
 
 
 def _run(args: list[str], on_line=None) -> tuple[int, str]:
@@ -97,7 +128,7 @@ def build(name: str, steps: tuple[str, ...] = STEPS, root: Path = ROOT) -> None:
             continue
         t = time.time()
         print(f"BẮT ĐẦU {name} {step}", flush=True)
-        src = {"canh": [], "hinh": [str(work / "canh.blend")]}.get(step, [str(work / "gop.blend")])
+        src = {"canh": [], "hop": ["--factory-startup"], "hinh": [str(work / "canh.blend")]}.get(step, [str(work / "gop.blend")])
         rc, log = _run([*src, "--python-exit-code", "1", "-P", str(root / "tools" / "xuat.py"), "--", name, step])
         lines = [x for x in log.splitlines() if x.startswith("## ")]
         print("\n".join(lines), flush=True)
@@ -176,7 +207,20 @@ def install(src: Path, project: str, root: Path = ROOT) -> str:
     for f in [*src.glob("*.py"), src / "set.json"]:
         shutil.copyfile(f, dst / f.name)
     (dst / "nguon.txt").write_text(project + "\n", encoding="utf-8")
+    if (src / "xem" / "toan.png").is_file():
+        anh_phong(src / "xem" / "toan.png", dst / "anh.jpg")
     return name
+
+
+def anh_phong(src: Path, dst: Path) -> None:
+    """Ảnh đại diện của phòng trong kho (màn hình Kho); ảnh nguồn hỏng thì thôi, không cản việc cất phòng."""
+    from PIL import Image
+    try:
+        im = Image.open(src).convert("RGB")
+        im.thumbnail((540, 960))
+        im.save(dst, quality=86)
+    except OSError:
+        pass
 
 
 def owner(name: str, root: Path = ROOT) -> str:
@@ -233,7 +277,23 @@ def plan(d: Path, root: Path = ROOT, project: str = "") -> tuple[dict, list[str]
             probs.append(f"{n}: còn {len(v['loi'])} lỗi: " + "; ".join(v["loi"][:3]))
         elif not (src / "set.json").is_file():
             probs.append(f"{n}: thiếu set.json (canh.py phải kết thúc bằng xong(...))")
+        else:
+            gan, k = giong_phong(json.loads((src / "set.json").read_text(encoding="utf-8")), n, root)
+            if k >= TRUNG_PHONG and not str((raw.get("different") or {}).get(n) or "").strip():
+                probs.append(f"{n}: gần trùng phòng {gan} có sẵn ({round(k * 100)}% loại đồ giống nhau): dùng lại phòng đó, hoặc ghi lý do phải dựng riêng "
+                             f'vào sets.json: "different": {{"{n}": "…"}}')
     return {"places": places, "new": new, "todo": todo}, probs
+
+
+def giong_phong(c: dict, name: str = "", root: Path = ROOT) -> tuple[str, float]:
+    """(phòng trong kho giống nhất, 0–1) theo loại đồ đạc chung; c = set.json của phòng mới, name = tên nó (không so với chính nó)."""
+    do = lambda x: {re.sub(r"[\d.]+$", "", s["name"]).strip() for s in x.get("solids", [])}  # noqa: E731
+    a, tot = do(c), ("", 0.0)
+    for n, b in sets(root).items():
+        t = do(b)
+        if n != name and a and t and (k := len(a & t) / min(len(a), len(t))) > tot[1]:
+            tot = (n, round(k, 2))
+    return tot
 
 
 def preview(d: Path, name: str) -> dict:
@@ -244,9 +304,14 @@ def preview(d: Path, name: str) -> dict:
             return json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
+    import film_kho
     c, v = rd(src / "set.json"), rd(src / "xem" / "xem.json")
+    gan, k = giong_phong(c, name)
+    so = src / "kho" / "so_sanh.jpg"
     imgs = [f"sets/{name}/xem/{n}.png" for n in v.get("anh", []) if (src / "xem" / f"{n}.png").is_file()]
     return {"name": name, "title": c.get("title", name), "about": c.get("about", ""), "images": imgs, "notes": v.get("chu_y", []) + v.get("loi", []),
+            "near": f"{gan} ({round(k * 100)}% loại đồ giống nhau)" if k >= .4 else "", "props": film_kho.quyet(src),
+            "compare": f"sets/{name}/kho/so_sanh.jpg" if so.is_file() else "",
             "mtime": int(max((f.stat().st_mtime for f in (src / "xem").glob("*.png")), default=0)) if (src / "xem").is_dir() else 0}
 
 
@@ -272,7 +337,8 @@ def api_text(root: Path = ROOT) -> str:
             if doc:
                 out.append(f"- `{x.name}({ast.unparse(x.args)})` — {' '.join(doc.split())}")
         out.append("")
-    return "\n".join(out)
+    import film_kho
+    return "\n".join(out + [film_kho.api_text(root)])
 
 
 if __name__ == "__main__":
@@ -281,8 +347,20 @@ if __name__ == "__main__":
     if a[:1] == ["build"] and len(a) > 1:
         build(a[1], tuple(a[2:]) or STEPS)
     elif a[:1] == ["build-many"] and len(a) > 1:
-        for _n in a[1:]:
+        _p = Path(a[a.index("--kho") + 1]) if "--kho" in a else None  # project vừa được duyệt: nướng xong thì cất đồ mới của nó
+        _ds = a[1:a.index("--kho")] if _p else a[1:]
+        for _n in _ds:
             build(_n)
+        for _n in _ds if _p else ():
+            print(f"BẮT ĐẦU {_n} kho", flush=True)
+            try:
+                import film_kho
+                print("KHO " + (", ".join(film_kho.cat(_p / "sets" / _n, _p.name)) or "không có món mới"), flush=True)
+            except Exception as e:  # cất đồ là việc phụ: hỏng thì phòng vẫn dùng được
+                print(f"KHO lỗi: {e}", flush=True)
+    elif a[:1] == ["kho"] and len(a) == 2:
+        import film_kho
+        film_kho.in_kiem(Path(a[1]))
     elif a[:1] == ["xem"] and len(a) > 1:
         _s = Path(a[1])
         _o = Path(a[a.index("--out") + 1]) if "--out" in a else _s / "xem"

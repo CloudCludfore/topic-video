@@ -51,8 +51,8 @@ const load = (s: ShotSrc): NamedShot => {
   }
 };
 
-const Host = ({ gpu, look, cineLook, film, shots, check, flat }: HostProps) => {
-  if (film) (window as unknown as { __roboFilm: FilmProps }).__roboFilm = film; // FilmSet / filmSpot đọc thông số bối cảnh
+const Host = ({ gpu, look, cineLook, film, shots, check, flat, w, h }: HostProps) => {
+  if (film) (window as unknown as { __roboFilm: FilmProps & { check: boolean; ratio: number } }).__roboFilm = { ...film, check, ratio: w / h }; // FilmSet / filmSpot đọc thông số bối cảnh
   const list = useMemo(() => shots.map(load).sort((x, y) => x.a - y.a), [shots]);
   if (film) return <EngineFilm shots={list} check={check} film={film} />;
   return gpu ? <EngineGPU shots={list} check={check} look={look} cineLook={cineLook} /> :<Engine shots={list} check={check} flat={flat} />;

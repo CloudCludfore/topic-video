@@ -1,11 +1,12 @@
 """Nướng một bối cảnh Blender thành gói dữ liệu cho renderer "film" (three.js).
 
-    blender -b [canh.blend | gop.blend] -P xuat.py -- <tên bối cảnh> <canh|hinh|tex|probe|lm>
+    blender -b [canh.blend | gop.blend] -P xuat.py -- <tên bối cảnh> <canh|hinh|tex|probe|lm|hop>
 
 Thường không gọi tay: `python -m robo_runner.film_sets build <tên>` chạy đủ các bước theo thứ tự.
   canh   chạy sets/<tên>/canh.py build() → work/canh.blend
   hinh   gộp đồ tĩnh thành 3 lưới (san = sàn phản chiếu, do = mọi đồ đạc, em = vật phát sáng), trải UV, lưới tia nắng/bụi/
          hơi nước, đèn, LUT màu AgX → data/<tên>/*.bin + canh.json; lưu work/gop.blend cho ba bước sau
+  hop    chia mỗi món đồ thành nhiều hộp nhỏ theo hình thật → hop.json (bước kiểm biết chỗ nào của ghế là lưng, chỗ nào trống)
   tex    nướng màu, pháp tuyến + độ nhám     lm   nướng ánh sáng dội     probe  lưới ánh sáng cho nhân vật + ảnh phản chiếu
 Toạ độ giữ nguyên theo Blender: mét, Z hướng lên. Thông số riêng của bối cảnh nằm trong sets/<tên>/set.json
 (bối cảnh kết thúc bằng bo_do.xong() thì bước canh tự ghi file này).
@@ -39,11 +40,17 @@ SC = bpy.context.scene
 T0 = time.time()
 TEX = {"san": (8192, 4864), "do": (8192, 8192)}  # cỡ texture; sàn theo tỉ lệ dài:rộng ~ 1.7
 LM = {"san": (2048, 1216), "do": (4096, 4096)}
+TEX_DONG = (2048, 2048)  # mỗi đồ cử động một bộ texture riêng
 LUT = 48
 
 
 def log(*a):
     print("##", round(time.time() - T0, 1), *a, flush=True)
+
+
+def dong():
+    """Mã các đồ cử động của bối cảnh: lưới + vân bề mặt riêng, không có trong ánh sáng nướng (tính lúc render)."""
+    return list(CFG.get("movers", {}))
 
 
 def col():
@@ -140,7 +147,7 @@ def fix_flipped(o):
 def join_static():
     dg = bpy.context.evaluated_depsgraph_get()
     skip = tuple(v for v in PRE.values() if v)
-    groups = {"san": [], "do": [], "em": []}
+    groups = {"san": [], "do": [], "em": [], "guong": [], **{"dong_" + k: [] for k in dong()}}
     for o in col().objects:
         if o.type not in ("MESH", "FONT", "CURVE") or o.name.startswith(skip) or o.hide_render:
             continue
@@ -155,6 +162,12 @@ def join_static():
             me.uv_layers.new(name="UVMap")
         mats = [s.material.name for s in o.material_slots if s.material]
         g = "san" if CFG["floorMat"] in mats else "em" if mats and mats[0] in CFG["emis"] else "do"
+        if o.get("dong"):
+            if g != "do":
+                raise SystemExit(f"đồ cử động {o['dong']} không được dùng vật liệu sàn hay vật liệu phát sáng ({o.name})")
+            g = "dong_" + o["dong"]
+        if o.get("guong"):
+            g = "guong"  # mặt gương: không vân, không ánh sáng nướng; lúc render mới soi
         no = bpy.data.objects.new("J_" + o.name, me)
         SC.collection.objects.link(no)
         no.matrix_world = o.matrix_world
@@ -170,7 +183,7 @@ def join_static():
         objs[0].name = "TINH_" + g
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         log("gộp", g, len(objs), "vật")
-    for m in {m for g in ("san", "do") if "TINH_" + g in bpy.data.objects for m in bpy.data.objects["TINH_" + g].data.materials}:
+    for m in {m for g in ("san", "do", *("dong_" + k for k in dong())) if "TINH_" + g in bpy.data.objects for m in bpy.data.objects["TINH_" + g].data.materials}:
         for n in list(m.node_tree.nodes):
             if n.type == "TEX_COORD":
                 for l in list(n.outputs["Object"].links):
@@ -309,11 +322,11 @@ def hinh():
     chung.settings()
     join_static()
     man = {}
-    for g in ("san", "do", "em"):
+    for g in ("san", "do", "em", *("dong_" + k for k in dong())):
         o = bpy.data.objects.get("TINH_" + g)
         if not o:
             continue
-        if g == "do":
+        if g == "do" or g.startswith("dong_"):
             fix_flipped(o)
             uv_atlas(o)
         elif g == "san":
@@ -322,6 +335,18 @@ def hinh():
             o.data.uv_layers["UVMap"].active_render = True
         save_mesh(g, tri_dump(o.data, Matrix(), None if g == "em" else "atlas", np.array([mat_row(m) for m in o.data.materials], np.float32)))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "gop.blend"))
+    if ds := [o for o in col().objects if o.get("guong")]:
+        mat, rows = [], []  # các tấm cùng một mặt phẳng dùng chung một lượt soi
+        for o in ds:
+            M = o.matrix_world
+            n = (M.to_3x3() @ Vector((0, -1, 0))).normalized()
+            d = n.dot(M.translation)
+            k = next((i for i, q in enumerate(mat) if n.dot(q[0]) > .99999 and abs(d - q[1]) < .002), len(mat))
+            if k == len(mat):
+                mat.append((n, d))
+            rows.append(tri_dump(o.data, M, "UVMap", np.array([[k, *o["co"], o["guong"] - 1]], np.float32)))
+        save_mesh("guong", np.concatenate(rows))
+        man["mirrors"] = [{"n": list(n), "d": d} for n, d in mat]
     for kind, name in (("beam", "tia"), ("dust", "bui"), ("steam", "hoi")):
         objs = [o for o in col().objects if PRE.get(kind) and o.name.startswith(PRE[kind])]
         if not objs:
@@ -415,10 +440,12 @@ def save_png(img, fn):
 
 def tex():
     chung.settings()
-    only(("TINH_san", "TINH_do"))
-    for g in ("san", "do"):
+    ds = ("san", "do", *("dong_" + k for k in dong()))
+    only(["TINH_" + g for g in ds])
+    for g in ds:
         o = bpy.data.objects["TINH_" + g]
-        nrm, rough, colr = new_image(g + "_n", TEX[g]), new_image(g + "_r", TEX[g]), new_image(g + "_c", TEX[g], "sRGB")
+        z = TEX.get(g, TEX_DONG)
+        nrm, rough, colr = new_image(g + "_n", z), new_image(g + "_r", z), new_image(g + "_c", z, "sRGB")
         bake(o, nrm, "NORMAL", 4, normal_space="TANGENT")
         bake(o, rough, "ROUGHNESS", 4)
         for m in o.data.materials:  # màu gốc = nướng như vật tự phát sáng
@@ -508,7 +535,7 @@ def sh9(a):
 
 def probe():
     chung.settings()
-    only(("TINH_san", "TINH_do", "TINH_em"))
+    only(("TINH_san", "TINH_do", "TINH_em", "TINH_guong"))
     c = bpy.data.cameras.new("p")
     o = bpy.data.objects.new("p", c)
     SC.collection.objects.link(o)
@@ -527,7 +554,7 @@ def probe():
         for j in range(ny):
             for i in range(nx):
                 p = (ax[0][i], ax[1][j], ax[2][k])
-                if any(all(b["min"][q] - 0.05 < p[q] < b["max"][q] + 0.05 for q in range(3)) for b in CFG["solids"]):
+                if any(all(b["min"][q] - 0.05 < p[q] < b["max"][q] + 0.05 for q in range(3)) for b in CFG["solids"] if not b.get("dong")):
                     ok[k, j, i] = False  # nằm trong đồ đạc: đo ra đen, lấy theo điểm hợp lệ gần nhất
                     continue
                 sh[k, j, i] = sh9(pano(o, p, 128, 192, "p"))
@@ -541,5 +568,57 @@ def probe():
     log("điểm đo", ok.sum(), "/", ok.size, "| trung bình", sh[..., 0, :].mean((0, 1, 2)))
 
 
-{"canh": canh, "hinh": hinh, "tex": tex, "lm": lm, "probe": probe}[STEP]()
+def chia_hop(p, o):
+    """Điểm rải trên bề mặt một món đồ → các hộp ôm sát (lưới ô vuông cạnh o, ghép ô liền nhau). Trả [[min, max], …]."""
+    goc = p.min(0)
+    k = np.floor((p - goc) / o).astype(int)
+    con = {}
+    for i, t in enumerate(map(tuple, k)):
+        con.setdefault(t, []).append(i)
+    o_ = {t: (p[v].min(0), p[v].max(0)) for t, v in con.items()}
+    ra = []
+    while o_:
+        a = min(o_)
+        b = list(a)
+        for ax in (0, 1, 2):
+            while True:
+                lop = [tuple((b[ax] + 1 if j == ax else (x, y, z)[j]) for j in range(3))
+                       for x in range(a[0], b[0] + 1) for y in range(a[1], b[1] + 1) for z in range(a[2], b[2] + 1) if (x, y, z)[ax] == b[ax]]
+                if not all(t in o_ for t in lop):
+                    break
+                b[ax] += 1
+        g = [o_.pop((x, y, z)) for x in range(a[0], b[0] + 1) for y in range(a[1], b[1] + 1) for z in range(a[2], b[2] + 1)]
+        ra.append((np.min([q[0] for q in g], 0), np.max([q[1] for q in g], 0)))
+    return ra
+
+
+def hop():
+    def tam_giac(g):
+        v = np.fromfile(out(g + ".v.bin"), "<f4").reshape(-1, 12)[:, :3]
+        return v[np.fromfile(out(g + ".i.bin"), "<u4").reshape(-1, 3)]
+    rng = np.random.default_rng(1)
+    luoi = {"": tam_giac("do"), **{k: tam_giac("dong_" + k) for k in dong()}}
+    ra = []
+    for s in CFG["solids"]:
+        t = luoi[s.get("dong", "")]
+        a, b = np.array(s["min"]) - .004, np.array(s["max"]) + .004
+        t = t[((t >= a) & (t <= b)).all((1, 2))]
+        if not len(t):
+            ra.append([])
+            continue
+        dt = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+        n = np.minimum(np.ceil(dt * 4000).astype(int) + 1, 20000)
+        i = np.repeat(np.arange(len(t)), n)
+        w = rng.dirichlet(np.ones(3), len(i))
+        p = np.concatenate([(w[:, :, None] * t[i]).sum(1), t.reshape(-1, 3)])
+        for o in (.06, .08, .11, .15, .2, .3):  # đồ to: ô to dần để không quá 60 hộp
+            h = chia_hop(p, o)
+            if len(h) <= 60:
+                break
+        ra.append([[np.round(x, 3).tolist(), np.round(y, 3).tolist()] for x, y in h])
+    json.dump(ra, open(out("hop.json"), "w"))
+    log("hộp:", ", ".join(f"{s['name']} {len(r)}" for s, r in zip(CFG["solids"], ra)))
+
+
+{"canh": canh, "hop": hop, "hinh": hinh, "tex": tex, "lm": lm, "probe": probe}[STEP]()
 log("XONG", STEP)

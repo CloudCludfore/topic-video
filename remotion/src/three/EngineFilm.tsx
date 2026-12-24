@@ -9,6 +9,7 @@ import { AbsoluteFill, useCurrentFrame, useDelayRender, useVideoConfig } from "r
 import { Scene, type NamedShot } from "./Engine";
 import { FilmRenderer, type FilmProps } from "./film/renderer";
 import { snapshot, type Snapshot } from "./film/snapshot";
+import { loadWear } from "./lib/wear";
 
 const SHUTTER = 0.45; // phần khung hình màn trập mở (như máy quay phim ~160°)
 const UNIT = 3; // đơn vị robo mỗi mét (người lớn 4,9 đơn vị ≈ 1,63 m)
@@ -21,6 +22,7 @@ const Film = ({ shots, check, film }: { shots: NamedShot[]; check?: boolean; fil
   const frame = useCurrentFrame();
   const { delayRender, continueRender } = useDelayRender();
   const [dt, setDt] = useState(0);
+  const wear = useRef(false);
   const made = useRef<{ r: FilmRenderer; key: string } | null>(null);
   useLayoutEffect(() => {
     const t = frame / fps;
@@ -39,6 +41,11 @@ const Film = ({ shots, check, film }: { shots: NamedShot[]; check?: boolean; fil
         const key = `${b.x}x${b.y}`;
         if (made.current?.key !== key) made.current = { r: new FilmRenderer(gl, b.x, b.y, film), key };
         const r = made.current.r;
+        if (!wear.current) {
+          await loadWear(film.url);
+          wear.current = true;
+          flushSync(() => setDt(1e-6)); // dựng lại cảnh: lượt đầu chưa có khăn
+        }
         const mid = await r.frame(frame, t, (j, n) => {
           flushSync(() => setDt((((j + 0.5) / n - 0.5) * SHUTTER) / fps));
           return snapshot(scene, camera, r.maps, UNIT);

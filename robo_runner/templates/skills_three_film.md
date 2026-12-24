@@ -11,6 +11,13 @@ Two kinds of shot:
      NightLights, Room, floor or walls. Never rebuild or cover its furniture.
    - keyAt = the point the key light aims at (Blender coords): chest/face of the main character. Keep it fixed in a shot.
    - People: `{...filmSpot("bep_viet", "giua")}` spreads at/rotz/sit of a ready spot; otherwise use the free floor.
+   - Furniture is frozen, except what API3D.md lists under "Furniture that can MOVE" for that set. When the story turns or pushes such a
+     thing, move it for real: `const deg = keys(t, [[12, 180], [12.7, 320]])`, then `<FilmSet … move={{ ghe: { rotz: deg } }} />` AND
+     `rotz={deg}` on the person sitting in it. Never turn only the person: the backrest would go through the body. An angle lasts: later shots
+     repeat it until the story turns it back. If the script turns something that is not listed, show it another way (the person turns the head).
+   - Barber cape: `acc={{ barberCape: { on, color } }}` on the seated Actor (simulated cloth; on: keys 0 → 1 over ~1 s = thrown on, omitted = worn).
+     Never build a cape, blanket or robe around a person from cones or boxes: arms and shoes poke through and QC rejects it. While worn, arms and
+     torso stay still under the cloth: act with the head and face only.
    - Optional: at most ONE `<FilmArea>` as a rim/accent light. pointLight only for a small practical.
 2. Own set for places with no baked set: Room/Yard/furniture blocks + DayLights (or NightLights) + one `<FilmArea>` as a
    soft key. Rendered with the same camera and soft shadows but without bounced light, so it looks simpler: use a warm
@@ -23,7 +30,21 @@ Rules that win over everything else:
   emissive and a colour `map`. Custom ShaderMaterial, onBeforeCompile, sprites and points are not drawn.
 - Opacity is dithered (fine for small fades); do not build glass boxes or smoke out of transparent shells.
 - The engine owns renderer, passes, tone mapping, exposure, fog, environment and bloom: never touch them.
-- Camera: lens 28–50 mm, one slow move, whole path inside the set's camera bounds. Focus is automatic on the
+- Camera in a baked set: `cam: filmCam("<set>", [{ at, h, sit, rotz }, …], { from })`. It finds the place in the room where every face is seen, nobody
+  hides anybody and bare floor + ceiling is smallest. Give each person's place at the moment that matters (h 4.9 adult, 3.9 child; sit = seat height;
+  rotz = where the face really points, the same number the Actor gets: with a true rotz it finds the face in a mirror by itself, with a false one you get a back), `keep: [[x, y, z]]` for a prop that must be visible, `from`/`sweep` for the side. Use frameGroup / dollyIn / orbit only
+  for a special move, starting as close as filmCam does.
+- "khung trống" in a test render or in QC = too much bare floor and ceiling (more than half is rejected). Fix it by coming closer and cutting at thigh or chest, by
+  bringing people together, or with something in the foreground; never by tilting the camera. `wide: true` in the shot object excuses one deliberate
+  wide shot per short video (one in eight shots of a long one).
+- "không thấy mặt ai" = the shot shows only backs. Turn the main person to the camera, shoot from the side they look to, or catch the face in the mirror. A person who
+  walks into the room walks toward the camera or across the frame, never away from it, above all in the first shot.
+- Mirrors listed for a set are real: they show the room behind the camera and all actors. A person facing the mirror: camera behind and beside them,
+  `const face = filmMirror("<set>", [x, y, z of the face])`, `{ ...filmCam("<set>", [{ at, h, sit }], { from, keep: [face] }), focus: face }`. Give filmCam only
+  the person who looks into the mirror; a tall frame has no space for a second one, who stands on the far side of the chair or out of the frame, never between the
+  camera and the glass. (x, y, z) is the front of the face: about 0.12 × h in front of the head centre, z = sit + 0.54 × h when seated, 0.9 × h standing. The whole
+  room is visible in it, so never put helper objects or a second copy of a person behind the camera.
+- Every camera: lens 28–50 mm, one slow move, whole path inside the set's camera bounds. Focus is automatic on the
   character nearest the frame centre; for a prop or a rack focus set `cam.focus`.
 - Everything that moves is a pure function of t (no useFrame, Date, Math.random). The engine evaluates render(t) several
   times inside one frame for motion blur, so a value that jumps between two t shows a ghost: cut hard changes on a

@@ -18,17 +18,17 @@
  "texScale": {
   "K_tuong": 0.55,
   "K_tran": 0.3,
-  "K_pho_2": 0.4,
-  "K_pho_dieu_hoa": 0.4,
-  "K_pho_kinh": 0.4,
   "K_pho_mai": 0.4,
-  "K_pho_0": 0.4,
-  "K_pho_khung": 0.4,
-  "K_pho_duong": 0.4,
-  "K_pho_1": 0.4,
-  "K_pho_sat": 0.4,
+  "K_pho_2": 0.4,
   "K_pho_3": 0.4,
-  "K_pho_la": 0.4
+  "K_pho_duong": 0.4,
+  "K_pho_kinh": 0.4,
+  "K_pho_la": 0.4,
+  "K_pho_dieu_hoa": 0.4,
+  "K_pho_0": 0.4,
+  "K_pho_sat": 0.4,
+  "K_pho_1": 0.4,
+  "K_pho_khung": 0.4
  },
  "bounds": [
   [

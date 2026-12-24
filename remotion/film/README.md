@@ -7,6 +7,7 @@ Blender dựng căn phòng một lần, nướng vân bề mặt và ánh sáng 
 - `tools/bo_do.py`: bộ đồ nghề dựng phòng (vật liệu, tường/cửa, ánh sáng, `xong()` tự tính `set.json`).
   `tools/ha_noi.py`: đồ đạc nhà Hà Nội ngày nay (salon gỗ, quạt cây, bàn thờ, xe máy, chuồng cọp…).
 - `tools/xem.py`: dựng thử + kiểm lỗi tự động + ảnh nháp. `tools/xuat.py`: gộp lưới, trải UV, nướng. Không gọi tay.
+- `tools/khan.py`: mô phỏng vải khăn choàng cắt tóc trên người khối ngồi ghế thật của kho; kết quả ở `mac/khan_cat_toc/` (nhỏ, nằm trong git).
 - `mau/`: ảnh căn bếp, mốc chất lượng để agent so.
 - `data/`: kết quả nướng (~370 MB mỗi bối cảnh, KHÔNG vào git). Máy mới phải nướng lại.
 
@@ -28,7 +29,45 @@ Làm tay:
 2. `python robo_runner/film_sets.py xem remotion/film/sets/<tên mới>` (~40 s): sửa hết dòng "! LỖI", xem `xem/sheet.jpg`.
 3. `python -m robo_runner.film_sets build <tên mới>`, rồi render thử một shot có `<FilmSet name="<tên mới>" />`.
 
-Giới hạn: chỉ phòng trong nhà; tối đa 5 đèn lớn; không có kính trong suốt, gương, ảnh tự phát sáng; sàn là một mặt phẳng.
+Giới hạn: chỉ phòng trong nhà; tối đa 5 đèn lớn; không có kính trong suốt, ảnh tự phát sáng; sàn là một mặt phẳng.
 Trong `set.json`: `bounds`, `solids`, đèn, `probes` tính bằng mét; `cam` và `spots` tính bằng đơn vị robo (= mét × 3).
 
 Bối cảnh nướng xong tự xuất hiện trong `agents/API3D.md` của project mới; không phải sửa code.
+
+## Đồ cử động được trong phòng
+Mặc định mọi đồ đứng yên vì đã nướng chung một lưới. Món kịch bản cần xoay/dời (ghế cắt tóc, ghế văn phòng) thì trong `canh.py`
+bọc lệnh dựng: `with dong("ghe"): ghe_cat_toc(...)`. Bước nướng tách nó ra file riêng (`dong_ghe.*`), không để lại bóng của nó trên sàn;
+bóng và ánh sáng dội lên món đó tính lúc render. Trong shot: `<FilmSet name="…" move={{ ghe: { rotz: deg } }} />`, người ngồi dùng cùng `rotz={deg}`.
+
+Bước `hop` (vài giây, không cần GPU) chia hình thật của từng món thành nhiều hộp nhỏ trong `hop.json`, để bước kiểm chồng hình biết
+chỗ ngồi là khoảng trống. Bối cảnh nướng từ trước chỉ cần chạy thêm `build <tên> hop`.
+
+Khăn choàng: `acc={{ barberCape: { on, color } }}` của Actor. Mô phỏng lại (đổi dáng tay, cỡ khăn trong `mac/khan_cat_toc/tu_the.json`):
+`blender -b --factory-startup -P remotion/film/tools/khan.py -- tre_em 0.736 <thư mục mac/khan_cat_toc>` và `nguoi_lon 0.92` (~1 phút mỗi cỡ).
+
+## Gương
+
+`tam_guong(w, h, loc, rot, tron=False)` trong `bo_do.py`, đặt bên trong `khoi(...)`, tối đa 3 tấm mỗi phòng, không đặt trên đồ cử động. Lúc dựng, renderer vẽ
+lại cả phòng và nhân vật soi qua mặt gương (chỉ trong vùng gương chiếm trên màn hình), nên ảnh trong gương đúng chuyển động, đúng độ nét. Gương không có trong
+ánh sáng nướng; bụi và hơi nước không hiện trong gương. `set.json` có `mirrors`, dữ liệu nướng có thêm `guong.{v,i}.bin`.
+Trong shot: `filmMirror(phòng, điểm)` cho biết khuôn mặt nằm ở đâu khi nhìn qua gương, dùng cho `focus` và `keep`.
+
+## Máy quay và khung trống
+
+`filmCam(phòng, [{ at, h, sit, rotz }], { from, keep })` trong `lib/film.tsx` tự tìm chỗ đặt máy: thấy trọn mặt, không ai che ai, ít trần và sàn trống nhất.
+Phía được yêu cầu quá tệ thì tìm quanh phòng. Bước kiểm đo phần khung chỉ là trần + sàn trơn (`BARE` trong `scripts/robo_render.mjs`): trên 52% là lỗi nặng,
+trên 45% là lỗi nhẹ (thành nặng nếu người lớn nhất cao dưới 42% khung); quá 60% thời gian shot không thấy mặt ai (kể cả trong gương) cũng là lỗi nặng; `wide: true` trong shot cho phép một cảnh rộng có chủ ý.
+
+## Kho đồ dùng chung (`kho/`)
+Món đồ agent tự dựng cho một phòng mới (phích nước, áo mưa, ảnh gia đình…) được tách ra thành file độc lập `kho/<tên>.py` + `.json` (số đo) + `.jpg`,
+để phòng sau gọi lại bằng `from kho_do import *`. Việc cất chạy ở cuối bước nướng, tức là sau khi user đã duyệt phòng.
+
+Chống trùng:
+1. Agent được đưa ảnh `samples/kho_do.jpg` chụp mọi món đã có, và phải dùng lại thay vì dựng mới.
+2. `python robo_runner/film_sets.py kho <sets/<tên>>` đo từng món rồi so với cả kho: tên gọi, mã nguồn, hình khối (không đổi khi xoay hay đổi màu), kích thước.
+3. Giống hệt: không bao giờ cất. Nghi trùng: chỉ cất khi agent đã xem ảnh so sánh và ghi khác ở đâu (`kho_chon.json`). Còn lại: cất.
+4. Màn hình duyệt cho user thấy món nào sẽ cất, món nào không và vì sao.
+
+Phòng cũng được so: giống một phòng có sẵn từ 70% loại đồ trở lên thì agent phải dùng lại, hoặc ghi lý do vào `sets.json` (`different`).
+Món đã cất không bao giờ bị sửa hay ghi đè, vì phòng cũ có thể đang gọi nó. Muốn khác thì cất thành món mới, tên khác.
+Không tách được: đồ dùng toạ độ của riêng phòng đó, và vật liệu/vệt bẩn trên tường (chúng ở lại trong mã của phòng).

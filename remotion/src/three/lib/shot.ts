@@ -49,5 +49,7 @@ export type Shot = {
   b: number;
   cam: Cam;
   shake?: (t: number) => V3;
+  /** chỉ renderer "film": toàn cảnh CỐ Ý (khoe căn phòng) → bước kiểm không báo "khung trống". Mỗi video ngắn tối đa 1 shot, video dài 1 shot mỗi 8 shot. */
+  wide?: boolean;
   render: (t: number) => ReactNode;
 };

@@ -258,12 +258,18 @@ if (film) {
   const sets = {};
   for (const n of fs.existsSync(path.join(FILM, "sets")) ? fs.readdirSync(path.join(FILM, "sets")) : []) {
     const cfg = path.join(FILM, "sets", n, "set.json");
-    if (/^[a-z][a-z0-9_]*$/.test(n) && fs.existsSync(cfg) && ["canh.json", "lm.json", "sh.bin", "do_l.bin"].every((f) => fs.existsSync(path.join(FILM, "data", n, f)))) sets[n] = JSON.parse(fs.readFileSync(cfg, "utf8"));
+    if (/^[a-z][a-z0-9_]*$/.test(n) && fs.existsSync(cfg) && ["canh.json", "lm.json", "sh.bin", "do_l.bin"].every((f) => fs.existsSync(path.join(FILM, "data", n, f)))) {
+      sets[n] = JSON.parse(fs.readFileSync(cfg, "utf8"));
+      // hình thật của từng món đồ (nhiều hộp nhỏ) cho bước kiểm; thiếu thì dùng một hộp bao như cũ
+      const hop = path.join(FILM, "data", n, "hop.json");
+      if (fs.existsSync(hop)) JSON.parse(fs.readFileSync(hop, "utf8")).forEach((p, i) => sets[n].solids[i] && (sets[n].solids[i].parts = p));
+    }
   }
   if (!Object.keys(sets).length) fail("renderer film: chưa có bối cảnh nào được nướng — chạy: python -m robo_runner.film_sets build bep_viet");
   const srv = http.createServer((q, r) => {
     const m = /^\/raw\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_~]+)$/.exec(q.url ?? "");
-    const f = m && sets[m[1]] ? path.join(FILM, "data", m[1], m[2].replaceAll("~", ".")) : null;
+    const mac = m?.[1] === "khan_cat_toc"; // đồ mặc mô phỏng vải (nhỏ, nằm trong git)
+    const f = m && (mac || sets[m[1]]) ? path.join(FILM, mac ? "mac" : "data", m[1], m[2].replaceAll("~", ".")) : null;
     r.setHeader("Access-Control-Allow-Origin", "*");
     if (!f || !fs.existsSync(f)) return void r.writeHead(404).end();
     r.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": fs.statSync(f).size, "Cache-Control": "no-store" });
@@ -297,9 +303,26 @@ const onBrowserLog = (log) => {
   if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
   const c = /ROBO_CHECK (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
   if (c) (checks[c[1]] ??= []).push(`${c[2]} ${c[3]}`);
+  const mf = /ROBO_FACE (s\d{2}) t=([\d.]+): (\d+) \d+ ([\d.]+)/.exec(log.text ?? "");
+  if (mf) {
+    (faces[mf[1]] ??= {})[mf[2]] = Number(mf[3]);
+    (heights[mf[1]] ??= {})[mf[2]] = Number(mf[4]);
+  }
+  const e = /ROBO_BARE (s\d{2}) t=([\d.]+): ([\d.]+) ([\d.]+)( wide)?/.exec(log.text ?? "");
+  if (e) {
+    const l = (bareness[e[1]] ??= []), x = { t: Number(e[2]), tran: Number(e[3]), san: Number(e[4]) };
+    const i = l.findIndex((q) => q.t === x.t); // lượt dựng đầu tiên máy quay chưa vào chỗ: lấy số đo cuối của mỗi khung
+    if (i < 0) l.push(x);
+    else l[i] = x;
+    if (e[5]) wides.add(e[1]);
+  }
   const f = /ROBO_FRAME (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
   if (f) (frames[f[1]] ??= []).push(`${f[2]}: ${f[3]}`);
 };
+const faces = {}; // shot → { t: số người thấy được mặt } (renderer film)
+const heights = {}; // shot → { t: người lớn nhất cao mấy phần khung }
+const bareness = {}; // shot → [{ t, tran, san }] phần khung chỉ có trần/sàn trơn (renderer film)
+const wides = new Set(); // shot khai báo wide: true (toàn cảnh cố ý)
 const frames = {}; // shot → cảnh báo bố cục khung (đầu bị cắt, bị che, chồng nhau trên màn hình, cỡ, mép)
 const ffmpeg = process.env.FFMPEG_EXE || "ffmpeg";
 // ---------- gợi ý sửa kèm lỗi (agent đọc là sửa được ngay, không phải đoán) ----------
@@ -438,6 +461,35 @@ const median = (a) => {
   const s = [...a].sort((x, y) => x - y);
   return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
+// ---------- khung trống: trần + sàn trơn chiếm quá nhiều khung (trung vị cả shot; chỉ bối cảnh nướng sẵn) ----------
+const BARE = { heavy: 0.52, light: 0.45, small: 0.42 }; // small: khung đã hơi trống mà người lớn nhất còn thấp hơn mức này thì cũng là nặng
+/** Cảnh báo khung trống của một shot, dạng dòng "t=…: …" như frames; nặng = quá BARE.heavy. Shot wide: true được miễn, trong hạn mức. */
+const bareFor = (id) => {
+  const l = bareness[id];
+  if (!l?.length) return [];
+  const cap = long ? Math.max(1, Math.floor(allFiles.length / 8)) : 1;
+  const nth = [...wides].sort().indexOf(id);
+  if (nth >= 0 && nth < cap) return [];
+  const tran = median(l.map((x) => x.tran)), san = median(l.map((x) => x.san)), k = median(l.map((x) => x.tran + x.san));
+  if (k < BARE.light) return [];
+  const p = (x) => `${Math.round(x * 100)}%`;
+  const h = Object.values(heights[id] ?? {}), nho = h.length > 0 && median(h) < BARE.small;
+  const msg = `${k >= BARE.heavy || nho ? "khung trống" : "khung hơi trống"}: ${p(k)} khung chỉ là trần (${p(tran)}) và sàn (${p(san)}) trơn${nho ? `, người lớn nhất chỉ cao ${p(median(h))} khung` : ""} → đặt lại máy bằng filmCam("bối cảnh", [{ at, h, sit, rotz }, …], { from }): `
+    + `nó tự tìm góc gần, ít trần/sàn; hoặc cắt ngang đùi/ngực thay vì toàn thân, cho người đứng gần nhau và lệch lớp trước–sau${nth >= cap ? `; đã quá hạn mức ${cap} shot wide: true` : ""}`;
+  const ts = [Math.min(...l.map((x) => x.t)), Math.max(...l.map((x) => x.t))];
+  return [...new Set(ts)].map((t) => `t=${t.toFixed(2)}: ${msg}`);
+};
+// ---------- không thấy mặt ai: cả shot chỉ có lưng (chỉ bối cảnh nướng sẵn) ----------
+const FACE = { heavy: 0.6, light: 0.35 };
+const faceFor = (id) => {
+  const l = Object.entries(faces[id] ?? {});
+  const khong = l.filter(([, n]) => !n).map(([t]) => Number(t)).sort((a, b) => a - b);
+  const k = khong.length / Math.max(1, l.length);
+  if (k < FACE.light) return [];
+  const msg = `${k >= FACE.heavy ? "không thấy mặt ai" : "ít thấy mặt"}: ${Math.round(k * 100)}% thời gian shot chỉ thấy lưng → nhân vật chính phải quay mặt về máy, `
+    + `hoặc thấy mặt trong gương (filmMirror + keep); đưa đúng rotz của từng người vào filmCam và đổi from sang phía họ nhìn; đang đi thì đi ngang hoặc đi về phía máy`;
+  return [...new Set([khong[0], khong[khong.length - 1]])].map((t) => `t=${t.toFixed(2)}: ${msg}`);
+};
 // ngưỡng: độ sáng lệch > 35% so với trung vị các shot khác, bão hoà > 40%, cháy đen/trắng > 5% khung (và hơn trung vị ≥ 3%)
 const DRIFT = { lum: 0.35, sat: 0.4, clip: 5 };
 const driftFor = (id, all) => {
@@ -464,11 +516,17 @@ const driftFor = (id, all) => {
 const QC_KINDS = [
   ["xuyên người", true, /chồng lên/],
   ["xuyên vật", true, /đứng xuyên vào/],
+  ["đồ xuyên người ngồi", true, /đâm xuyên qua người/],
+  ["lòi khỏi áo", true, /lòi xuyên qua/],
   ["camera trong vật", true, /^camera nằm trong/],
   ["khung bị che", true, /^khung bị che/],
   ["3 giây đầu", true, /^mở đầu/],
   ["cắt đầu", true, /^đầu .*(bị cắt|nằm ngoài)|^cận mặt .*cắt mất/],
   ["che người đang nói", true, /\(đang nói\) chỉ thấy/],
+  ["khung trống", true, /^khung trống/],
+  ["không thấy mặt", true, /^không thấy mặt ai/],
+  ["ít thấy mặt", false, /^ít thấy mặt/],
+  ["khung hơi trống", false, /^khung hơi trống/],
   ["bị che", false, /chỉ thấy/],
   ["chồng trên màn hình", false, /chồng nhau .* trên màn hình/],
   ["cỡ nhân vật", false, /quá nhỏ|sát mép → lùi|chân và đầu sát mép/],
@@ -596,6 +654,7 @@ if (mode === "test") {
       say(`rendered ${id}`);
       for (const w of [...new Set(checks[id] ?? [])].slice(0, 12)) say(`  ! chồng hình ${id} ${w}`);
       for (const w of [...new Set(frames[id] ?? [])].slice(0, 8)) say(`  ! bố cục ${id} ${w}`);
+      for (const w of [...bareFor(id).slice(0, 1), ...faceFor(id).slice(0, 1)]) say(`  ! bố cục ${id} ${w}`);
       for (const w of driftFor(id, style)) say(`  ! lệch tông ${id}: ${w}`);
       if (agentOut) {
         const left = LIMIT - (counts[id] ?? 0);
@@ -631,7 +690,7 @@ if (mode === "test") {
   let light = 0;
   for (const id of ids) {
     // checks: "t=1.20 <msg>", frames: "t=1.20: <msg>" (định dạng của onBrowserLog ở trên)
-    const items = qcGroup([...(checks[id] ?? []), ...(frames[id] ?? [])]);
+    const items = qcGroup([...(checks[id] ?? []), ...(frames[id] ?? []), ...bareFor(id), ...faceFor(id)]);
     if (!items.length) continue;
     shots[id] = items;
     for (const g of items) {
@@ -642,7 +701,8 @@ if (mode === "test") {
     }
   }
   const failed = [...new Set([...bad, ...Object.keys(failedLog)])].sort();
-  const report = { version: 1, at: new Date().toISOString(), every, fps: FPS, samples: n, heavy, light, failed, shots };
+  const bare = Object.fromEntries(Object.entries(bareness).map(([id, l]) => [id, { tran: median(l.map((x) => x.tran)), san: median(l.map((x) => x.san)), tong: median(l.map((x) => x.tran + x.san)) }]));
+  const report = { version: 1, bare, at: new Date().toISOString(), every, fps: FPS, samples: n, heavy, light, failed, shots };
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, "qc.json"), JSON.stringify(report, null, 1));
   const heavyShots = Object.entries(shots).filter(([, g]) => g.some((x) => x.serious)).map(([id]) => id);
