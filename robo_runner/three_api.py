@@ -46,6 +46,7 @@ def _signature(text: str, start: int) -> str:
 
 GPU_ONLY = "gpu.tsx"  # khối chỉ chạy trên engine WebGPU
 FILM_ONLY = "film.tsx"  # khối chỉ chạy trên renderer "film" (bối cảnh nướng sẵn, đèn diện tích)
+VAI = "nhanvat.tsx"  # nhân vật dựng riêng trong kho, chỉ renderer "film"
 WEAR = "wear.tsx"  # phần trong của Actor (khăn mô phỏng vải), shot không gọi thẳng
 CINE_DIR = "cine"  # lib/cine: thư viện của chế độ "three.js Điện ảnh" (renderer "cine"), chỉ liệt kê cho renderer đó
 CINE_ORDER = ["rooms.tsx", "character.tsx", "fx.tsx", "camera.ts", "style.ts", "materials.ts", "shapes.tsx"]
@@ -53,11 +54,13 @@ CINE_ORDER = ["rooms.tsx", "character.tsx", "fx.tsx", "camera.ts", "style.ts", "
 CINE_BASE = ["shot.ts", "kit.tsx", "motion.tsx", "actor.tsx", "props.tsx", GPU_ONLY]
 
 
-def _section(f: Path, title: str) -> list[str]:
+def _section(f: Path, title: str, chi: tuple[str, ...] = ()) -> list[str]:
     text = f.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
     items = []
     for m in EXPORT_RE.finditer(text):
+        if chi and m.group(1) not in chi:
+            continue
         doc = _doc(lines, text.count("\n", 0, m.start()))
         items.append(f"- `{_signature(text, m.start()).removeprefix('export ')}`" + (f" — {doc}" if doc else ""))
     return [f"## {title}", *items, ""] if items else []
@@ -86,6 +89,8 @@ def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
         import film_sets
         out += [*film_sets.catalogue(), ""]
         out += _section(lib / FILM_ONLY, f"{FILM_ONLY} (film only)")
+        if film_sets.nhan_vat():
+            out += _section(lib / VAI, f"{VAI} (film only)", ("NhanVatProps", "NhanVat"))
         out += _section(lib / CINE_DIR / "camera.ts", "cine/camera.ts (camera helpers; put the returned Cam in `cam:`)")
     if cine:
         out += ["# PART 1 — cinematic library (lib/cine, exported by \"@robo3d\"). USE THESE FIRST:",
@@ -99,7 +104,7 @@ def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
     else:
         files = [lib / f for f in ORDER if (lib / f).is_file()]
         files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
-                        and p.name not in (FILM_ONLY, WEAR)
+                        and p.name not in (FILM_ONLY, WEAR, VAI)
                         and (gpu or p.name != GPU_ONLY))
     for f in files:
         out += _section(f, f.name + (" (WebGPU only)" if f.name == GPU_ONLY else ""))

@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import * as S from "./shaders";
 import { MapArray, type Snapshot } from "./snapshot";
+import { atlasLayers } from "../lib/nhanvat";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type SetConfig = {
@@ -16,7 +17,7 @@ export type SetConfig = {
   movers?: Record<string, { name: string; at: number[]; rotz: number }>;
   mirrors?: Record<string, { name: string; at: number[]; n: number[]; w: number; h: number }>;
 };
-export type FilmProps = { url: string; sets: Record<string, SetConfig>; spp: number; sub: number; debug?: number };
+export type FilmProps = { url: string; sets: Record<string, SetConfig>; spp: number; sub: number; debug?: number; nhanVat?: string[] };
 
 type Lamp = { m: THREE.Matrix4; sx: number; sy: number; e: number; c: THREE.Vector3; spec: number };
 type SetData = {
@@ -82,6 +83,7 @@ export class FilmRenderer {
   private empty3d = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
   private lut: THREE.Data3DTexture | null = null;
   private SM = 4096;
+  private nv = 0; // số lớp ảnh nhân vật đang nằm trên GPU
 
   constructor(private R: THREE.WebGLRenderer, private W: number, private H: number, private P: FilmProps) {
     const gl = (this.gl = R.getContext() as WebGL2RenderingContext);
@@ -129,7 +131,7 @@ export class FilmRenderer {
       uHasSet: { value: false }, uBmin: { value: V() }, uBmax: { value: V(1, 1, 1) }, tPano: { value: this.studio }, uPanoP: { value: V() }, uPanoK: { value: V(1, 1, 1) },
       tSH: { value: this.empty3d }, uSHmin: { value: V() }, uSHmax: { value: V(1, 1, 1) }, uSHn: { value: V(1, 1, 1) },
       uSky: { value: V() }, uGnd: { value: V() }, uFillD: { value: [V(0, 0, 1), V(0, 0, 1)] }, uFillC: { value: [V(), V()] },
-      tPart: { value: null }, tMaps: { value: this.maps.tex }, tCurve: { value: tCurve }, tLut: { value: null }, uN: { value: 48 },
+      tPart: { value: null }, tMaps: { value: this.maps.tex }, tNV: { value: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1) }, tCurve: { value: tCurve }, tLut: { value: null }, uN: { value: 48 },
     };
     const dynM = this.mat(S.VS_DYN, S.FS_MAIN, { uCast: { value: 0 } }, { ...this.def(), DYN: 1 });
     const mk = (m: THREE.Material) => mesh(new THREE.BufferGeometry(), m);
@@ -328,6 +330,7 @@ export class FilmRenderer {
     const { R, U, W, H } = this;
     const K = this.P.spp, n = Math.min(this.P.sub, K);
     this.maps.begin();
+    this.atlas();
     const snaps = Array.from({ length: n }, (_, j) => capture(j, n));
     const mid = snaps[n >> 1];
     const set = mid.set ? await this.loadSet(mid.set) : null;
@@ -491,6 +494,24 @@ export class FilmRenderer {
     R.outputColorSpace = cs;
     R.shadowMap.enabled = sh;
     return mid;
+  }
+
+  /** Ảnh nướng sẵn của các nhân vật có trong video (lib/nhanvat.tsx): một texture mảng, chỉ dựng khi có nhân vật. */
+  private atlas() {
+    const { size, layers } = atlasLayers();
+    const now = this.U.tNV.value as THREE.DataArrayTexture;
+    if (!layers.length || this.nv === layers.length) return;
+    this.nv = layers.length;
+    const px = new Uint8Array(size * size * 4 * layers.length);
+    layers.forEach((l, i) => px.set(l, i * size * size * 4));
+    const t = new THREE.DataArrayTexture(px, size, size, layers.length);
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+    now.dispose();
+    this.U.tNV.value = t;
   }
 
   private wall() {

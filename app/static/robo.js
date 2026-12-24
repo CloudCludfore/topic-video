@@ -1262,6 +1262,7 @@
       on: { click: () => { loc = id; ve(); } } }, `${nhan} (${kho.mon.filter(f).length})`));
     const the = (loai, x, phu) => el("button", { type: "button", class: `kho-card ${loai}`, on: { click: () => chiTiet(loai, x) } },
       hinh(loai, x), el("strong", {}, hoaDau(x.ten)), el("small", {}, phu));
+    const vai = kho.nhan_vat || []; // runner bản cũ chưa có mục này
     function ve() {
       nut.forEach((b, i) => b.setAttribute("aria-pressed", String(KHO_LOC[i][0] === loc)));
       const f = KHO_LOC.find((x) => x[0] === loc)[2], tu = khongDau(tim).split(/\s+/).filter(Boolean);
@@ -1277,12 +1278,15 @@
           el("dl", {}, (loai === "phong" ? [
             dong("Cỡ phòng", `${x.kich.map((v) => v.toFixed(1).replace(".", ",")).join(" × ")} m (rộng × sâu × cao)`),
             dong("Trạng thái", x.san_sang ? "Đã nướng, dùng được ngay" : "Chưa nướng trên máy này"),
-            dong("Chỗ đứng, ngồi", `${x.cho} chỗ`), dong("Đồ đạc", x.do.join(", "))] : [
+            dong("Chỗ đứng, ngồi", `${x.cho} chỗ`), dong("Đồ đạc", x.do.join(", "))] : loai === "nhan_vat" ? [
+            dong("Chiều cao", met(x.kich[2])),
+            dong("Chi tiết", `${x.tam_giac.toLocaleString("vi-VN")} tam giác${x.soi_long ? `, ${x.soi_long.toLocaleString("vi-VN")} sợi lông` : ""}`),
+            dong("Cử động", "Đi, chạy, ngồi, nói, vẫy tay... như nhân vật thường")] : [
             x.loai === "do" ? dong("Cỡ", `${x.kich.map(met).join(" × ")} (ngang × sâu × cao)`) : null,
             dong("Đang dùng ở", x.phong.length ? x.phong.map((p) => tenPhong[p] || p).join(", ") : "chưa phòng nào"),
             x.goc ? null : dong("Dựng lần đầu cho", tenPhong[x.nguon] || x.nguon)]).flat(),
-            x.project ? dong("Video", el("a", { href: `#/robo/${x.project}`, on: { click: () => dlg.close() } }, x.project)) : dong("Nguồn", "Có sẵn từ đầu"),
-            dong("Tên trong mã", el("code", {}, loai === "mon" ? x.goi : x.id))),
+            x.project ? dong("Video", el("a", { href: `#/robo/${x.project}`, on: { click: () => dlg.close() } }, x.project)) : dong("Nguồn", x.nguon && loai === "nhan_vat" ? hoaDau(x.nguon) : "Có sẵn từ đầu"),
+            dong("Tên trong mã", el("code", {}, loai === "phong" ? x.id : x.goi))),
           el("div", { class: "actions" }, el("button", { type: "button", on: { click: () => dlg.close() } }, "Đóng"))));
       dlg.addEventListener("close", () => dlg.remove());
       dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
@@ -1291,9 +1295,11 @@
     }
     const them = kho.mon.filter((m) => !m.goc).length;
     main.replaceChildren(
-      el("h3", { class: "robo-title" }, "Kho đồ và bối cảnh"),
-      el("p", { class: "hint" }, `Dùng cho chế độ three.js Phim: ${kho.phong.length} phòng, ${kho.mon.length} món đồ, trong đó ${them} món do các video đã thêm. `,
+      el("h3", { class: "robo-title" }, "Kho nhân vật, đồ và bối cảnh"),
+      el("p", { class: "hint" }, `Dùng cho chế độ three.js Phim: ${vai.length ? `${vai.length} nhân vật dựng riêng, ` : ""}${kho.phong.length} phòng, ${kho.mon.length} món đồ, trong đó ${them} món do các video đã thêm. `,
         "Duyệt một bối cảnh mới thì phòng và đồ mới của nó tự vào đây."),
+      ...(vai.length ? [el("h4", {}, "Nhân vật"),
+        el("div", { class: "kho-grid kho-rooms" }, vai.map((v) => the("nhan_vat", v, "Dùng được ngay")))] : []),
       el("h4", {}, "Phòng"),
       kho.phong.length ? el("div", { class: "kho-grid kho-rooms" }, kho.phong.map((p) => the("phong", p, p.san_sang ? "Dùng được ngay" : "Chưa nướng")))
         : el("p", { class: "hint" }, "Chưa có phòng nào."),

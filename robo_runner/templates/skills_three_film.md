@@ -24,7 +24,8 @@ Two kinds of shot:
    wall colour, fill the background with furniture, avoid big empty walls.
 
 Rules that win over everything else:
-- Characters are the plain `<Actor>` components from ./cast. No CineActor, no Cine* set, no gpu.tsx block, no
+- Characters are the plain `<Actor>` components from ./cast; the only exception is `<NhanVat id="…" t={t} … />` for a character listed under
+  "Custom characters" in API3D.md, when the shotlist asks for it. No CineActor, no Cine* set, no gpu.tsx block, no
   "three/webgpu" or "three/tsl".
 - Materials: meshStandardMaterial / meshPhysicalMaterial / meshBasicMaterial with colour, roughness, metalness,
   emissive and a colour `map`. Custom ShaderMaterial, onBeforeCompile, sprites and points are not drawn.

@@ -22,11 +22,11 @@ float fbm(vec3 p,int o){float a=1.,s=0.,n=0.;for(int i=0;i<o;i++){s+=a*vnoise(p)
 `;
 
 /** Cờ của một mảnh vật động (đặt trong snapshot.ts, đọc ở đây). */
-export const FLAG = { noShadow: 1, untoned: 2, front: 4, back: 8, alpha: 16, big: 32, flat: 64, mirrored: 128, basic: 256 };
+export const FLAG = { noShadow: 1, untoned: 2, front: 4, back: 8, alpha: 16, big: 32, flat: 64, mirrored: 128, basic: 256, fur: 512, atlas: 1024 };
 const FLAGS = Object.entries(FLAG)
   .map(([k, v]) => `#define F_${k.toUpperCase()} ${v}`)
   .join("\n");
-/** Bảng thông số mảnh: 8 điểm ảnh mỗi mảnh, 256 mảnh mỗi hàng. */
+/** Bảng thông số mảnh: 8 điểm ảnh mỗi mảnh, 256 mảnh mỗi hàng. Xương của nhân vật có xương cũng là các mảnh (chỉ dùng 3 điểm ảnh ma trận). */
 export const PART_W = 8;
 export const PART_ROW = 256;
 const PART = /* glsl */ `
@@ -49,8 +49,10 @@ void main(){vP=position;vN=normal;vUv=uv2;vMat=mat;
 
 /** Vật động gộp chung một lưới; ma trận từng mảnh đọc từ tPart. uCast: 0 = vẽ hình, 1 = bản đồ bóng, 2 = bóng che ánh sáng dội. */
 export const VS_DYN = /* glsl */ `precision highp float;precision highp int;precision highp sampler2D;${PART}
-uniform mat4 uVP,uRef;uniform int uCast;in vec2 uv2;in vec3 tint;in float pid;out vec3 vP,vN,vO;out vec2 vUv;out vec3 vTint;flat out int vK;
-void main(){int k=int(pid+.5);vec4 a=part(k,0),b=part(k,1),c=part(k,2);vec4 q=vec4(position,1.);vP=vec3(dot(a,q),dot(b,q),dot(c,q));
+uniform mat4 uVP,uRef;uniform int uCast;in vec2 uv2;in vec3 tint;in float pid;in vec4 skI,skW;out vec3 vP,vN,vO;out vec2 vUv;out vec3 vTint;flat out int vK;
+void main(){int k=int(pid+.5);vec4 a=part(k,0),b=part(k,1),c=part(k,2);
+  if(skW.x>0.){a*=0.;b*=0.;c*=0.;for(int i=0;i<4;i++){float w=skW[i];if(w<=0.)break;int j=int(skI[i]+.5);a+=w*part(j,0);b+=w*part(j,1);c+=w*part(j,2);}}
+  vec4 q=vec4(position,1.);vP=vec3(dot(a,q),dot(b,q),dot(c,q));
   vec3 u=vec3(a.x,b.x,c.x),v=vec3(a.y,b.y,c.y),w=vec3(a.z,b.z,c.z);vec3 n=mat3(cross(v,w),cross(w,u),cross(u,v))*normal;vN=n*inversesqrt(max(dot(n,n),1e-20));
   vO=position*vec3(length(u),length(v),length(w));vUv=uv2;vTint=tint;vK=k;int f=int(part(k,4).w+.5);
   if((uCast==1&&(f&F_NOSHADOW)!=0)||(uCast==2&&(f&(F_NOSHADOW|F_BIG))!=0)){gl_Position=vec4(0.,0.,-2.,1.);return;}
@@ -61,7 +63,7 @@ export const FS_MAIN = /* glsl */ `
 in vec3 vP,vN;in vec2 vUv;
 #ifdef DYN
 ${PART}
-in vec3 vO,vTint; flat in int vK; uniform sampler2DArray tMaps; uniform vec3 uSky,uGnd; uniform vec3 uFillD[2],uFillC[2];
+in vec3 vO,vTint; flat in int vK; uniform sampler2DArray tMaps,tNV; uniform vec3 uSky,uGnd; uniform vec3 uFillD[2],uFillC[2];
 #else
 in vec4 vMat; uniform sampler2D tCol,tNR;
 #ifndef MOVE
@@ -109,9 +111,16 @@ void main(){
   if((fl&F_UNTONED)!=0){o=vec4(alb,-dist);return;}
   if((fl&F_BASIC)!=0){o=vec4(alb,dist);return;}
   if((fl&F_FLAT)!=0)N=Ng;
+  if((fl&F_FUR)!=0)N=Ng=normalize(vN); // sợi lông: sáng theo mặt da bên dưới, không theo mặt dải lông
   rough=clamp(p4.x,.08,1.);metal=p4.y;emi=p5.rgb*(p6.w>.5?tx.rgb:vec3(1.));coat=p6.x;crough=max(p6.y,.05);int sf=int(p5.w+.5);
   vec3 Ns=N;
-  { // vân bề mặt theo loại (surface() trong lib/kit.tsx); 0 = nhựa đồ chơi, lăn tăn rất mịn
+  if((fl&F_ATLAS)!=0){ // nhân vật dựng riêng: màu + pháp tuyến + mặt nạ kim loại nướng sẵn (lib/nhanvat.tsx)
+    vec4 p7=part(vK,7);vec3 e=texture(tNV,vec3(vUv,p7.x),-.6).rgb;alb=vTint*p3.rgb*mix(e/12.92,pow((e+.055)/1.055,vec3(2.4)),step(.04045,e));
+    float h=0.;if(p7.z>0.)h=(vnoise(vO*1150.)-.5)*p7.z;
+    if(p7.y>-.5){vec3 nr=texture(tNV,vec3(vUv,p7.y),-.6).rgb;metal=nr.b*.88;rough=mix(rough,.3,nr.b);h*=1.-nr.b;
+      vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 a1=cross(q1,N),a0=cross(N,q0);vec3 T=a1*s0.x+a0*s1.x,B=a1*s0.y+a0*s1.y;float dm=max(dot(T,T),dot(B,B));float sc=dm<=0.?0.:inversesqrt(dm)*sign(dot(cross(q0,q1),N));vec2 n2=nr.xy*2.-1.;N=normalize(T*(n2.x*sc)+B*(n2.y*sc)+N*sqrt(max(.05,1.-dot(n2,n2))));}
+    if(h!=0.)N=bumpN(N,q0,q1,h);if(!(dot(N,N)>.5&&dot(N,Ns)>.2))N=Ns; // tam giác quá nhỏ: đạo hàm hỏng thì bỏ qua
+  }else if((fl&F_FUR)==0){ // vân bề mặt theo loại (surface() trong lib/kit.tsx); 0 = nhựa đồ chơi, lăn tăn rất mịn
     float h=0.;
     if(sf==0)h=fbm(vO*130.,4)*.0005*(1.-metal);
     else if(sf<=2){float n=fbm(vO*2.6,4);alb*=.90+.20*n;h=fbm(vO*46.,5)*.0006;rough=.9;}

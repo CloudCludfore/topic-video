@@ -45,6 +45,12 @@ chỗ ngồi là khoảng trống. Bối cảnh nướng từ trước chỉ c�
 Khăn choàng: `acc={{ barberCape: { on, color } }}` của Actor. Mô phỏng lại (đổi dáng tay, cỡ khăn trong `mac/khan_cat_toc/tu_the.json`):
 `blender -b --factory-startup -P remotion/film/tools/khan.py -- tre_em 0.736 <thư mục mac/khan_cat_toc>` và `nguoi_lon 0.92` (~1 phút mỗi cỡ).
 
+## Nhân vật dựng riêng
+
+`nhan_vat/<id>/` (nằm trong git, ~11 MB mỗi vai): lưới có xương (`*.gz`, `khung.json`), ảnh màu và vân (`*.avif`), lông từng sợi (`long.gz`),
+`nhan_vat.json` (tên, mô tả, cỡ) và `anh.jpg` cho màn hình Kho. Trong shot: `<NhanVat id="meo_vo_si" t={t} at={[0, 0]} act={[…]} />` (`lib/nhanvat.tsx`),
+cùng danh sách động tác với Actor. Renderer chỉ nạp vai nào có `"id"` viết thẳng trong shot hoặc cast. Pipeline không tự dựng nhân vật mới.
+
 ## Gương
 
 `tam_guong(w, h, loc, rot, tron=False)` trong `bo_do.py`, đặt bên trong `khoi(...)`, tối đa 3 tấm mỗi phòng, không đặt trên đồ cử động. Lúc dựng, renderer vẽ

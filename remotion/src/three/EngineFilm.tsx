@@ -9,6 +9,7 @@ import { AbsoluteFill, useCurrentFrame, useDelayRender, useVideoConfig } from "r
 import { Scene, type NamedShot } from "./Engine";
 import { FilmRenderer, type FilmProps } from "./film/renderer";
 import { snapshot, type Snapshot } from "./film/snapshot";
+import { loadNhanVat } from "./lib/nhanvat";
 import { loadWear } from "./lib/wear";
 
 const SHUTTER = 0.45; // phần khung hình màn trập mở (như máy quay phim ~160°)
@@ -42,9 +43,9 @@ const Film = ({ shots, check, film }: { shots: NamedShot[]; check?: boolean; fil
         if (made.current?.key !== key) made.current = { r: new FilmRenderer(gl, b.x, b.y, film), key };
         const r = made.current.r;
         if (!wear.current) {
-          await loadWear(film.url);
+          await Promise.all([loadWear(film.url), loadNhanVat(film.url, film.nhanVat ?? [])]);
           wear.current = true;
-          flushSync(() => setDt(1e-6)); // dựng lại cảnh: lượt đầu chưa có khăn
+          flushSync(() => setDt(1e-6)); // dựng lại cảnh: lượt đầu chưa có khăn, chưa có nhân vật dựng riêng
         }
         const mid = await r.frame(frame, t, (j, n) => {
           flushSync(() => setDt((((j + 0.5) / n - 0.5) * SHUTTER) / fps));

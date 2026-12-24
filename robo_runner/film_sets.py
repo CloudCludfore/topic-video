@@ -64,6 +64,28 @@ def ready(root: Path = ROOT) -> dict[str, dict]:
     return {n: c for n, c in sets(root).items() if not missing(n, root)}
 
 
+def nhan_vat(root: Path = ROOT) -> dict[str, dict]:
+    """Nhân vật dựng riêng trong kho (film/nhan_vat/<id>), chỉ lấy vai đủ file để render."""
+    out = {}
+    for f in sorted((root / "nhan_vat").glob("*/nhan_vat.json")):
+        if re.fullmatch(r"[a-z][a-z0-9_]{1,63}", f.parent.name) and all((f.parent / x).is_file() for x in ("khung.json", "long.gz")):
+            out[f.parent.name] = json.loads(f.read_text(encoding="utf-8"))
+    return out
+
+
+def _vai(root: Path) -> list[str]:
+    ds = nhan_vat(root)
+    if not ds:
+        return []
+    n = next(iter(ds))
+    return ["### Custom characters (film only)",
+            *(f"- `{k}` — {v['ten']}: {v['api']} Height for filmCam/frameGroup: h {v['cao']}." for k, v in ds.items()),
+            f"- Use: `<NhanVat id=\"{n}\" name=\"…\" t={{t}} at={{[0, 0]}} rotz={{0}} act={{[…]}} />`. Same `act` list, `pose`, `sit`, `rotz` and `face` as Actor; `t` is required. "
+            "It has no `look`, `acc` or `shirt`: clothes and colours cannot change. `look` here is the eye direction in degrees.",
+            "- Write the id as a plain string (in cast.tsx or in the shot); never build it from variables, or it will not be loaded.",
+            "- Use one only when the script or the user asks for that character. Ordinary people stay `<Actor>`. At most 2 custom characters in one shot (each is ~1.4 million vertices)."]
+
+
 def catalogue(root: Path = ROOT) -> list[str]:
     """Đoạn API3D.md: các bối cảnh nướng sẵn dùng được trên máy này, toạ độ theo đơn vị robo (kiểu Blender)."""
     out = ["## Baked film sets (use with <FilmSet name=\"…\" />)"]
@@ -98,7 +120,8 @@ def catalogue(root: Path = ROOT) -> list[str]:
         return [*out, "(none on this machine)"]
     return [*out, "### Simulated clothes (film only)",
             "- Barber cape: `<Ti sit … acc={{ barberCape: { on: keys(t, [[7, 0], [8, 1]]), color: \"#1f9d93\" } }} />` — real draped cloth for an actor sitting in a barber "
-            "chair. on: 0 = not there, 0 → 1 over about 1 s = thrown over from the front and falling into place, omitted = already worn. Arms rest under it, only the head acts."]
+            "chair. on: 0 = not there, 0 → 1 over about 1 s = thrown over from the front and falling into place, omitted = already worn. Arms rest under it, only the head acts.",
+            *_vai(root)]
 
 
 def _run(args: list[str], on_line=None) -> tuple[int, str]:

@@ -266,10 +266,14 @@ if (film) {
     }
   }
   if (!Object.keys(sets).length) fail("renderer film: chưa có bối cảnh nào được nướng — chạy: python -m robo_runner.film_sets build bep_viet");
+  // nhân vật dựng riêng (film/nhan_vat): chỉ nạp những vai mà các shot đang render có nhắc tới
+  const NV = path.join(FILM, "nhan_vat"), text = Object.values(code).join("\n");
+  const nhanVat = (fs.existsSync(NV) ? fs.readdirSync(NV) : []).filter((n) => /^[a-z][a-z0-9_]*$/.test(n) && fs.existsSync(path.join(NV, n, "khung.json")) && text.includes(`"${n}"`));
   const srv = http.createServer((q, r) => {
     const m = /^\/raw\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_~]+)$/.exec(q.url ?? "");
     const mac = m?.[1] === "khan_cat_toc"; // đồ mặc mô phỏng vải (nhỏ, nằm trong git)
-    const f = m && (mac || sets[m[1]]) ? path.join(FILM, mac ? "mac" : "data", m[1], m[2].replaceAll("~", ".")) : null;
+    const nv = nhanVat.includes(m?.[1]);
+    const f = m && (mac || nv || sets[m[1]]) ? path.join(FILM, mac ? "mac" : nv ? "nhan_vat" : "data", m[1], m[2].replaceAll("~", ".")) : null;
     r.setHeader("Access-Control-Allow-Origin", "*");
     if (!f || !fs.existsSync(f)) return void r.writeHead(404).end();
     r.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": fs.statSync(f).size, "Cache-Control": "no-store" });
@@ -277,7 +281,7 @@ if (film) {
   });
   await new Promise((ok, no) => srv.once("error", no).listen(0, "127.0.0.1", ok));
   srv.unref();
-  filmProps = { url: `http://127.0.0.1:${srv.address().port}`, sets, spp: filmSpp, sub: mode === "qc" ? 1 : 8, debug: Number(process.env.ROBO_FILM_DEBUG) || 0 };
+  filmProps = { url: `http://127.0.0.1:${srv.address().port}`, sets, spp: filmSpp, sub: mode === "qc" ? 1 : 8, debug: Number(process.env.ROBO_FILM_DEBUG) || 0, nhanVat };
 }
 
 // ---------- render ----------

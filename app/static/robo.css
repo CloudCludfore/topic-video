@@ -1296,6 +1296,7 @@ pre.agent-log { max-height: 420px; }
 
 /* ===== Hộp thoại Dialog (LunchDrop .result-dialog) ===== */
 body.wide dialog {
+  position: fixed; /* "body.wide > *" đặt relative: trang đã cuộn thì hộp thoại trôi khỏi màn hình */
   color: var(--text);
   background: linear-gradient(180deg, #171d27, #0b0e14);
   border: 1px solid rgba(255, 255, 255, .14);
@@ -1390,7 +1391,7 @@ body.wide .kho-card { display: flex; flex-direction: column; align-items: stretc
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font: inherit; font-size: .85rem; white-space: normal; box-shadow: none; }
 body.wide .kho-card:hover, body.wide .kho-card:focus-visible { border-color: var(--border-strong); background: var(--surface-3); }
 .kho-card img, .kho-noimg { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); }
-.kho-card.phong img { aspect-ratio: 3 / 4; }
+.kho-card.phong img, .kho-card.nhan_vat img { aspect-ratio: 3 / 4; }
 .kho-noimg { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
 .kho-card small { color: var(--muted); }
 body.wide dialog.kho-dlg[open] { display: grid; max-width: none; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 18px; width: min(720px, calc(100vw - 24px)); }

@@ -77,7 +77,7 @@ async def kho():
 
 @router.get("/kho/{loai}/{ten}.jpg")
 async def kho_anh(loai: str, ten: str):
-    if loai not in ("mon", "phong") or not KHO_RE.fullmatch(ten):
+    if loai not in ("mon", "phong", "nhan_vat") or not KHO_RE.fullmatch(ten):
         raise HTTPException(404)
     return await _runner("GET", f"/kho/{loai}/{ten}.jpg")
 

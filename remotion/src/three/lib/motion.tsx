@@ -586,7 +586,7 @@ export const perform = (
         else if (d < dur) {
           const u = d / dur;
           lift += H * 4 * u * (1 - u);
-          squash *= 1 + 0.12 * (1 - Math.abs(2 * u - 1)) ** 0.5 * (u < 0.5 ? 1 : 0.4);
+          squash *= 1 + 0.12 * (1 - Math.abs(2 * u - 1)) ** 0.5 * (1 - 0.6 * Math.min(1, Math.max(0, (u - 0.35) / 0.3)));
           pose = mixPose(pose, { armL: [0, 0, R(60)], armR: [0, 0, R(-60)], legL: [R(-18), 0, 0], legR: [R(12), 0, 0] }, Math.sin(Math.PI * u));
         } else squash *= 1 - 0.16 * Math.exp(-9 * (d - dur)) * Math.cos(16 * (d - dur));
       }

@@ -427,15 +427,20 @@ def tong_quan(root: Path = ROOT) -> dict:
     phong = [{"id": n, "ten": c["title"], "mo_ta": c["about"], "san_sang": not film_sets.missing(n, root), "project": film_sets.owner(n, root),
               "kich": [round(b - a, 1) for a, b in zip(*c["bounds"])], "cho": len(c["spots"]), "do": sorted({s["name"] for s in c["solids"]}),
               "anh": (root / "sets" / n / "anh.jpg").is_file()} for n, c in film_sets.sets(root).items()]
-    return {"mon": mon, "phong": phong}
+    vai = [{"id": n, "ten": v["ten"], "mo_ta": v["mo_ta"], "kich": v["kich"], "tam_giac": v["tam_giac"], "soi_long": v.get("soi_long", 0), "nguon": v.get("nguon", ""),
+            "project": v.get("project", ""), "ngay": v.get("ngay", ""), "goi": f'<NhanVat id="{n}" />', "anh": (root / "nhan_vat" / n / "anh.jpg").is_file()}
+           for n, v in film_sets.nhan_vat(root).items()]
+    return {"mon": mon, "phong": phong, "nhan_vat": vai}
 
 
 def anh(loai: str, ten: str, root: Path = ROOT) -> Path | None:
-    """File ảnh của một món (loai "mon") hoặc phòng ("phong"); chỉ nhận tên có thật trong kho."""
+    """File ảnh của một món (loai "mon"), phòng ("phong") hoặc nhân vật ("nhan_vat"); chỉ nhận tên có thật trong kho."""
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", ten):
         return None
     if loai == "phong":
         f = root / "sets" / ten / "anh.jpg"
+    elif loai == "nhan_vat":
+        f = root / "nhan_vat" / ten / "anh.jpg"
     elif loai == "mon":  # tra thẳng file: màn hình Kho xin vài chục ảnh một lúc
         f = root / "kho" / f"{ten}.jpg"
         f = f if f.is_file() else root / "kho" / "_goc" / f"{ten}.jpg"

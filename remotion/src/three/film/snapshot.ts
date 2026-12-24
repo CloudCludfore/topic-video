@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { FLAG, PART_ROW, PART_W } from "./shaders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Flat = { ver: number; n: number; data: Float32Array; index: Uint32Array; center: THREE.Vector3; radius: number };
+type Flat = { ver: number; n: number; data: Float32Array; index: Uint32Array; center: THREE.Vector3; radius: number; sk?: { i: THREE.BufferAttribute; w: THREE.BufferAttribute } };
 export type Batch = { key: string; geo: THREE.BufferGeometry };
 export type AreaSrc = { p: THREE.Vector3; to: THREE.Vector3; size: [number, number]; power: number; color: THREE.Color };
 export type SunSrc = { dir: THREE.Vector3; color: THREE.Color; e: number; shadow: boolean };
@@ -58,7 +58,8 @@ const flatten = (g: THREE.BufferGeometry): Flat | null => {
   const index = new Uint32Array(src ? src.count : n);
   for (let i = 0; i < index.length; i++) index[i] = src ? src.getX(i) : i;
   const center = box.getCenter(new THREE.Vector3());
-  const f = { ver, n, data: d, index, center, radius: box.getSize(new THREE.Vector3()).length() / 2 };
+  const f = { ver, n, data: d, index, center, radius: box.getSize(new THREE.Vector3()).length() / 2,
+    ...(g.attributes.skinIndex ? { sk: { i: g.attributes.skinIndex as THREE.BufferAttribute, w: g.attributes.skinWeight as THREE.BufferAttribute } } : {}) };
   flats.set(g, f);
   return f;
 };
@@ -122,7 +123,7 @@ export class MapArray {
   }
 }
 
-type Part = { f: Flat; m: THREE.Matrix4; mat: any; start: number; count: number; cast: boolean; key: string };
+type Part = { f: Flat; m: THREE.Matrix4; mat: any; start: number; count: number; cast: boolean; key: string; sk?: THREE.Skeleton; b0?: number };
 const bits = (v: THREE.Texture | null | undefined) => (v ? `${v.uuid}${v.repeat.x},${v.repeat.y},${v.offset.x},${v.offset.y},${v.rotation}` : "");
 
 let cache: Batch[] = [];
@@ -139,6 +140,9 @@ const buildBatch = (key: string, parts: Part[]): Batch => {
   const ix = new Uint32Array(ni);
   let o = 0, q = 0;
   const uv = new THREE.Vector2();
+  // nhân vật có xương: mỗi đỉnh nhớ tối đa 4 xương (số thứ tự hàng trong bảng thông số) + trọng số; đỉnh thường để 0
+  const skin = parts.some((p) => p.sk);
+  const si = skin ? new Uint16Array(nv * 4) : null, sw = skin ? new Uint8Array(nv * 4) : null;
   parts.forEach((p, id) => {
     const map = p.mat.map as THREE.Texture | null;
     if (map?.matrixAutoUpdate) map.updateMatrix();
@@ -153,6 +157,11 @@ const buildBatch = (key: string, parts: Part[]): Batch => {
       if (!p.mat.vertexColors) v[b + 8] = v[b + 9] = v[b + 10] = 1;
       v[b + STRIDE] = id;
     }
+    if (p.sk && p.f.sk && si && sw) {
+      const a = p.f.sk.i.array;
+      for (let i = 0; i < a.length; i++) si[o * 4 + i] = a[i] + p.b0!;
+      sw.set(p.f.sk.w.array as Uint8Array, o * 4);
+    }
     for (let i = 0; i < p.count; i++) ix[q++] = p.f.index[p.start + i] + o;
     o += p.f.n;
   });
@@ -163,10 +172,14 @@ const buildBatch = (key: string, parts: Part[]): Batch => {
   geo.setAttribute("uv2", new THREE.InterleavedBufferAttribute(ib, 2, 6));
   geo.setAttribute("tint", new THREE.InterleavedBufferAttribute(ib, 3, 8));
   geo.setAttribute("pid", new THREE.InterleavedBufferAttribute(ib, 1, 11));
+  if (si && sw) geo.setAttribute("skI", new THREE.BufferAttribute(si, 4)), geo.setAttribute("skW", new THREE.BufferAttribute(sw, 4, true));
   geo.setIndex(new THREE.BufferAttribute(ix, 1));
   const b = { key, geo };
   cache = [b, ...cache];
-  for (const old of cache.splice(24)) old.geo.dispose(); // các thời điểm trong một khung dùng tối đa vài lưới
+  // các thời điểm trong một khung dùng tối đa vài lưới; có nhân vật nhiều đỉnh thì giữ ít lại (mỗi lưới ~70 MB VRAM)
+  let sum = 0;
+  const keep = cache.findIndex((x, i) => (sum += x.geo.attributes.position.count) > 8e6 && i >= 3);
+  for (const old of cache.splice(Math.min(24, keep < 0 ? 24 : keep))) old.geo.dispose();
   return b;
 };
 
@@ -197,7 +210,7 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
       const mat = mats[r.materialIndex ?? 0] as any;
       if (!mat || mat.visible === false || (mat.transparent && mat.opacity <= 0.003)) continue;
       const count = Math.min(r.count, f.index.length - r.start);
-      parts.push({ f, m: world, mat, start: r.start, count, cast: o.castShadow, key: `${o.geometry.uuid}/${f.ver}/${r.start}/${mat.vertexColors ? 1 : 0}/${bits(mat.map)}${tag}` });
+      parts.push({ f, m: world, mat, start: r.start, count, cast: o.castShadow, sk: f.sk ? (o as THREE.SkinnedMesh).skeleton : undefined, key: `${o.geometry.uuid}/${f.ver}/${r.start}/${mat.vertexColors ? 1 : 0}/${bits(mat.map)}${tag}` });
     }
   };
   const walk = (o: THREE.Object3D) => {
@@ -244,8 +257,18 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     s.all.union(b);
     if (!big[i]) s.bounds.union(b);
   });
-  s.batch = buildBatch(parts.map((p) => p.key).join("|"), parts);
-  s.rows = Math.ceil(parts.length / PART_ROW);
+  const bones: THREE.Matrix4[] = [];
+  const at0 = new Map<THREE.Skeleton, number>();
+  for (const p of parts) {
+    if (!p.sk) continue;
+    if (!at0.has(p.sk)) {
+      at0.set(p.sk, parts.length + bones.length);
+      p.sk.bones.forEach((b, i) => bones.push(C.clone().multiply(b.matrixWorld).multiply(p.sk!.boneInverses[i])));
+    }
+    p.b0 = at0.get(p.sk);
+  }
+  s.batch = buildBatch(parts.map((p) => p.key + (p.sk ? `@${p.b0}` : "")).join("|"), parts);
+  s.rows = Math.ceil((parts.length + bones.length) / PART_ROW);
   const W = PART_ROW * PART_W * 4;
   const d = (s.parts = new Float32Array(W * s.rows));
   parts.forEach((p, id) => {
@@ -264,6 +287,9 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     if (big[id]) fl |= FLAG.big;
     if (m.flatShading) fl |= FLAG.flat;
     if (p.m.determinant() < 0) fl |= FLAG.mirrored;
+    const nv = m.userData?.nhanVat as { fur?: boolean; mau?: number; nr?: number; van?: number } | undefined; // vật liệu của lib/nhanvat.tsx
+    if (nv?.fur) fl |= FLAG.fur;
+    if (nv?.mau !== undefined) fl |= FLAG.atlas;
     const c = (m.color as THREE.Color | undefined) ?? new THREE.Color(1, 1, 1);
     d[k++] = c.r, d[k++] = c.g, d[k++] = c.b, d[k++] = m.opacity ?? 1;
     d[k++] = m.roughness ?? 0.6, d[k++] = m.metalness ?? 0, d[k++] = m.map ? maps.layer(m.map) : -1, d[k++] = fl;
@@ -273,6 +299,12 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     // nhựa đồ chơi: thêm lớp phủ bóng mỏng như bản dựng mẫu
     const toy = !surf && !(m.metalness > 0.3) && (m.roughness ?? 0.6) <= 0.62;
     d[k++] = m.clearcoat ?? (toy ? 0.3 : 0), d[k++] = m.clearcoat ? m.clearcoatRoughness : 0.18, d[k++] = 0, d[k++] = m.emissiveMap && m.emissiveMap === m.map ? 1 : 0;
+    d[k++] = nv?.mau ?? -1, d[k++] = nv?.nr ?? -1, d[k++] = nv?.van ?? 0;
+  });
+  bones.forEach((b, i) => {
+    const id = parts.length + i, e = b.elements;
+    let k = Math.floor(id / PART_ROW) * W + (id % PART_ROW) * PART_W * 4;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[k++] = e[c * 4 + r];
   });
   return s;
 };

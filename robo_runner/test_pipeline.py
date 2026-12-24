@@ -2075,6 +2075,18 @@ try:
     ok(_tm["ve_bien"]["phong"] == ["quan_nuoc"] and _tm["quat_cay"]["phong"] == [], "món đang dùng ở phòng nào")
     ok([p["id"] for p in _tq["phong"]] == ["quan_nuoc"] and not _tq["phong"][0]["san_sang"] and not _tq["phong"][0]["anh"], f"phòng trong kho: {_tq['phong']}")
     ok(film_kho.anh("mon", "bien_gia", _kr) and not any(film_kho.anh(*x, _kr) for x in (("mon", "../tools/bo_do"), ("phong", "quan_nuoc"), ("la", "bien_gia"))), "ảnh kho theo tên có thật")
+    ok(_tq["nhan_vat"] == [] and "Custom characters" not in "\n".join(film_sets.catalogue(_kr)), "kho chưa có nhân vật thì không chào")
+    _nv = _kr / "nhan_vat" / "meo_thu"
+    _nv.mkdir(parents=True)
+    (_nv / "nhan_vat.json").write_text(json.dumps({"ten": "mèo thử", "mo_ta": "m", "api": "test cat.", "kich": [1, 1, 1.3], "tam_giac": 9, "cao": 3.9}), encoding="utf-8")
+    ok(film_kho.tong_quan(_kr)["nhan_vat"] == [] and film_kho.anh("nhan_vat", "meo_thu", _kr) is None, "nhân vật thiếu file thì chưa vào kho")
+    for _f in ("khung.json", "long.gz", "anh.jpg"):
+        (_nv / _f).write_bytes(b"x")
+    ok([v["id"] for v in film_kho.tong_quan(_kr)["nhan_vat"]] == ["meo_thu"] and film_kho.anh("nhan_vat", "meo_thu", _kr) == _nv / "anh.jpg", "nhân vật trong màn hình Kho")
+    ok("`meo_thu` — mèo thử: test cat. Height for filmCam/frameGroup: h 3.9." in "\n".join(film_sets._vai(_kr)), "API3D.md phải giới thiệu nhân vật trong kho")
+    _capi = three_api.catalogue(renderer="film")
+    ok("NhanVat = (q: NhanVatProps)" in _capi and "loadNhanVat" not in _capi and "atlasLayers" not in _capi, "agent chỉ thấy NhanVat, không thấy hàm nạp")
+    ok(all("NhanVat" not in _cat[r] for r in _cat), "nhân vật dựng riêng chỉ có ở renderer film")
     (_ks / "canh.py").write_text("def build(): pass\n", encoding="utf-8")
     ok(film_kho.quyet(_ks) == [], "mã đổi sau khi kiểm: kết luận cũ hết giá trị")
 finally:
