@@ -45,6 +45,7 @@ def _signature(text: str, start: int) -> str:
 
 
 GPU_ONLY = "gpu.tsx"  # khối chỉ chạy trên engine WebGPU
+FILM_ONLY = "film.tsx"  # khối chỉ chạy trên renderer "film" (bối cảnh nướng sẵn, đèn diện tích)
 CINE_DIR = "cine"  # lib/cine: thư viện của chế độ "three.js Điện ảnh" (renderer "cine"), chỉ liệt kê cho renderer đó
 CINE_ORDER = ["rooms.tsx", "character.tsx", "fx.tsx", "camera.ts", "style.ts", "materials.ts", "shapes.tsx"]
 # khối @robo3d cơ bản vẫn hữu ích trong chế độ cine (tọa độ/keys, act của nhân vật, đạo cụ, khối WebGPU ngoài trời)
@@ -70,15 +71,21 @@ def _cine_files(lib: Path) -> list[Path]:
 
 def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
     cine = renderer == "cine"
+    film = renderer == "film"
     gpu = renderer in ("webgpu", "cine")
     imports = ('"@robo3d", "react", "three", and for custom node materials "three/webgpu" and "three/tsl"' if gpu
                else '"@robo3d", "react" and "three"')
     out = [f"# @robo3d API (auto-extracted from remotion/src/three/lib). Import ONLY from {imports}.",
            "Coordinates are Blender-style via B(x, y, z): Z up, camera usually on the -Y side. Units: an adult is ~4.9 tall.",
-           f"Renderer of this project: {'WebGPU + cinematic grade (cine)' if cine else 'WebGPU' if gpu else 'WebGL'}."
+           f"Renderer of this project: {'WebGPU + cinematic grade (cine)' if cine else 'WebGPU' if gpu else 'film (WebGL, many passes per frame, baked sets)' if film else 'WebGL'}."
            + (" The gpu.tsx blocks below (SkyDome, SunLight, Grass, LeafyTree) are available." if gpu
               else " Do NOT use gpu.tsx blocks (SkyDome, SunLight, Grass, LeafyTree): they only run on WebGPU."),
            ""]
+    if film:
+        import film_sets
+        out += [*film_sets.catalogue(), ""]
+        out += _section(lib / FILM_ONLY, f"{FILM_ONLY} (film only)")
+        out += _section(lib / CINE_DIR / "camera.ts", "cine/camera.ts (camera helpers; put the returned Cam in `cam:`)")
     if cine:
         out += ["# PART 1 — cinematic library (lib/cine, exported by \"@robo3d\"). USE THESE FIRST:",
                 "sets (CineLivingRoom + its CINE_LIVING layout), CineActor style=\"roblox\" for every character, effects "
@@ -91,6 +98,7 @@ def catalogue(lib: Path = LIB, renderer: str = "webgl") -> str:
     else:
         files = [lib / f for f in ORDER if (lib / f).is_file()]
         files += sorted(p for p in lib.glob("*.ts*") if p.name not in ORDER and p.name != "index.ts"
+                        and p.name != FILM_ONLY
                         and (gpu or p.name != GPU_ONLY))
     for f in files:
         out += _section(f, f.name + (" (WebGPU only)" if f.name == GPU_ONLY else ""))

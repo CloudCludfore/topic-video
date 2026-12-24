@@ -1234,6 +1234,8 @@ pre.agent-log { max-height: 420px; }
   align-items: center;
 }
 .scene-agents .err { color: #f7a4a7; font-size: .84rem; flex-basis: 100%; }
+.flow-set-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.flow-set-shots img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--border); }
 .flow-sheet { display: block; max-width: 100%; border-radius: 6px; border: 1px solid var(--border); margin: 10px 0; }
 
 /* Dòng thời gian các bước (Tactical Timeline) */

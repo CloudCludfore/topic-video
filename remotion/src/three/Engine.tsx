@@ -41,6 +41,7 @@ const CameraRig = ({ cam, u, t, jitter }: { cam: Cam; u: number; t: number; jitt
       camera.far = 150;
       camera.up.set(0, 1, 0);
       camera.lookAt(g[0], g[1], g[2]);
+      camera.userData.roboLook = g; // renderer "film": khoảng nét khi trong khung không có người
       camera.rotateY(c.shake.yaw);
       camera.rotateX(c.shake.pitch);
       camera.rotateZ(R(c.roll) + c.shake.roll);
@@ -62,6 +63,7 @@ const CameraRig = ({ cam, u, t, jitter }: { cam: Cam; u: number; t: number; jitt
     camera.near = 0.05;
     camera.far = 150;
     camera.lookAt(g[0], g[1], g[2]);
+    camera.userData.roboLook = g;
     camera.updateProjectionMatrix();
   }, [cam, u, t, jitter, camera, width, height]);
   return null;
@@ -534,12 +536,13 @@ function framing(scene: THREE.Scene, camera: THREE.Camera, t = 99): string[] {
   return out;
 }
 
-export const Scene = ({ shots, check }: { shots: NamedShot[]; check?: boolean }) => {
+/** dt (chỉ renderer "film"): dịch thời gian vài phần nghìn giây trong lúc mở màn trập, vẫn thuộc shot của khung này. */
+export const Scene = ({ shots, check, dt = 0 }: { shots: NamedShot[]; check?: boolean; dt?: number }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const t = frame / fps;
-  const shot = shots.find((s) => t < s.b) ?? shots[shots.length - 1];
+  const shot = shots.find((s) => frame / fps < s.b) ?? shots[shots.length - 1];
   if (!shot) return null;
+  const t = Math.max(0, frame / fps + dt);
   const u = Math.min(1, Math.max(0, (t - shot.a) / Math.max(1e-3, shot.b - shot.a)));
   let jitter: [number, number, number] = [0, 0, 0];
   try {

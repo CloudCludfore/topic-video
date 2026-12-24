@@ -1764,6 +1764,196 @@ ok("frameGroup" in _skc and "frameGroup" in _brc and "safeCam" in _skc,
    "dặn agent cine phải có frameGroup (nhóm không che nhau) và safeCam (camera trong phòng)")
 ok("Cinematic mode" not in (_d / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
    and not list((_d / "agents" / "samples").glob("cine_*")), "project webgpu không có block/mẫu cine")
+# ---------- three.js Phim (renderer film: bối cảnh nướng sẵn) ----------
+import film_sets  # noqa: E402
+_fr = TMP / "film"
+(_fr / "sets" / "bep_thu").mkdir(parents=True)
+(_fr / "sets" / "bep_thu" / "set.json").write_text(json.dumps({
+    "title": "Bếp thử", "about": "Bếp để test.", "unit": 3, "bounds": [[-1, -1, 0], [1, 1, 2]],
+    "cam": {"x": [-2.5, 2.5], "y": [-2.5, 2.5], "z": [0.5, 5.5], "note": "ở trong phòng"},
+    "spots": {"giua": {"at": [0, 0], "rotz": 0, "note": "giữa phòng"}, "ghe": {"at": [1, 1], "rotz": 30, "sit": 0.8, "note": "ngồi"}},
+    "solids": [{"name": "Bàn", "min": [0.5, 0.5, 0], "max": [1, 1, 0.8]}]}), encoding="utf-8")
+ok(film_sets.missing("bep_thu", _fr) == list(film_sets.FILES) and film_sets.ready(_fr) == {}, "bối cảnh chưa nướng thì chưa dùng được")
+ok("none on this machine" in "\n".join(film_sets.catalogue(_fr)), "API3D.md không được chào bối cảnh chưa nướng")
+_film_root = film_sets.ready.__defaults__
+film_sets.ready.__defaults__ = film_sets.catalogue.__defaults__ = (_fr,)
+scaffold.create("fm1")
+e = raises(ProjectError, pipeline.start, "fm1", "idea", "Chuyện bữa sáng", "", 40, False, "", pipeline.DEFAULT_VOICE, "", "", "", "short", "three_film")
+ok("film_sets build" in e, f"chưa có bối cảnh thì form phải báo lệnh nướng: {e}")
+for _f in film_sets.FILES:
+    (_fr / "data" / "bep_thu").mkdir(parents=True, exist_ok=True)
+    (_fr / "data" / "bep_thu" / _f).write_bytes(b"x")
+_fc = "\n".join(film_sets.catalogue(_fr))
+ok("### bep_thu" in _fc and "giua: at [0, 0]" in _fc and "sit 0.8" in _fc and "Bàn x 1.5…3.0" in _fc
+   and "bounds: [-2.5, 2.5, -2.5, 2.5]" in _fc, f"catalogue bối cảnh phải theo đơn vị robo: {_fc}")
+raises(SystemExit, film_sets.build, "../x", film_sets.STEPS, _fr)
+raises(SystemExit, film_sets.build, "bep_thu", ("la",), _fr)
+_df = project_dir("fm1")
+pipeline.start("fm1", "idea", "Chuyện bữa sáng", "", 40, eng="three_film")
+ok(pipeline.read_story(_df).get("renderer") == "film" and _renderer(_df) == "film" and _engine(_df) == "three",
+   "start three_film phải ghi engine three + renderer film")
+for _f, _t in (("script.txt", "Câu một.\n"), ("words.json", "[]"), ("vieneu/starts.json", "[[0, 1]]")):
+    (_df / _f).parent.mkdir(parents=True, exist_ok=True)
+    (_df / _f).write_text(_t, encoding="utf-8")
+pipeline._run_direct("fm1", pipeline._new("idea", "x", "", 40, eng="three_film"))
+_apif = (_df / "agents" / "API3D.md").read_text(encoding="utf-8")
+_brf = (_df / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
+ok("### bep_thu" in _apif and "FilmSet = (" in _apif and "FilmArea = (" in _apif and "function frameGroup" in _apif and "Actor = (a: ActorProps)" in _apif
+   and "SkyDome =" not in _apif and "CineActor" not in _apif, "API3D.md film: bối cảnh + FilmSet + camera, không có khối WebGPU/cine")
+ok("Film mode" in _brf and "Cinematic mode" not in _brf and "$" not in _brf.replace("$workdir", ""), "brief DIRECTOR film phải có block Phim và thay hết biến")
+ok((_df / "agents" / "SKILLS.md").read_text(encoding="utf-8") == (pipeline.TEMPLATES / "skills_three_film.md").read_text(encoding="utf-8"), "SKILLS.md film")
+ok((_df / "agents" / "samples" / "film_s01.tsx").is_file() and not list((_df / "agents" / "samples").glob("cine_*")), "mẫu shot film")
+# ---------- bước dựng bối cảnh (SETS -> duyệt -> nướng) ----------
+_sets_fns = [film_sets.sets, film_sets.missing, film_sets.plan, film_sets.install, film_sets.owner]
+_sets_def = [f.__defaults__ for f in _sets_fns]
+film_sets.sets.__defaults__ = film_sets.missing.__defaults__ = film_sets.owner.__defaults__ = film_sets.install.__defaults__ = (_fr,)
+film_sets.plan.__defaults__ = (_fr, "")
+BAKES = []
+
+
+def fake_bake(project, names, on_end=None):
+    BAKES.append(names)
+    return fake_job(project, "bake", None, on_end)
+
+
+def make_set(d, name, loi=(), ma="x = 1\n", xem=True):
+    q = d / "sets" / name / "xem"
+    q.mkdir(parents=True, exist_ok=True)
+    (q.parent / "canh.py").write_text(ma, encoding="utf-8")
+    c = json.loads((_fr / "sets" / "bep_thu" / "set.json").read_text(encoding="utf-8"))
+    (q.parent / "set.json").write_text(json.dumps({**c, "title": "Phòng khách"}), encoding="utf-8")
+    (q / "toan.png").write_bytes(b"png")
+    if xem:
+        (q / "xem.json").write_text(json.dumps({"hash": film_sets.source_hash(q.parent), "du_goc": True, "loi": list(loi), "chu_y": ["hơi tối"], "anh": ["toan"]}), encoding="utf-8")
+
+
+def sets_json(d, places, new):
+    (d / "sets.json").write_text(json.dumps({"places": [{"place": p, "sentences": "1-3", "set": n, "why": ""} for p, n in places], "new": new}), encoding="utf-8")
+
+
+def film_at_tts(name, auto=False):
+    """Project film đã duyệt kịch bản, giọng vừa xong -> agent SETS phải được giao."""
+    scaffold.create(name)
+    d = project_dir(name)
+    pipeline._write_story(name, engine="three", renderer="film")
+    for f, t in (("script.txt", "Câu một.\n"), ("words.json", "[]"), ("vieneu/starts.json", "[[0, 1]]")):
+        (d / f).parent.mkdir(parents=True, exist_ok=True)
+        (d / f).write_text(t, encoding="utf-8")
+    s = pipeline._new("idea", "x", "", 40, eng="three_film")
+    s["auto"] = auto
+    j = fake_job(name, "tts", None, lambda j: pipeline._tts_end(name, j))
+    pipeline._set(s, "tts", "running", job=j.id)
+    pipeline._save(name, s)
+    finish(j)
+    return d
+
+
+_bake0, jobs.start_bake = jobs.start_bake, fake_bake
+try:
+    _d1 = film_at_tts("st1")
+    s, v = P("st1"), pipeline.view("st1")
+    ok(s["step"] == "sets" and s["status"] == "running" and LAUNCHED[-1].params["name"] == "SETS", f"film: sau giọng phải giao agent SETS: {s['step']} {s['status']}")
+    ok("sets" in v["steps"] and "approve_sets" in v["gates"] and v["steps"].index("tts") < v["steps"].index("sets") < v["steps"].index("bake") < v["steps"].index("direct"), "thứ tự bước film")
+    _bs = (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8")
+    ok("`bep_thu`" in _bs and "$" not in _bs and "REVISION" not in _bs and "--ngang" not in _bs and "film_sets.py" in _bs, "brief SETS thay hết biến, có kho bối cảnh")
+    _api = (_d1 / "agents" / "SETS_API.md").read_text(encoding="utf-8")
+    ok(all(f"`{x}(" in _api for x in ("phong", "cua_so", "xong", "nang", "salon_go", "xe_may", "box", "lathe")) and "`_" not in _api, "SETS_API.md thiếu hàm")
+    ok((_d1 / "agents" / "samples" / "canh_mau.py").is_file() and (_d1 / "agents" / "samples" / "bep_cao.jpg").is_file(), "mẫu cho agent SETS")
+    ok(agents.brief_files(agents._title(_d1 / "agents" / "brief_SETS.md")) and "SETS" in pipeline.RESERVED, "SETS không phải agent cảnh")
+    # agent xong nhưng chưa có gì: tự giao lại SETS_RELAUNCH lần kèm lỗi, rồi mới báo lỗi
+    finish(LAUNCHED[-1])
+    s = P("st1")
+    ok(s["step"] == "sets" and s["status"] == "running" and "sets.json" in (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8").split("REVISION")[1][:600], "thiếu sets.json -> tự giao lại kèm lỗi")
+    for _ in range(pipeline.SETS_RELAUNCH):
+        ok(P("st1")["status"] == "running", "còn lượt thì phải tự giao lại")
+        finish(LAUNCHED[-1])
+    s, v = P("st1"), pipeline.view("st1")
+    ok(s["step"] == "sets" and s["status"] == "failed" and "sets" in v["skippable"], f"hết lượt thì báo lỗi: {s['status']}")
+    # user bấm chạy lại; lần này đạt -> cổng duyệt
+    pipeline.retry("st1")
+    make_set(_d1, "phong_khach")
+    sets_json(_d1, [("phòng khách", "phong_khach"), ("bếp", "bep_thu"), ("sân", "")], ["phong_khach"])
+    finish(LAUNCHED[-1])
+    s, v = P("st1"), pipeline.view("st1")
+    ok(s["step"] == "approve_sets" and s["status"] == "waiting" and v["sets"]["new"][0]["images"] == ["sets/phong_khach/xem/toan.png"]
+       and v["sets"]["new"][0]["title"] == "Phòng khách" and not v["sets"]["problems"], f"cổng duyệt bối cảnh: {s['step']} {v.get('sets')}")
+    # góp ý -> agent sửa với lời của user
+    raises(ProjectError, pipeline.revise_sets, "st1", "  ")
+    pipeline.revise_sets("st1", "thêm xe máy cạnh cửa")
+    ok("thêm xe máy cạnh cửa" in (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8") and P("st1")["step"] == "sets", "góp ý phải vào brief")
+    make_set(_d1, "phong_khach", ma="x = 2\n", xem=False)  # sửa mã mà không render lại -> ảnh cũ không được tính
+    ok(any("ảnh xem thử" in x for x in film_sets.plan(_d1, project="st1")[1]), "ảnh cũ của bản mã khác phải bị từ chối")
+    make_set(_d1, "phong_khach", ma="x = 2\n")
+    finish(LAUNCHED[-1])
+    ok(P("st1")["step"] == "approve_sets" and not P("st1").get("sets_feedback"), "sửa xong quay lại cổng")
+    # duyệt -> chép vào kho + nướng; nướng thiếu dữ liệu thì không đi tiếp
+    pipeline.approve_sets("st1")
+    s = P("st1")
+    ok(s["step"] == "bake" and BAKES[-1] == ["phong_khach"] and film_sets.owner("phong_khach") == "st1"
+       and (_fr / "sets" / "phong_khach" / "canh.py").read_text(encoding="utf-8") == "x = 2\n", f"duyệt -> nướng: {s['step']} {BAKES}")
+    finish(LAUNCHED[-1])
+    ok(P("st1")["step"] == "bake" and P("st1")["status"] == "failed", "nướng thiếu file phải báo lỗi")
+    pipeline.retry("st1")
+    (_fr / "data" / "phong_khach").mkdir(parents=True)
+    for _f in film_sets.FILES:
+        (_fr / "data" / "phong_khach" / _f).write_bytes(b"x")
+    finish(LAUNCHED[-1])
+    s = P("st1")
+    _bd = (_d1 / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8")
+    ok(s["step"] == "direct" and s["status"] == "running" and '<FilmSet name="phong_khach"' in _bd and "no baked set" in _bd, f"nướng xong -> DIRECTOR biết bối cảnh: {s['step']} {s['status']}")
+    ok(film_sets.plan(_d1, project="st1")[0]["todo"] == [], "bối cảnh đã nướng, mã không đổi: không phải duyệt lại")
+    # kho không cho project khác ghi đè; mã đổi thì dữ liệu cũ bị bỏ
+    make_set(TMP / "khac", "phong_khach")
+    raises(ValueError, film_sets.install, TMP / "khac" / "sets" / "phong_khach", "st9")
+    make_set(_d1, "phong_khach", ma="x = 3\n")
+    film_sets.install(_d1 / "sets" / "phong_khach", "st1")
+    ok(film_sets.missing("phong_khach"), "đổi mã bối cảnh phải bỏ dữ liệu nướng cũ")
+    # không cần phòng mới -> đi thẳng tới DIRECTOR
+    _d2 = film_at_tts("st2")
+    sets_json(_d2, [("bếp", "bep_thu")], [])
+    finish(LAUNCHED[-1])
+    s = P("st2")
+    ok(s["step"] == "direct" and s["steps"]["approve_sets"]["status"] == s["steps"]["bake"]["status"] == "skipped", f"không có phòng mới: {s['step']}")
+    # tự động: qua cổng khi đạt; quá số phòng / tên lạ / lỗi kiểm thì không
+    _d3 = film_at_tts("st3", auto=True)
+    make_set(_d3, "quan_pho", loi=["ghế lơ lửng"])
+    sets_json(_d3, [("quán", "quan_pho")], ["quan_pho"])
+    ok(any("ghế lơ lửng" in x for x in film_sets.plan(_d3, project="st3")[1]), "lỗi kiểm tự động phải chặn")
+    sets_json(_d3, [("a", "la"), ("b", "../x")], ["../x", "p1", "p2"])
+    _pp = " ".join(film_sets.plan(_d3, project="st3")[1])
+    ok("tối đa 2" in _pp and "không hợp lệ" in _pp and "không có trong kho" in _pp, f"sets.json xấu: {_pp}")
+    make_set(_d3, "quan_pho")
+    sets_json(_d3, [("quán", "quan_pho")], ["quan_pho"])
+    finish(LAUNCHED[-1])
+    ok(P("st3")["step"] == "bake" and BAKES[-1] == ["quan_pho"], "tự động: tự duyệt và nướng")
+    # bỏ qua ở cổng / khi nướng lỗi -> DIRECTOR dùng kho có sẵn
+    finish(LAUNCHED[-1], "error", "Lỗi (mã thoát 1)")
+    pipeline.skip("st3")
+    s = P("st3")
+    ok(s["step"] == "direct" and s["steps"]["bake"]["status"] == "skipped" and "already chosen" not in (_d3 / "agents" / "brief_DIRECTOR.md").read_text(encoding="utf-8"), "bỏ qua nướng")
+    _d4 = film_at_tts("st4")
+    make_set(_d4, "lop_hoc")
+    sets_json(_d4, [("lớp", "lop_hoc")], ["lop_hoc"])
+    finish(LAUNCHED[-1])
+    pipeline.skip("st4")
+    ok(P("st4")["step"] == "direct" and P("st4")["steps"]["approve_sets"]["status"] == "skipped" and not (_fr / "sets" / "lop_hoc").exists(), "bỏ qua ở cổng duyệt")
+    # pipeline.json cũ chưa có các bước này; engine khác không thấy chúng
+    _old = json.loads(pipeline._file("st4").read_text(encoding="utf-8"))
+    for _n in pipeline.FILM_STEPS:
+        del _old["steps"][_n]
+    pipeline._file("st4").write_text(json.dumps(_old), encoding="utf-8")
+    ok(pipeline._load("st4")["steps"]["bake"]["status"] == "skipped", "pipeline.json cũ phải đọc được")
+    ok(not set(pipeline.FILM_STEPS) & set(pipeline.view("th1")["steps"]) and "approve_sets" not in pipeline.view("th1")["gates"], "engine khác không có bước dựng bối cảnh")
+finally:
+    jobs.start_bake = _bake0
+    for _fn, _dv in zip(_sets_fns, _sets_def):
+        _fn.__defaults__ = _dv
+_bj = Job(id="bk", project="st1", kind="bake", params={}, total=10)
+for _l in ("Blender: x", "BẮT ĐẦU phong_khach canh", "BẮT ĐẦU phong_khach hinh"):
+    jobs._bake_line(_bj, _l)
+ok(_bj.done == 2 and abs(_bj.progress - .1) < 1e-9 and "phong_khach" in _bj.message, f"tiến độ nướng: {_bj.done} {_bj.progress} {_bj.message}")
+ok(all("FilmSet" not in _cat[r] and "Baked film sets" not in _cat[r] for r in _cat), "các renderer khác không thấy khối film")
+film_sets.ready.__defaults__ = film_sets.catalogue.__defaults__ = _film_root
 # render test / full bằng renderer giả (đúng định dạng dòng log của robo_render.mjs)
 _fake_r = TMP / "fake_render.py"
 _fake_r.write_text('''import sys, pathlib

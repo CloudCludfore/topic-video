@@ -59,7 +59,7 @@ def engine(d: Path) -> str:
 
 def renderer(d: Path) -> str:
     """Renderer của project three.js (story.json "renderer"): "webgpu" (project mới, EngineGPU), "cine" (WebGPU +
-    hậu kỳ điện ảnh, chế độ "three.js Điện ảnh") hoặc "webgl" (mặc định,
+    hậu kỳ điện ảnh, chế độ "three.js Điện ảnh"), "film" (chế độ "three.js Phim") hoặc "webgl" (mặc định,
     các project làm trước khi có WebGPU)."""
     try:
         x = json.loads((d / "story.json").read_text(encoding="utf-8"))
@@ -69,7 +69,9 @@ def renderer(d: Path) -> str:
     return r if r in RENDERERS else "webgl"
 
 
-RENDERERS = ("webgpu", "webgl", "cine")  # cine = WebGPU + hậu kỳ điện ảnh + thư viện lib/cine ("three.js Điện ảnh")
+# cine = WebGPU + hậu kỳ điện ảnh + thư viện lib/cine ("three.js Điện ảnh"); film = bối cảnh nướng sẵn ánh sáng bằng
+# Blender + cộng dồn nhiều lượt vẽ mỗi khung trên WebGL ("three.js Phim", remotion/film + film_sets.py)
+RENDERERS = ("webgpu", "webgl", "cine", "film")
 
 
 def is_gpu(rend: str) -> bool:

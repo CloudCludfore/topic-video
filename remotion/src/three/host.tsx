@@ -11,7 +11,9 @@ import * as TSL from "three/tsl";
 import * as WEBGPU from "three/webgpu";
 import * as LIB from "./lib";
 import { Engine, type NamedShot } from "./Engine";
+import { EngineFilm } from "./EngineFilm";
 import { EngineGPU } from "./EngineGPU";
+import type { FilmProps } from "./film/renderer";
 
 /** Tên module shot được import → module thật. Phải khớp EXTERNALS trong scripts/robo_render.mjs. */
 (window as unknown as { __roboMods: Record<string, unknown> }).__roboMods = {
@@ -24,7 +26,7 @@ import { EngineGPU } from "./EngineGPU";
 };
 
 export type ShotSrc = { id: string; a: number; b: number; code?: string; error?: string };
-export type HostProps = { gpu: boolean; look?: "cine"; cineLook?: "bright"; shots: ShotSrc[]; check: boolean; flat: boolean; w: number; h: number; dur: number };
+export type HostProps = { gpu: boolean; look?: "cine"; cineLook?: "bright"; film?: FilmProps; shots: ShotSrc[]; check: boolean; flat: boolean; w: number; h: number; dur: number };
 
 const CAM = { p0: [0, -10, 4], p1: [0, -10, 4], g0: [0, 0, 3], g1: [0, 0, 3], lens: 30 } as NamedShot["cam"];
 const broken = (s: ShotSrc, msg: string): NamedShot => ({
@@ -49,8 +51,10 @@ const load = (s: ShotSrc): NamedShot => {
   }
 };
 
-const Host = ({ gpu, look, cineLook, shots, check, flat }: HostProps) => {
+const Host = ({ gpu, look, cineLook, film, shots, check, flat }: HostProps) => {
+  if (film) (window as unknown as { __roboFilm: FilmProps }).__roboFilm = film; // FilmSet / filmSpot đọc thông số bối cảnh
   const list = useMemo(() => shots.map(load).sort((x, y) => x.a - y.a), [shots]);
+  if (film) return <EngineFilm shots={list} check={check} film={film} />;
   return gpu ? <EngineGPU shots={list} check={check} look={look} cineLook={cineLook} /> :<Engine shots={list} check={check} flat={flat} />;
 };
 

@@ -3,7 +3,7 @@
 (() => {
   const API = "/api/robo";
   const TABS = [["flow", "Quy trình"], ["script", "Kịch bản"], ["shots", "Chấm hình"], ["agents", "Agent"], ["full", "Render full"], ["audio", "Âm thanh"], ["compose", "Ghép"], ["publish", "Đăng"]];
-  const KIND = { tts: "Tạo giọng", test: "Render test", qc: "Kiểm chất lượng (QC)", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh" };
+  const KIND = { tts: "Tạo giọng", test: "Render test", qc: "Kiểm chất lượng (QC)", full: "Render full", compose: "Ghép video", agent: "Agent", audio: "Âm thanh", bake: "Nướng bối cảnh" };
   const LOG_ICON = { use: "▸", err: "✗", text: "»", api: "⚠", session: "" };
   const st = { project: "", info: null, tab: "shots", job: null, logNext: 0, pollTimer: 0, healthTimer: 0,
                detailAt: 0, selected: new Set(), active: false,
@@ -736,7 +736,7 @@
 
   // ---------- tab Quy trình (GĐ6): ý tưởng -> WRITER -> duyệt kịch bản -> giọng ----------
   const STEP_LABEL = { ideas: "AI gợi ý 5 ý tưởng", pick: "Chọn ý tưởng", script: "AI viết kịch bản", approve_script: "Duyệt kịch bản",
-    tts: "Tạo giọng VieNeu", direct: "Shotlist + brief (DIRECTOR)", scenes: "Agent dựng cảnh", test: "Render test",
+    tts: "Tạo giọng VieNeu", sets: "Chọn / dựng bối cảnh (SETS)", approve_sets: "Duyệt bối cảnh mới", bake: "Nướng bối cảnh", direct: "Shotlist + brief (DIRECTOR)", scenes: "Agent dựng cảnh", test: "Render test",
     sheet: "Contact sheet", approve_shots: "Duyệt hình", full: "Render full", sound: "Âm thanh (SOUND)", audio: "Trộn âm",
     captions: "Phụ đề", compose: "Ghép mp4", publish: "Soạn đăng" };
   const STEP_STATUS = { pending: ["", "chờ"], running: ["run", "đang chạy"], ok: ["ok", "xong"], waiting: ["warn", "chờ bạn"],
@@ -771,7 +771,7 @@
     const f = st.flow, p = v.pipeline, old = f.view?.pipeline;
     const sig = JSON.stringify([p?.step, p?.status, p?.message, p?.updated, p?.pause, p?.audio_sub, v.job?.status, v.job?.message, v.script_problems, v.script_warnings,
       v.scenes?.map((a) => [a.status, a.error, a.note, a.job?.status, a.activity?.t, a.activity?.text]), v.direction_problems,
-      v.activity?.t, v.activity?.text,
+      v.sets?.problems, v.sets?.new?.map((x) => [x.name, x.mtime]), v.activity?.t, v.activity?.text,
       // có agent đang chạy: vẽ lại mỗi ~15 s để "… trước" không đứng yên
       v.activity || v.scenes?.some((a) => a.activity) ? Math.floor(Date.now() / 15000) : 0]);
     if (f.view && sig === f.sig) { f.view = v; return; }
@@ -808,6 +808,7 @@
         p.auto ? el("span", { class: "badge ok", title: "Tự qua các bước duyệt" }, "Tự động") : null,
         p.input?.engine === "three" ? el("span", { class: "badge", title: "Dựng hình bằng three.js (shot three/sNN.tsx); project mới render bằng WebGPU, project cũ bằng WebGL" }, "three.js") : null,
         p.input?.engine === "three_cine" ? el("span", { class: "badge", title: "three.js Điện ảnh: WebGPU + hậu kỳ điện ảnh, bối cảnh/nhân vật Roblox cine (thư viện lib/cine)" }, "Điện ảnh") : null,
+        p.input?.engine === "three_film" ? el("span", { class: "badge", title: "three.js Phim: bối cảnh nướng sẵn ánh sáng bằng Blender, bóng mềm, xoá phông và nhoè chuyển động thật" }, "Phim") : null,
         p.input?.length === "long" ? el("span", { class: "badge", title: "Tập dài khung ngang 1280×720" }, "16:9") : null,
         p.input?.dialogue ? el("span", { class: "badge", title: "Kịch bản tình huống đối thoại đa nhân vật" }, "Đối thoại") : null,
         p.status !== "done" ? el("button", { type: "button", class: "small secondary", on: { click: () => setAuto(!p.auto, p) } },
@@ -836,6 +837,7 @@
         el("ul", { class: "err" }, v.direction_problems.map((x) => el("li", {}, x))),
         el("p", { class: "hint" }, "Sửa shotlist.md / agents/brief_*.md rồi bấm \"Chạy lại bước này\" (runner kiểm lại, không chạy DIRECTOR lần nữa nếu đã có shotlist)."),
         el("div", { class: "actions" }, gotoTab("script", "Tab Kịch bản"), gotoTab("agents", "Tab Agent", "DIRECTOR"))) : null,
+      p.step === "approve_sets" && p.status === "waiting" && v.sets ? approveSetsView(v.sets) : null,
       v.scenes ? scenesView(v.scenes) : null,
       p.step === "approve_shots" && p.status === "waiting" ? approveShotsView(p) : null,
       p.lufs || p.warnings?.length ? el("section", { class: "flow-gate" },
@@ -874,7 +876,7 @@
   const startBody = (d, text, seconds, auto) =>
     ({ mode: d.mode, text, mood: d.mood.trim(), seconds, auto, note: (d.note || "").trim(),
       vibe: d.series ? "" : (d.vibe || "").trim(), avoid: d.series ? "" : (d.avoid || "").trim(),
-      series: d.series || "", length: d.length === "long" ? "long" : "short", engine: ["three", "three_cine"].includes(d.engine) ? d.engine : "blender",
+      series: d.series || "", length: d.length === "long" ? "long" : "short", engine: ["three", "three_cine", "three_film"].includes(d.engine) ? d.engine : "blender",
       voice: d.voice || VOICES[0][0], dialogue: !!d.dialogue });
   const LONG_SEC = [180, 300];
   // trả về thông báo lỗi độ dài, hoặc "" nếu hợp lệ
@@ -904,7 +906,8 @@
           repaint();
         } } }), " ", label);
     const isCine = d.engine === "three_cine";
-    const isThree = d.engine === "three" || isCine;
+    const isFilm = d.engine === "three_film";
+    const isThree = d.engine === "three" || isCine || isFilm;
     const engRadio = (val, label) => el("label", { class: "inline" },
       el("input", { type: "radio", name: "flow-engine", value: val, checked: (d.engine || "blender") === val,
         on: { change: () => { d.engine = val; repaint(); } } }), " ", label);
@@ -943,11 +946,13 @@
           " Kịch bản tình huống đối thoại (nhiều giọng, hài hước + giá trị cuộc sống)")),
       el("div", { class: "actions", role: "radiogroup", "aria-label": "Engine dựng hình" },
         engRadio("blender", "Blender"), engRadio("three", "three.js WebGPU (nhanh, thử nghiệm)"),
-        engRadio("three_cine", "three.js Điện ảnh (Roblox cine)")),
+        engRadio("three_cine", "three.js Điện ảnh (Roblox cine)"), engRadio("three_film", "three.js Phim (ánh sáng nướng sẵn)")),
       isLong ? el("p", { class: "hint" }, "Tập dài: khung 1280×720, kịch bản 3 hồi chia chương, shot ~3,5 s, mô tả có mốc chương."
-        + (isThree ? " Render three.js full khoảng 7–10 phút cho 4 phút." : " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).")) : null,
-      isThree ? el("p", { class: "hint" }, "three.js: agent viết shot TSX (three/sNN.tsx) bằng thư viện @robo3d, render bằng GPU qua Remotion"
+        + (isThree ? (isFilm ? " Render Phim full khoảng 1 giờ cho 4 phút." : " Render three.js full khoảng 7–10 phút cho 4 phút.") : " Render Blender full mất khoảng 2–3 giờ cho 4 phút (Short 40 s ~25 phút).")) : null,
+      isThree && !isFilm ? el("p", { class: "hint" }, "three.js: agent viết shot TSX (three/sNN.tsx) bằng thư viện @robo3d, render bằng GPU qua Remotion"
         + " — Short 40–50 s render khoảng 1,5 phút. Ánh sáng/diễn xuất đơn giản hơn Blender.") : null,
+      isFilm ? el("p", { class: "hint" }, "Phim: hình gần bằng Blender nhưng render bằng three.js. Cảnh trong bối cảnh nướng sẵn (hiện có: bếp Việt Nam) đẹp nhất;"
+        + " nơi khác dựng bằng khối thường nên đơn giản hơn. Hợp với chuyện xảy ra trong bếp. Short 40 s render khoảng 10 phút.") : null,
       isCine ? el("p", { class: "hint" }, "Điện ảnh: như three.js WebGPU nhưng thêm hậu kỳ điện ảnh (AgX, bloom mềm, chỉnh màu), bối cảnh dựng sẵn"
         + " (phòng khách cine), nhân vật Roblox cine, hiệu ứng rèm/tia nắng/bụi/hơi nước và camera điện ảnh. Render chậm hơn một chút.") : null,
       el("label", { for: "flow-text" }, d.mode === "idea" ? "Ý tưởng" : "Từ khoá (không bắt buộc)"), text,
@@ -972,7 +977,7 @@
     const again = st.flow.view?.pipeline ? "Làm lại quy trình từ đầu. " : "";
     const what = d.mode === "idea" ? `AI WRITER sẽ viết script.txt và vieneu/script.txt cho project ${st.project}.`
       : `AI WRITER sẽ đề xuất 5 ý tưởng${text ? " theo từ khoá" : " (tự chọn chủ đề)"} cho project ${st.project}.`;
-    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
+    const autoNote = auto ? " Chạy tự động: tự chọn ý tưởng (ý đầu không bị cảnh báo trùng), tự duyệt kịch bản, bối cảnh mới và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng."
       + " Chỉ dừng khi có bước lỗi, kịch bản sai luật hoặc có shot dựng lỗi." : "";
     if (!await ask(`${again}${what}${autoNote} Tiếp tục?`)) return;
     try {
@@ -1071,6 +1076,45 @@
         stale ? " (lâu không có hoạt động mới; có thể đang suy nghĩ dài hoặc bị kẹt)" : ""));
   }
 
+  // Bối cảnh agent SETS vừa dựng: xem ảnh nháp, duyệt để nướng hoặc ghi chỗ cần sửa
+  function approveSetsView(x) {
+    const f = st.flow, n = x.new.length;
+    const src = (m, i) => `${API}/file/robo/${st.project}/${i}?t=${m.mtime}`;
+    return el("section", { class: "flow-gate" },
+      el("h4", {}, "Duyệt bối cảnh mới"),
+      el("p", { class: "hint" }, "Ảnh nháp render bằng Blender; hình khối là người mẫu đúng cỡ nhân vật, không có trong phim. ",
+        "Duyệt xong runner nướng (~6 phút mỗi bối cảnh) rồi cất vào kho để các video sau dùng lại."),
+      x.places.length ? el("ul", { class: "hint" }, x.places.map((a) => el("li", {}, el("b", {}, a.place),
+        a.sentences ? ` (câu ${a.sentences})` : "", " → ",
+        a.set ? `${a.set}${x.new.some((m) => m.name === a.set) ? " (mới)" : " (có sẵn)"}` : "dựng bằng khối đơn giản"))) : null,
+      x.new.map((m) => el("div", {},
+        el("h5", {}, `${m.title} · ${m.name}`), el("p", { class: "hint" }, m.about),
+        el("div", { class: "flow-set-shots" }, m.images.map((i) => el("a", { href: src(m, i), target: "_blank", rel: "noopener" },
+          el("img", { src: src(m, i), loading: "lazy", alt: `${m.title}: góc ${i.split("/").pop().replace(".png", "")}` })))),
+        m.notes.length ? el("ul", { class: "hint" }, m.notes.map((t) => el("li", {}, t))) : null)),
+      x.problems.length ? el("ul", { class: "err" }, x.problems.map((t) => el("li", {}, t))) : null,
+      el("label", {}, "Chỗ cần sửa (nếu có)",
+        el("textarea", { rows: 3, maxlength: 600, placeholder: "vd. phòng tối quá; tủ thờ cao hơn; thêm xe máy cạnh cửa",
+          on: { input: (e) => { f.setsNote = e.target.value; } } }, f.setsNote || "")),
+      el("div", { class: "actions" },
+        el("button", { type: "button", disabled: x.problems.length > 0, on: { click: () => flowAction("approve_sets",
+          `Duyệt và nướng ${n} bối cảnh mới? Máy sẽ dùng GPU khoảng ${n * 6} phút.`) } }, "Duyệt → nướng bối cảnh"),
+        el("button", { type: "button", class: "secondary", on: { click: reviseSets } }, "Giao agent sửa"),
+        el("button", { type: "button", class: "secondary", on: { click: () => flowAction("skip",
+          "Không dùng bối cảnh mới? DIRECTOR sẽ dùng bối cảnh có sẵn và khối đơn giản.") } }, "Bỏ, dùng bối cảnh có sẵn")));
+  }
+
+  async function reviseSets() {
+    const note = (st.flow.setsNote || "").trim();
+    if (!note) return say("Ghi chỗ cần sửa trước", true);
+    if (!await ask("Giao agent sửa bối cảnh theo góp ý này? Agent sẽ dựng và render thử lại.")) return;
+    try {
+      await post(`/projects/${st.project}/pipeline/revise_sets`, { note });
+      st.flow.setsNote = "";
+      await loadFlow(); scheduleFlow(3000);
+    } catch (e) { say(e.message, true); }
+  }
+
   function approveShotsView(p) {
     const sh = p.sheet;
     return el("section", { class: "flow-gate" },
@@ -1106,7 +1150,7 @@
     const pickMsg = mine ? `dùng ý tưởng bạn đã chọn (${f.pickIdx + 1}. ${p.ideas[f.pickIdx]?.title || ""})`
       : "tự chọn ý tưởng (ý đầu không bị cảnh báo trùng)";
     if (mine && !f.pickText.trim()) return say("Ý tưởng đang trống", true);
-    if (!await ask(on ? `Bật chạy tự động: ${pickMsg}, tự duyệt kịch bản và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?`
+    if (!await ask(on ? `Bật chạy tự động: ${pickMsg}, tự duyệt kịch bản, bối cảnh mới và duyệt hình (không chờ bạn chấm), chạy tới mp4 + bản soạn đăng. Nếu đang chờ duyệt thì đi tiếp luôn. Tiếp tục?`
       : "Tắt chạy tự động? Quy trình sẽ dừng chờ bạn ở các bước duyệt.")) return;
     try {
       await post(`/projects/${st.project}/pipeline/auto`, mine ? { on, pick: f.pickIdx, text: f.pickText.trim() } : { on });

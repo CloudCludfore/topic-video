@@ -7,6 +7,7 @@ export * from "./props";
 export * from "./sets";
 export * from "./shot";
 export * from "./gpu";
+export * from "./film";
 export * from "./cine/style";
 export * from "./cine/materials";
 export * from "./cine/shapes";

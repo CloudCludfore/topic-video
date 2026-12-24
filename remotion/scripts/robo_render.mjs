@@ -10,7 +10,8 @@
 // sự kiện) / "nhẹ", ghi <dir>/qc.json và in "QC sNN nặng|nhẹ t=a–b ×n: …", cuối cùng "QC_SUMMARY nặng=… nhẹ=… shots=…".
 //
 // Đọc <project_dir>/three/sNN.tsx, DUR trong build2.py, length trong story.json (short 720x1280 / long 1280x720),
-// renderer trong story.json ("webgpu": EngineGPU qua Chrome cài trên máy — ROBO_CHROME; khác: Engine WebGL).
+// renderer trong story.json ("webgpu": EngineGPU qua Chrome cài trên máy — ROBO_CHROME; "film": EngineFilm, bối cảnh nướng
+// sẵn + cộng dồn nhiều lượt vẽ mỗi khung; khác: Engine WebGL).
 // NHANH: bundle webpack (engine + @robo3d, src/three/host.tsx) build MỘT lần, cache trong .robo_bundle/<hash mã nguồn>;
 // mỗi lần chạy chỉ dịch các shot bằng esbuild (< 1 s) rồi gửi mã qua inputProps. Typecheck (tsc) chạy song song với
 // render; shot lỗi type vẫn báo "!!! FAILED sNN". Dòng in ra theo đúng định dạng Blender mà robo_runner/jobs.py đọc:
@@ -23,6 +24,7 @@ import { build as esbuild } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -81,8 +83,12 @@ const gpu = story.renderer === "webgpu" || look === "cine";
 const cineLookRaw = process.env.ROBO_CINE_LOOK || story.cine_look;
 if (cineLookRaw && !["film", "bright"].includes(cineLookRaw)) fail(`cine_look phải là "film" hoặc "bright", không phải ${JSON.stringify(cineLookRaw)}`);
 const cineLook = look === "cine" && cineLookRaw === "bright" ? "bright" : undefined;
+// renderer "film": số lượt vẽ mỗi khung (ROBO_FILM_SPP ghi đè). Bước kiểm (qc) không cần ảnh đẹp → ít lượt nhất.
+const film = story.renderer === "film";
+const FILM = path.join(REMOTION, "film");
+const filmSpp = Math.max(1, Number(process.env.ROBO_FILM_SPP) || { test: 64, anim: 128, qc: 1 }[mode]);
 const CHROME = process.env.ROBO_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
-if (gpu && !fs.existsSync(CHROME)) fail(`renderer ${story.renderer} cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
+if ((gpu || film) && !fs.existsSync(CHROME)) fail(`renderer ${story.renderer} cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
 const [W, H] = long ? [1280, 720] : [720, 1280];
 const total = Math.round(dur * FPS) + 1; // = T(DUR) của Blender (khung 1 = t 0)
 
@@ -149,7 +155,7 @@ fs.writeFileSync(
         target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: false, skipLibCheck: true,
         noEmit: true, baseUrl: ".", paths: { "@robo3d": [rel(path.join(LIB, "index.ts"))] }, types: [],
       },
-      files: [...shared, ...files, rel(path.join(THREE_SRC, gpu ? "EngineGPU.tsx" : "Engine.tsx"))],
+      files: [...shared, ...files, rel(path.join(THREE_SRC, film ? "EngineFilm.tsx" : gpu ? "EngineGPU.tsx" : "Engine.tsx"))],
     },
     null,
     1,
@@ -244,21 +250,49 @@ if (!fs.existsSync(path.join(bundleDir, "index.html"))) {
 }
 const serveUrl = bundleDir;
 
+// ---------- bối cảnh nướng sẵn (renderer "film") ----------
+// Trang render lấy dữ liệu (~370 MB/bối cảnh) qua cổng nội bộ, đường dẫn /raw/<bối cảnh>/<file> với dấu chấm đổi thành "~":
+// đuôi .bin / .png làm IDM và các trình tải khác nhảy vào chặn.
+let filmProps = null;
+if (film) {
+  const sets = {};
+  for (const n of fs.existsSync(path.join(FILM, "sets")) ? fs.readdirSync(path.join(FILM, "sets")) : []) {
+    const cfg = path.join(FILM, "sets", n, "set.json");
+    if (/^[a-z][a-z0-9_]*$/.test(n) && fs.existsSync(cfg) && ["canh.json", "lm.json", "sh.bin", "do_l.bin"].every((f) => fs.existsSync(path.join(FILM, "data", n, f)))) sets[n] = JSON.parse(fs.readFileSync(cfg, "utf8"));
+  }
+  if (!Object.keys(sets).length) fail("renderer film: chưa có bối cảnh nào được nướng — chạy: python -m robo_runner.film_sets build bep_viet");
+  const srv = http.createServer((q, r) => {
+    const m = /^\/raw\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_~]+)$/.exec(q.url ?? "");
+    const f = m && sets[m[1]] ? path.join(FILM, "data", m[1], m[2].replaceAll("~", ".")) : null;
+    r.setHeader("Access-Control-Allow-Origin", "*");
+    if (!f || !fs.existsSync(f)) return void r.writeHead(404).end();
+    r.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": fs.statSync(f).size, "Cache-Control": "no-store" });
+    fs.createReadStream(f).on("error", () => r.destroy()).pipe(r);
+  });
+  await new Promise((ok, no) => srv.once("error", no).listen(0, "127.0.0.1", ok));
+  srv.unref();
+  filmProps = { url: `http://127.0.0.1:${srv.address().port}`, sets, spp: filmSpp, sub: mode === "qc" ? 1 : 8, debug: Number(process.env.ROBO_FILM_DEBUG) || 0 };
+}
+
 // ---------- render ----------
 const chromiumOptions = { gl: "angle" };
-const browserOpts = gpu ? { browserExecutable: CHROME, chromeMode: "chrome-for-testing" } : {};
+// film: mỗi tab giữ ~2,5 GB texture trong VRAM và tự dùng hết GPU → một tab; mỗi khung có thể lâu hơn mức chờ 30 s mặc định
+const wait = film ? { timeoutInMilliseconds: 300000 } : {};
+const concurrency = film ? Number(process.env.ROBO_FILM_CONCURRENCY) || 1 : process.env.ROBO_THREE_CONCURRENCY || null;
+const browserOpts = gpu || film ? { browserExecutable: CHROME, chromeMode: "chrome-for-testing" } : {};
 const shotSrc = (id) => {
   const [a, b] = times[id] ?? [0, 0];
   return compileErrors[id] ? { id, a, b, error: compileErrors[id].join("\n") } : { id, a, b, code: code[id] };
 };
 const props = (list) => ({
-  gpu, ...(look ? { look } : {}), ...(cineLook ? { cineLook } : {}), shots: list.map(shotSrc), check: mode === "test" || mode === "qc", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
+  gpu, ...(filmProps ? { film: filmProps } : {}), ...(look ? { look } : {}), ...(cineLook ? { cineLook } : {}), shots: list.map(shotSrc), check: mode === "test" || mode === "qc", flat: process.env.ROBO_LOOK === "flat", w: W, h: H, dur: total,
 });
 fs.mkdirSync(out, { recursive: true });
 
 const failedLog = {}; // shot → lỗi runtime bắt được qua console
 const checks = {}; // shot → cảnh báo chồng hình (không trùng)
 const onBrowserLog = (log) => {
+  if (process.env.ROBO_LOG) say(`[trang] ${String(log.text ?? "").slice(0, 600)}`);
   const m = /!!! FAILED (s\d{2}): ([\s\S]*)/.exec(log.text ?? "");
   if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
   const c = /ROBO_CHECK (s\d{2}) (t=[\d.]+): (.*)/.exec(log.text ?? "");
@@ -490,7 +524,7 @@ if (mode === "test") {
   for (const k of Object.keys(style)) if (!allFiles.includes(`${k}.tsx`)) delete style[k]; // shot đã xoá
   let styleMs = 0;
   try {
-    const composition = renderIds.length ? await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, puppeteerInstance: browser }) : null;
+    const composition = renderIds.length ? await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, ...wait, puppeteerInstance: browser }) : null;
     for (const id of renderIds) {
       const [a, b] = times[id];
       const fr = (u) => Math.min(total - 1, Math.max(0, Math.round((a + (b - a) * u) * FPS)));
@@ -502,7 +536,7 @@ if (mode === "test") {
       try {
         for (const [u, tag] of shotsAt) {
           const output = path.join(out, tag ? `.tmp${tag}.png` : `test_${id}.png`);
-          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, ...browserOpts, onBrowserLog, overwrite: true, logLevel: "error" });
+          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, ...browserOpts, onBrowserLog, overwrite: true, logLevel: "error", ...wait });
           pngs.push(output);
         }
       } catch (e) {
@@ -575,12 +609,12 @@ if (mode === "test") {
   fs.rmSync(tmp, { recursive: true, force: true });
   const runIds = ids.filter((id) => times[id] && !compileErrors[id]);
   const inputProps = props(runIds);
-  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
+  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, ...wait });
   const n = Math.ceil(total / every);
   let done = 0;
   await renderFrames({
     composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "jpeg", jpegQuality: 40, scale, everyNthFrame: every,
-    chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error", concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
+    chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error", concurrency, ...wait,
     onStart: () => say(`built all (QC: ${n} khung mẫu / ${total}, mỗi ${every} khung)`),
     onFrameUpdate: () => {
       done++;
@@ -619,10 +653,10 @@ if (mode === "test") {
   fs.rmSync(tmp, { recursive: true, force: true });
   const pad = (n) => String(n).padStart(4, "0");
   const inputProps = props(ids.filter((id) => times[id]));
-  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts });
+  const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, ...wait });
   await renderFrames({
     composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error",
-    concurrency: process.env.ROBO_THREE_CONCURRENCY || null,
+    concurrency, ...wait,
     onStart: () => say(`built all (${total} khung, ${composition.width}x${composition.height})`),
     onFrameUpdate: (_n, idx) => say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`),
   });

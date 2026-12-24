@@ -1,7 +1,7 @@
 // Bối cảnh cố định của tập (toạ độ Blender trong shotlist, đổi bằng B()). Mỗi set tự mang đèn ngày/đêm.
 import { useMemo, type ReactNode } from "react";
 import * as THREE from "three";
-import { B, Box, Label, R, type Surface, type V3, plastic, rng, surface, useCanvasTexture, useGpu } from "./kit";
+import { B, Box, Label, R, type Surface, type V3, plastic, rng, surface, useCanvasTexture, isFilm, useGpu } from "./kit";
 
 // ---------- vật liệu procedural ----------
 const usePlanks = (seed: number, hue = 28) =>
@@ -94,7 +94,7 @@ export const RoomShell = ({ hx, hy, h, wall, floor, back = true, front = false, 
 export const DayLights = ({ key1, warm = "#fff1dc", amb = 1.35 }: { key1?: V3; warm?: string; amb?: number }) => {
   // WebGPU: ít ánh sáng hắt đều (trời) hơn, đèn chính mạnh hơn → có hướng sáng, khối và độ tương phản như ảnh chụp
   // (skill lighting-and-gi: tỉ lệ key/fill rõ ràng, không "phẳng như trời âm u"). WebGL giữ nguyên như cũ.
-  const gpu = useGpu();
+  const gpu = useGpu() || isFilm(); // film: cùng bộ đèn có hướng như WebGPU
   // đèn chính mặc định: WebGL chéo trước-phải như cũ; WebGPU chiếu ngang từ phía +X (phía cửa sổ của các set) cho
   // khối có sáng/tối rõ thay vì rọi thẳng từ phía camera
   key1 ??= gpu ? B(13, -2, 9) : B(5, -9, 11);

@@ -31,6 +31,8 @@ const roundedBox = (w: number, h: number, d: number, r: number) => {
  *  chỉ WebGPU (nắng qua cửa sổ…) mà không đổi hình của project WebGL cũ. */
 export const GpuContext = createContext(false);
 export const useGpu = () => useContext(GpuContext);
+/** true khi shot đang render bằng renderer "film" (host đặt window.__roboFilm trước khi dựng cảnh). */
+export const isFilm = () => "__roboFilm" in window;
 
 /** Loại bề mặt: engine WebGPU gắn vật liệu thủ tục theo loại (vân, độ nhám thay đổi); WebGL bỏ qua.
  *  plaster = tường vữa, ceiling = trần, wood = sàn gỗ (có texture ván), tile = gạch men, fabric = vải bọc (sofa, đệm),

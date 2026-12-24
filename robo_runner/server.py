@@ -277,7 +277,7 @@ class PipelineStartReq(BaseModel):
     avoid: str = Field(default="", max_length=pipeline.MAX_AVOID)  # tên cần giấu, phân cách bằng dấu phẩy
     series: str = Field(default="", pattern="^[a-z0-9_]{0,40}$")  # tập của series (bible ở refs/series), trống = video lẻ
     length: str = Field(default="short", pattern="^(short|long)$")  # long = tập 3–5 phút khung ngang 16:9
-    engine: str = Field(default="blender", pattern="^(blender|three|three_cine)$")  # three = three.js (Remotion); three_cine = three.js Điện ảnh
+    engine: str = Field(default="blender", pattern="^(blender|three|three_cine|three_film)$")  # three = three.js (Remotion); three_cine = three.js Điện ảnh; three_film = three.js Phim
     dialogue: bool = False  # True = kịch bản tình huống đối thoại đa nhân vật + giá trị cuộc sống
 
 
@@ -325,10 +325,19 @@ def pipeline_pick(p: str, req: PickReq):
     return _call(pipeline.pick, p, req.index, req.text)
 
 
+class ReviseSetsReq(BaseModel):
+    note: str = Field(max_length=pipeline.MAX_NOTE)
+
+
+@app.post("/projects/{p}/pipeline/revise_sets")
+def pipeline_revise_sets(p: str, req: ReviseSetsReq):
+    return _call(pipeline.revise_sets, p, req.note)
+
+
 @app.post("/projects/{p}/pipeline/{action}")
 def pipeline_action(p: str, action: str):
     fn = {"approve": pipeline.approve, "cancel": pipeline.cancel, "retry": pipeline.retry,
-          "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots, "pause": pipeline.pause,
+          "rewrite": pipeline.rewrite, "approve_shots": pipeline.approve_shots, "approve_sets": pipeline.approve_sets, "pause": pipeline.pause,
           "resume": pipeline.resume, "skip": pipeline.skip,
           "qc_fix": pipeline.qc_fix}.get(action)
     if not fn:

@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -318,8 +319,29 @@ def _render_cmd(d: Path, out: Path, mode: str, res: int, only: list[str] | None 
 def _check_blender_free() -> None:
     # Job đang finishing đã thoát Blender (on_end của nó có thể chính là bước gọi render tiếp) -> không tính là bận
     if j := next((j for j in JOBS.values() if j.status == "running" and not j.finishing
-                  and j.kind in ("test", "full", "qc")), None):
+                  and j.kind in ("test", "full", "qc", "bake")), None):
         raise Busy(f"Blender đang bận ({j.kind} {j.project}); mỗi lúc chỉ một lần render")
+
+
+BAKE_RE = re.compile(r"^BẮT ĐẦU (\w+) (\w+)")
+BAKE_STEP = {"canh": "dựng phòng", "hinh": "gộp lưới, trải UV", "tex": "nướng vân bề mặt", "lm": "nướng ánh sáng", "probe": "đo ánh sáng trong phòng"}
+
+
+def _bake_line(job: Job, line: str) -> None:
+    if m := BAKE_RE.match(line):
+        job.message = f"{m.group(1)}: {BAKE_STEP.get(m.group(2), m.group(2))} ({job.done + 1}/{job.total})"
+        job.progress = job.done / max(job.total, 1)
+        job.done += 1
+
+
+def start_bake(project: str, names: list[str], on_end=None) -> Job:
+    """Nướng các bối cảnh film đã đưa vào kho (~6 phút mỗi bối cảnh, chiếm GPU)."""
+    project_dir(project)
+    with LOCK:
+        _check_blender_free()
+        job = Job(uuid.uuid4().hex[:10], project, "bake", {"sets": names}, total=5 * len(names), on_end=on_end)
+        script = Path(__file__).with_name("film_sets.py")
+        return _start(job, [sys.executable, str(script), "build-many", *names], script.parent.parent, _bake_line)
 
 
 def start_test(project: str, only: list[str], res: int, on_end=None) -> Job:

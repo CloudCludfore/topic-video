@@ -16,3 +16,8 @@ remotion/.robo_bundle/
 
 # thư mục TEMP của render (app/remotion_render.py)
 .tmp/
+
+# bối cảnh nướng sẵn của renderer "film" (dựng lại: python -m robo_runner.film_sets build <tên>)
+remotion/film/data/
+# ảnh xem thử khi dựng bối cảnh bằng tay
+remotion/film/sets/*/xem/

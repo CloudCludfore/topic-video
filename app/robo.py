@@ -211,7 +211,7 @@ async def project_action(p: str, action: str, request: Request):
                       "publish/export", "publish/refs", "publish/thumb_gen", "pipeline/start", "pipeline/pick",
                       "pipeline/approve", "pipeline/cancel", "pipeline/retry", "pipeline/rewrite",
                       "pipeline/approve_shots", "pipeline/pause", "pipeline/resume", "pipeline/skip",
-                      "pipeline/auto"):
+                      "pipeline/auto", "pipeline/approve_sets", "pipeline/revise_sets"):
         raise HTTPException(404)
     return await _runner("POST", f"/projects/{_project(p)}/{action}", json=await _body(request))
 

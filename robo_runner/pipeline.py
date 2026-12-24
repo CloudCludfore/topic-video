@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import string
+import sys
 import threading
 import time
 import unicodedata
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import agents
 import audio
+import film_sets
 import frames_gc
 import jobs
 import publish
@@ -111,12 +113,13 @@ SIM_SCRIPT = 0.2  # tỉ lệ cụm 3 chữ trùng với kịch bản cũ -> coi
 SIM_IDEA = 0.3
 DUP_REWRITES = 2  # chế độ tự động: kịch bản quá giống / sai câu mở thì tự cho WRITER viết lại tối đa N lần, rồi chạy tiếp
 
-STEPS = ["ideas", "pick", "script", "approve_script", "tts", "direct", "scenes", "test", "sheet",
+STEPS = ["ideas", "pick", "script", "approve_script", "tts", "sets", "approve_sets", "bake", "direct", "scenes", "test", "sheet",
          "approve_shots", "full", "sound", "audio", "captions", "compose", "publish"]
-GATES = {"pick", "approve_script", "approve_shots"}
-RUNNABLE = {"ideas", "script", "tts", "direct", "scenes", "test", "sheet",
+FILM_STEPS = ("sets", "approve_sets", "bake")  # dựng bối cảnh mới: chỉ chế độ Phim (renderer film)
+GATES = {"pick", "approve_script", "approve_sets", "approve_shots"}
+RUNNABLE = {"ideas", "script", "tts", "sets", "bake", "direct", "scenes", "test", "sheet",
             "full", "sound", "audio", "captions", "compose", "publish"}  # bước chạy / chạy lại được
-SKIPPABLE = {"sound", "audio", "captions", "publish"}  # lỗi thì cho bỏ qua, đi tiếp bước sau
+SKIPPABLE = {"sets", "bake", "sound", "audio", "captions", "publish"}  # lỗi thì cho bỏ qua, đi tiếp bước sau
 AFTER_SHOTS = STEPS[STEPS.index("full"):]
 
 DIRECTOR = "DIRECTOR"
@@ -124,11 +127,14 @@ DIRECTOR_TRIES = 2
 SCENE_TRIES = 3
 SCENE_PROXY_RELAUNCH = 2  # agent hỏng vì proxy (400 orphaned tool_result) sau đủ số lần thử: tự chạy lại tối đa N lần
 SCENE_RELAUNCH = 2  # agent báo xong nhưng thiếu file shot (thường do bị ngắt rồi chỉ phân tích): tự chạy lại tối đa N lần
+SETS = "SETS"  # agent chọn / dựng bối cảnh (chế độ Phim)
+SETS_TRIES = 2
+SETS_RELAUNCH = 2  # agent báo xong nhưng bối cảnh chưa đạt kiểm tự động: tự giao lại kèm danh sách lỗi tối đa N lần
 SOUND = "SOUND"
 SOUND_TRIES = 2
 PUBLISHER = "PUBLISHER"
 PUBLISHER_TRIES = 2
-RESERVED = {WRITER, DIRECTOR, SOUND, PUBLISHER}  # brief không phải agent cảnh
+RESERVED = {WRITER, SETS, DIRECTOR, SOUND, PUBLISHER}  # brief không phải agent cảnh
 EFFORT = {WRITER: "medium", DIRECTOR: "medium", SOUND: "medium", PUBLISHER: "medium"}
 SCENE_EFFORT = "high"
 FULL_RES = 100
@@ -158,9 +164,15 @@ def _file(project: str) -> Path:
 def _load(project: str) -> dict | None:
     try:
         s = json.loads(_file(project).read_text(encoding="utf-8"))
-        return s if isinstance(s, dict) else None
     except (OSError, ValueError):
         return None
+    if not isinstance(s, dict):
+        return None
+    late = s.get("step") in STEPS[STEPS.index("direct"):]
+    for n in FILM_STEPS:  # pipeline.json ghi trước khi có các bước dựng bối cảnh
+        s.setdefault("steps", {}).setdefault(n, {"status": "skipped" if late else "pending", "job": None, "started": None,
+                                                 "ended": None, "error": None})
+    return s
 
 
 def _save(project: str, s: dict) -> None:
@@ -932,6 +944,146 @@ def _run_tts(project: str, s: dict) -> None:
     s["message"] = f"Đang tạo giọng VieNeu ({voice})"
 
 
+# ---------- bối cảnh mới (chế độ Phim): agent SETS -> user duyệt ảnh -> nướng ----------
+
+def is_film(project: str) -> bool:
+    return engine(project_dir(project)) == "three" and renderer(project_dir(project)) == "film"
+
+
+def _run_sets(project: str, s: dict) -> None:
+    d = project_dir(project)
+    if not (d / "script.txt").is_file():
+        raise ProjectError("Thiếu script.txt")
+    out = d / "agents" / "samples"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(TEMPLATES / "film_canh" / "canh_mau.py", out / "canh_mau.py")
+    for f in sorted((film_sets.ROOT / "mau").glob("*.jpg")):
+        shutil.copyfile(f, out / f.name)
+    _write_text(d / "agents" / "SETS_API.md", film_sets.api_text() + "\n")
+    (d / "sets").mkdir(exist_ok=True)
+    lib = []
+    for n, c in film_sets.ready().items():
+        mine = " (built earlier for THIS video: may be edited in sets/%s/)" % n if film_sets.owner(n) == project else ""
+        lib.append(f"- `{n}`{mine}: {c['title']}. {c['about']} Spots: " + "; ".join(f"{k} ({v['note']})" for k, v in c["spots"].items()))
+    fb = s.get("sets_feedback") or ""
+    wide = is_long(project)
+    _brief(project, "sets_film.md", name=SETS, max_new=film_sets.MAX_NEW, library="\n".join(lib) or "(empty)",
+           python=sys.executable.replace("\\", "/"), tool=Path(film_sets.__file__).resolve().as_posix(),
+           wide_flag=" --ngang" if wide else "", aspect="horizontal 16:9" if wide else "vertical 9:16",
+           framing=("Fill the whole width of the back wall and give the side walls something to look at." if wide else
+                    "The frame is narrow and tall: every 1.5 m of wall must be a complete picture (something low, something at eye "
+                    "level, something high on the wall)."),
+           feedback_block="" if not fb else
+           "\n## This is a REVISION\nsets.json and sets/ already exist from the previous round. Keep what is good, change only what is "
+           "asked here, then do the look-fix rounds and the final full preview again:\n" + fb + "\n")
+    job = _agent(project, SETS, SETS_TRIES, lambda j: _sets_end(project, j))
+    _set(s, "sets", "running", job=job.id)
+    s["message"] = "Agent đang sửa bối cảnh theo góp ý" if fb else "Agent đang chọn bối cảnh cho kịch bản và dựng phòng còn thiếu"
+
+
+def _sets_end(project: str, job: Job) -> None:
+    with _LOCK:
+        if s := _current(project, "sets", job):
+            _accept_sets(project, s)
+
+
+def _accept_sets(project: str, s: dict) -> bool:
+    plan, probs = film_sets.plan(project_dir(project), project=project)
+    if probs:
+        if s.get("sets_tries", 0) < SETS_RELAUNCH:
+            s["sets_tries"] = s.get("sets_tries", 0) + 1
+            s["sets_feedback"] = ((s.get("sets_feedback") or "") + "\nThe automatic check after your last run still reports:\n"
+                                  + "\n".join("- " + p for p in probs)).strip()
+            _advance(project, s, "sets")
+            return False
+        _set(s, "sets", "failed", error="; ".join(probs[:6]))
+        s["message"] = "Bối cảnh chưa đạt: " + "; ".join(probs[:3]) + ". Bấm Chạy lại để agent sửa tiếp, hoặc Bỏ qua để dùng bối cảnh có sẵn"
+        _save(project, s)
+        return False
+    _set(s, "sets", "ok")
+    s.pop("sets_feedback", None)
+    s.pop("sets_tries", None)
+    if not plan["todo"]:
+        for n in ("approve_sets", "bake"):
+            _set(s, n, "skipped")
+        _advance(project, s, "direct")
+        return True
+    _set(s, "approve_sets", "waiting")
+    s["message"] = f"Xem ảnh {len(plan['todo'])} bối cảnh mới rồi bấm Duyệt để nướng (~6 phút mỗi bối cảnh), hoặc ghi chỗ cần sửa"
+    _save(project, s)
+    _auto_gate(project, s)
+    return True
+
+
+def _do_approve_sets(project: str, s: dict) -> None:
+    plan, probs = film_sets.plan(project_dir(project), project=project)
+    if probs:
+        raise ProjectError("Bối cảnh chưa hợp lệ: " + "; ".join(probs[:4]))
+    _set(s, "approve_sets", "ok")
+    s["bake_sets"] = plan["todo"]
+    _launch(project, s, "bake")
+
+
+def approve_sets(project: str) -> dict:
+    with _LOCK:
+        s = _load(project)
+        _do_approve_sets(project, _require(_reconcile(project, s) if s else None, "approve_sets", ("waiting",)))
+    return view(project)
+
+
+def revise_sets(project: str, note: str) -> dict:
+    """Ở cổng duyệt bối cảnh: giao agent sửa theo góp ý của user rồi quay lại cổng."""
+    note = _clean(note, MAX_NOTE, "Góp ý")
+    if not note:
+        raise ProjectError("Ghi chỗ cần sửa trước khi giao lại agent")
+    with _LOCK:
+        s = _load(project)
+        s = _require(_reconcile(project, s) if s else None, "approve_sets", ("waiting",))
+        s["sets_feedback"] = "The user looked at the pictures and asks (Vietnamese): " + note
+        s.pop("sets_tries", None)
+        _reset_from(s, "sets")
+        _launch(project, s, "sets")
+    return view(project)
+
+
+def _run_bake(project: str, s: dict) -> None:
+    d = project_dir(project)
+    names = s.get("bake_sets") or []
+    if not names:
+        raise ProjectError("Không có bối cảnh nào chờ nướng")
+    jobs._check_blender_free()  # đang bận thì báo ngay, chưa đụng tới kho bối cảnh
+    for n in names:
+        try:
+            film_sets.install(d / "sets" / n, project)
+        except ValueError as e:
+            raise ProjectError(str(e)) from None
+    todo = [n for n in names if film_sets.missing(n)]
+    job = jobs.start_bake(project, todo or names, on_end=_on(project, "bake", _bake_end))
+    _set(s, "bake", "running", job=job.id)
+    s["message"] = f"Đang nướng bối cảnh {', '.join(todo or names)} (~6 phút mỗi bối cảnh)"
+
+
+def _bake_end(project: str, s: dict, job: Job) -> None:
+    if lack := [n for n in s.get("bake_sets") or [] if film_sets.missing(n)]:
+        _set(s, "bake", "failed", error="Nướng chưa đủ dữ liệu: " + ", ".join(lack))
+        s["message"] = "Nướng bối cảnh chưa xong; bấm Chạy lại"
+        _save(project, s)
+        return
+    _set(s, "bake", "ok")
+    _advance(project, s, "direct")
+
+
+def _sets_block(project: str) -> str:
+    """Bối cảnh đã chốt cho từng địa điểm, đưa vào brief DIRECTOR; rỗng nếu bước này bị bỏ qua / không phải Phim."""
+    plan, _ = film_sets.plan(project_dir(project), project=project)
+    ok = film_sets.ready()
+    if not plan["places"] or not any(x["set"] in ok for x in plan["places"]):
+        return ""
+    return "- Sets already chosen for this video (the set designer picked or built them for this script; use exactly these):\n" + "".join(
+        f"  - {_one(x['place'], 120)} (sentences {_one(x['sentences'], 60) or '?'}): "
+        + (f"`<FilmSet name=\"{x['set']}\" …>`" if x["set"] in ok else "no baked set, build from blocks") + "\n" for x in plan["places"])
+
+
 # ---------- DIRECTOR ----------
 
 def _samples(project: str) -> None:
@@ -961,10 +1113,38 @@ def _samples_three(project: str) -> None:
     if renderer(project_dir(project)) == "cine":  # shot mẫu đã duyệt của chế độ Điện ảnh: agents/samples/cine_sNN….tsx
         for f in sorted((THREE_SAMPLES / "cine_sample").glob("*.tsx")):
             shutil.copyfile(f, out / f"cine_{f.name}")
+    if renderer(project_dir(project)) == "film":  # shot mẫu của chế độ Phim: agents/samples/film_sNN….tsx
+        for f in sorted((THREE_SAMPLES / "film_sample").glob("*.tsx")):
+            shutil.copyfile(f, out / f"film_{f.name}")
+
+
+FILM_BLOCK = (
+    "## Film mode (renderer \"film\") — these rules OVERRIDE the Room/DayLights and shot-length rules above\n"
+    "- Library: agents/API3D.md, section \"Baked film sets\" first. Example shots: agents/samples/film_s01.tsx (baked "
+    "set) and agents/samples/film_s02.tsx (own set built from blocks). Format reference only: do not reuse the story.\n"
+    "- Sets: a baked set is `<FilmSet name=\"…\" keyAt={[x, y, z]} />`: a whole room with real textures, sun, bounced "
+    "light, sun beams, dust and steam. It looks far better than anything built from blocks, so stage every scene that can "
+    "plausibly happen there in a baked set, and write in the sets section of shotlist.md which one each place uses. Its "
+    "furniture cannot be moved, recoloured or removed.\n"
+    "- Never put DayLights, NightLights, Room, floors or walls in a shot that has a FilmSet. Exactly one FilmSet per shot, "
+    "with keyAt = chest/face of the main character of that shot.\n"
+    "- Places with no baked set: build them from the plain blocks (Room, Yard, …) with DayLights as usual, plus one "
+    "`<FilmArea>` as a soft key light. They render softly lit but simpler: keep them to the shots that need them.\n"
+    "- Cast: plain `<Actor>` in three/cast.tsx (no CineActor, no gpu.tsx blocks).\n"
+    "- Staging: put people with `filmSpot(set, spot)` or on the free floor area listed for the set, never inside a listed "
+    "solid. Keep the camera inside the camera bounds listed for the set, for its whole move: outside there is only the "
+    "back of a wall.\n"
+    "- Camera: the engine has real depth of field and motion blur. Prefer lenses 28–50 mm and one slow move per shot; "
+    "groups use frameGroup([...], {h, fill}) wrapped in safeCam(cam, {ceil, bounds}).\n"
+    "- Shot length: 2.5–5 s; fewer, richer shots.\n"
+    "- In agents/brief_common.md tell scene agents to read agents/SKILLS.md and to clear every ROBO_CHECK / \"! bố cục\" "
+    "line, including \"camera nằm trong tường\".\n\n")
 
 
 def _cine_block(project: str) -> str:
-    """Đoạn dặn DIRECTOR cho chế độ "three.js Điện ảnh" (renderer cine); rỗng với renderer khác."""
+    """Đoạn dặn DIRECTOR cho chế độ "three.js Điện ảnh" (cine) và "three.js Phim" (film); rỗng với renderer khác."""
+    if renderer(project_dir(project)) == "film":
+        return FILM_BLOCK.rstrip("\n") + "\n" + _sets_block(project) + "\n"
     if renderer(project_dir(project)) != "cine":
         return ""
     return (
@@ -1754,7 +1934,7 @@ def _finish(project: str, s: dict) -> None:
         frames_gc.shrink_async(project)  # PNG frames/ -> ảnh nhỏ frames_small/ (mp4 đã ghép xong)
 
 
-RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts, "direct": _run_direct,
+RUNNERS = {"ideas": _run_ideas, "script": _run_script, "tts": _run_tts, "sets": _run_sets, "bake": _run_bake, "direct": _run_direct,
            "scenes": _run_scenes, "test": _run_test, "sheet": _run_sheet, "full": _run_full,
            "sound": _run_sound, "audio": _run_audio, "captions": _run_captions, "compose": _run_compose,
            "publish": _run_publish}
@@ -1830,6 +2010,8 @@ def _auto_gate(project: str, s: dict) -> None:
                     return
                 s["auto_warnings"] = warn
             _do_approve(project, s)
+        elif step == "approve_sets":
+            _do_approve_sets(project, s)
         elif step == "approve_shots":
             if bad := s.get("test_failed"):
                 s["message"] = (f"Tự động dừng: {len(bad)} shot dựng lỗi ({', '.join(bad[:8])}); sửa ở tab Agent / "
@@ -2019,6 +2201,13 @@ def _tts_end(project: str, job: Job) -> None:
             return
         _set(s, "tts", "ok")
         s["dur"] = job.params.get("dur")
+        if is_film(project):
+            s.pop("sets_feedback", None)
+            s.pop("sets_tries", None)
+            _advance(project, s, "sets")
+            return
+        for n in FILM_STEPS:
+            _set(s, n, "skipped")
         _advance(project, s, "direct")
 
 
@@ -2077,7 +2266,8 @@ def view(project: str) -> dict:
         s = _load(project)
         if s:
             s = _reconcile(project, s)
-    out = {"pipeline": s, "steps": STEPS, "gates": sorted(GATES), "skippable": sorted(SKIPPABLE)}
+    hide = () if s and is_film(project) else FILM_STEPS
+    out = {"pipeline": s, "steps": [n for n in STEPS if n not in hide], "gates": sorted(GATES - set(hide)), "skippable": sorted(SKIPPABLE - set(hide))}
     if s:
         jid = s["steps"][s["step"]].get("job") if s["step"] in s["steps"] else None
         job = jobs.JOBS.get(jid or "")
@@ -2087,6 +2277,10 @@ def view(project: str) -> dict:
         if s["step"] == "approve_script":
             out["script_problems"] = script_problems(project)
             out["script_warnings"] = script_warnings(project)
+        if s["step"] == "approve_sets":
+            plan, probs = film_sets.plan(project_dir(project), project=project)
+            out["sets"] = {"places": plan["places"], "problems": probs,
+                           "new": [film_sets.preview(project_dir(project), n) for n in plan["todo"]]}
         if sc := s.get("scenes"):
             out["scenes"] = [{"name": n, **{k: a[k] for k in ("shots", "status", "error", "started", "ended")},
                               "note": a.get("note"),
@@ -2099,7 +2293,9 @@ def view(project: str) -> dict:
 
 
 CINE_ENGINE = "three_cine"  # lựa chọn "three.js Điện ảnh" ở form (story.json: engine three + renderer cine)
-START_ENGINES = (*ENGINES, CINE_ENGINE)
+FILM_ENGINE = "three_film"  # lựa chọn "three.js Phim" (engine three + renderer film)
+THREE_RENDERER = {CINE_ENGINE: "cine", FILM_ENGINE: "film"}  # lựa chọn khác: webgpu
+START_ENGINES = (*ENGINES, CINE_ENGINE, FILM_ENGINE)
 
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
@@ -2108,6 +2304,9 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
     d = project_dir(project)
     if eng not in START_ENGINES:
         raise ProjectError("Engine phải là " + " hoặc ".join(START_ENGINES))
+    if eng == FILM_ENGINE and not film_sets.ready():  # báo ngay ở form, đừng để tới bước render mới hỏng
+        raise ProjectError("Chế độ Phim chưa có bối cảnh nào được nướng; chạy một lần: "
+                           "python -m robo_runner.film_sets build bep_viet")
     if mode not in ("idea", "suggest"):
         raise ProjectError("Chế độ phải là idea hoặc suggest")
     if voice not in VOICES:
@@ -2146,7 +2345,7 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if eng != "blender":
             # ghi trước: make_wide / series / brief đọc engine từ story.json; project three.js mới render bằng WebGPU
             # three_cine = "three.js Điện ảnh": engine three, renderer cine (WebGPU + hậu kỳ điện ảnh + lib/cine)
-            _write_story(project, engine="three", renderer="cine" if eng == CINE_ENGINE else "webgpu")
+            _write_story(project, engine="three", renderer=THREE_RENDERER.get(eng, "webgpu"))
         if series_name:
             _write_story(project, series=series_name, episode=episode)
         if length == "long":
@@ -2260,6 +2459,13 @@ def retry(project: str) -> dict:
             if (project_dir(project) / "shotlist.md").exists():
                 raise ProjectError("Shotlist/brief vẫn chưa hợp lệ: " + (s["steps"]["direct"]["error"] or ""))
         s.pop("pause", None)
+        if step == "sets" and s["steps"]["sets"]["status"] == "failed":  # agent chạy lại phải biết lần trước hỏng ở đâu
+            probs = film_sets.plan(project_dir(project), project=project)[1]
+            if not probs:  # lỗi ở phút chót nhưng bối cảnh đã đủ và đạt: đi tiếp
+                _accept_sets(project, s)
+                return view(project)
+            if (project_dir(project) / "sets.json").is_file():
+                s["sets_feedback"] = "The automatic check still reports:\n" + "\n".join("- " + x for x in probs)
         if step == "ideas" and _accept_ideas(project, s):  # agent báo lỗi nhưng đã ghi đủ 5 ý tưởng
             return view(project)
         if step == "scenes":  # giữ kết quả agent đã xong
@@ -2330,12 +2536,17 @@ def skip(project: str) -> dict:
             raise ProjectError("Project chưa có quy trình")
         s = _reconcile(project, s)
         step = s["step"]
-        if s["status"] not in ("failed", "cancelled") or step not in SKIPPABLE:
+        gate = step == "approve_sets" and s["status"] == "waiting"  # không lấy bối cảnh mới, dùng kho có sẵn
+        if not gate and (s["status"] not in ("failed", "cancelled") or step not in SKIPPABLE):
             raise ProjectError(f"Không bỏ qua được bước {step} ({s['status']})")
         _set(s, step, "skipped", error=s["steps"][step].get("error"))
         s.pop("pause", None)
         if step == STEPS[-1]:
             _finish(project, s)
+        elif step in FILM_STEPS:
+            for n in FILM_STEPS[FILM_STEPS.index(step):]:
+                _set(s, n, "skipped", error=s["steps"][n].get("error"))
+            _launch(project, s, "direct")
         else:
             _launch(project, s, STEPS[STEPS.index(step) + 1])
     return view(project)

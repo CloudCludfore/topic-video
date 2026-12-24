@@ -118,6 +118,13 @@ export default {
   (noiseNode, fbmNode, windNode, bumpNormal) inside useMemo — then write "hiệu ứng mới: …" in your progress note.
 - Do not load three.js skills in this mode: the knowledge is in the library.
 
+## Film mode (ONLY when agents/API3D.md says "film"; keep this section only for such projects)
+- Follow agents/SKILLS.md; agents/samples/film_s01.tsx (baked set) and film_s02.tsx (own set) show the format.
+- In a baked set: one `<FilmSet name="…" keyAt={[x, y, z]} />`, actors and small props only. No DayLights, NightLights,
+  Room, floor or wall, and nothing that overlaps the furniture listed for that set in agents/API3D.md.
+- Place people with `filmSpot(set, spot)` or on the free floor; keep the whole camera move inside the camera bounds of
+  the set. The test prints `camera nằm trong tường / ngoài phòng …` when it leaves the room: fix every one.
+
 ## Test
 Render your shots at 40 % and look at the PNGs:
 `"<node>" "<render>" <workdir> test 40 sNN,sMM --frames 3 --out <workdir>/agents/out_<NAME>`

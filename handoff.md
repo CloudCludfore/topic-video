@@ -5,6 +5,25 @@ Bản bàn giao Robo Studio GĐ1–5 cũ nằm trong thư mục ghi chú chung c
 
 ---
 
+## 2026-12-24 — Bước "Dựng bối cảnh" cho chế độ Phim (Hà Nội ngày nay)
+- Quy trình `three_film` có thêm ba bước sau giọng: `sets` (agent SETS, Opus 5.5 qua cliproxy, đọc kịch bản → `sets.json`, dùng lại kho hoặc dựng tối đa 2 phòng mới trong `<project>/sets/<tên>/canh.py`), `approve_sets` (user xem ảnh: Duyệt / Giao agent sửa kèm góp ý / Bỏ), `bake` (chép vào `remotion/film/sets/`, nướng ~5 phút). Không cần phòng mới thì đi thẳng tới DIRECTOR. Engine khác không thấy các bước này.
+- Mã: `pipeline.py` (`_run_sets`, `_accept_sets`, `approve_sets`, `revise_sets`, `_run_bake`, `_sets_block`), `jobs.start_bake`, `film_sets.py` (`xem`, `plan`, `install`, `api_text`), brief `templates/sets_film.md`, mẫu `templates/film_canh/canh_mau.py`, đồ nghề `remotion/film/tools/{bo_do,ha_noi,xem}.py`. Căn bếp dùng chung `bo_do.py`, hình học/vật liệu/đèn trùng khít bản cũ.
+- Ảnh nháp chỉ có giá trị với đúng bản mã đã render (hash). Lỗi kiểm tự động (người đâm vào đồ, đồ lơ lửng, sàn không phẳng, quá 5 đèn lớn, lọt khoảng trống…) thì tự giao lại agent tối đa 2 lần rồi mới dừng.
+- Đã chạy thật: project `phong_khach_hn_thu`. Agent dựng 13,5 phút + một vòng sửa theo góp ý; nướng ra `phong_khach_nha_ong` (295 MB); clip thử 3 shot 8 s `thu_phong_khach.mp4` (241 khung, 2 phút, three.js).
+- Chưa làm: chạy trọn WRITER → DIRECTOR → agent cảnh → mp4 với bước này. Chỉ phòng trong nhà; chưa có kính trong suốt, gương, ngoài trời. Phải khởi động lại runner (`robo_runner/start.ps1`) và app web để nhận code mới.
+- Lỗi cũ thấy khi làm, chưa sửa: nút "Giao agent sửa lỗi QC" gọi `pipeline/qc_fix` nhưng `app/robo.py` không cho đường đó đi qua nên báo 404.
+
+## 2026-12-24 — Renderer mới "three.js Phim" (`renderer: "film"`)
+- Lựa chọn thứ tư ở form (`three_film`). Blender dựng và nướng sẵn bối cảnh một lần, mọi shot render bằng three.js: bóng mềm, ánh sáng dội, xoá phông, nhoè chuyển động, màu AgX. Agent vẫn viết `three/sNN.tsx` với `<Actor>` như cũ, chỉ thêm `<FilmSet name="bep_viet" keyAt={…} />`.
+- Mã: `remotion/src/three/film/` (shader, chụp cảnh React, render), `EngineFilm.tsx`, `lib/film.tsx` (FilmSet, FilmArea, filmSpot), `remotion/film/` (nguồn bối cảnh + công cụ nướng, README có cách thêm bối cảnh), `robo_runner/film_sets.py`, `templates/skills_three_film.md`, `templates/three/film_sample/`.
+- Dữ liệu nướng `remotion/film/data/` (~370 MB) KHÔNG vào git. Máy mới: `python -m robo_runner.film_sets build bep_viet` (~6 phút, cần Blender 5.x + GPU). Chưa nướng thì form báo lỗi kèm lệnh này.
+- `robo_render.mjs` mở một cổng 127.0.0.1 cho trang lấy dữ liệu; đường dẫn đổi "." thành "~" vì IDM bắt các file .bin. Biến môi trường: `ROBO_FILM_SPP` (số lượt vẽ mỗi khung, mặc định 64 test / 128 full), `ROBO_FILM_DEBUG` 1–6 (xem riêng từng lớp ánh sáng), `ROBO_FILM_CONCURRENCY` (mặc định 1).
+- Đã chạy: project `bep_viet_film_thu` (3 shot, 9 s, 720×1280) qua `jobs.start_qc` + `start_full`: 271 khung trong 132 s (RTX 3080). Cùng một shot bếp: Blender Cycles 7,8 s/khung, three.js 0,64 s/khung, hình lệch trung bình ~3/255 (`thu_dien_anh_threejs/so_sanh.mp4`).
+- Engine cũ không đổi: cine và webgpu trùng từng điểm ảnh với mã trước khi sửa; webgl lệch đúng bằng nhiễu giữa hai lần chạy của mã cũ.
+- Test: test_pipeline 537, test_motion 149, tsc sạch. test_youtube chưa chạy (Python trên máy thiếu `imageio_ffmpeg`).
+- test_pipeline thỉnh thoảng hỏng rồi chạy lại thì đạt: `ConnectionAbortedError` (mã cũ cũng bị) và "ideas -> pick waiting" (có vẻ do `_accept_ideas` so giờ sửa file với `time.time()`, hai mốc chỉ cách nhau vài ms trong test).
+- Chưa làm: chạy trọn quy trình với agent thật (WRITER → DIRECTOR → agent cảnh) ở chế độ này; mới có một bối cảnh (bếp). Nơi khác dựng bằng khối nên đơn giản hơn hẳn. Phải khởi động lại runner để nhận code mới.
+
 ## 2026-12-20 — Gộp PR #2 + PR #4 của `phamtitans/topic-video` vào máy; chế độ kịch bản đối thoại
 - Repo chính là `CloudCludfore/topic-video` (`origin`), mọi việc làm ở đây. `phamtitans/topic-video` là fork (tách từ `ffc770e`): KHÔNG push hay sửa gì ở đó. Gộp `main` `6b94911` vào nhánh `feature/robo-long-dialogue`, CHƯA push.
 - Xung đột (giữ cả hai phía): `robo_render.mjs` (cineLook + mode qc), `cine/character_roblox.tsx` và `lib/motion.tsx` (động tác v2 + ngồi/đứng, talking/seated), `handoff.md`.
