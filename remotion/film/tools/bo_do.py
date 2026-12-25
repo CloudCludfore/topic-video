@@ -574,7 +574,8 @@ def dong(ma):
     """Món đồ CỬ ĐỘNG được lúc quay (ghế xoay, xe đẩy, cánh cửa dựng quanh bản lề): bọc quanh đúng một lời gọi dựng đồ. ma = mã a-z0-9_.
 
     with dong("ghe"): ghe_cat_toc((-.35, 1.12, 0), 180)
-    Trục xoay = điểm loc của món đồ. Shot cho nó xoay/dời bằng <FilmSet move={{ghe: {rotz: …}}} />. Đồ đứng yên thì đừng bọc (đẹp hơn: có ánh sáng dội nướng sẵn)."""
+    Trục xoay = điểm loc của món đồ. Shot cho nó xoay/dời bằng <FilmSet move={{ghe: {rotz: …}}} />. Đồ đứng yên thì đừng bọc (đẹp hơn: có ánh sáng dội nướng sẵn).
+    Đồ chỉ hiện ở vài shot (đoàn tàu, xe chạy ngang) thì dựng ở chỗ khuất rồi chụp thử lúc đã dời bằng goc 5 phần tử trong xong(...)."""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,19}", ma) or any(g.get("dong") == ma for g in NHOM):
         raise SystemExit(f"dong({ma!r}): mã phải là a-z, 0-9, _ và không trùng")
     n = len(NHOM)
@@ -999,7 +1000,8 @@ def cho(at, huong=0, ngoi=None, ghi=""):
 
 def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
     """Gọi CUỐI build(): tính set.json. ten/mo_ta tiếng Việt (mo_ta: nơi nào, giờ nào, có đồ gì). cho = {"giua": cho((x, y), …), …}, ít nhất 4 chỗ.
-    may = {"x": (…), "y": (…), "z": (…)} vùng máy quay (mét), bỏ trống thì tự tính. goc = [(tên, mắt, nhìn, lens)…] góc xem thử thêm."""
+    may = {"x": (…), "y": (…), "z": (…)} vùng máy quay (mét), bỏ trống thì tự tính. goc = [(tên, mắt, nhìn, lens)…] góc xem thử thêm;
+    muốn chụp thử lúc đồ cử động đã dời thì thêm phần tử thứ 5: ("tau_qua", mắt, nhìn, 24, {"tau": {"at": (7, 0, 0), "rotz": 90}}) (at = mét, chỗ mới của điểm loc)."""
     global CFG_OUT
     for a in DEN.pop("pho", []):
         _pho(*a)
@@ -1054,6 +1056,6 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
         "spots": {k: {"at": [round(v["at"][0] * 3, 2), round(v["at"][1] * 3, 2)], "rotz": v["huong"], **({"sit": round(v["ngoi"] * 3, 2)} if v["ngoi"] else {}), "note": v["ghi"]}
                   for k, v in cho.items()},
         "cam": {**cam, "note": ghi_may or ("ngoài trời: máy quay ở trong lòng ngõ" if ngoai else "máy quay phải ở trong phòng")},
-        "goc": [[g[0], list(g[1]), list(g[2]), g[3]] for g in goc or []],
+        "goc": [[g[0], list(g[1]), list(g[2]), g[3], *g[4:5]] for g in goc or []],
     }
     return CFG_OUT

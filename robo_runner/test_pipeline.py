@@ -1069,9 +1069,9 @@ exit 3
 """}
 
 
-def run_sh(agy_mode, tries=3, start_fb=False):
+def run_sh(agy_mode, tries=3, start_fb=False, limit=0):
     """run_agent.sh chạy thật bằng Git Bash: claude giả (Kiro báo API Error), agy giả ghi lại tham số."""
-    w = TMP / f"rsh_{agy_mode}_{tries}_{int(start_fb)}"
+    w = TMP / f"rsh_{agy_mode}_{tries}_{int(start_fb)}_{limit}"
     (w / "agents").mkdir(parents=True)
     (w / "agents" / "run_agent.sh").write_text(agents.runner_script(), encoding="utf-8", newline="")
     (w / "bin").mkdir()
@@ -1083,6 +1083,8 @@ def run_sh(agy_mode, tries=3, start_fb=False):
     env.update(AGY_BIN=str(w / "bin" / "agy"), AGENT_FWD_PORT="1", PATH=str(w / "bin") + os.pathsep + env["PATH"])
     if start_fb:
         env["AGENT_START_FALLBACK"] = "1"
+    if limit:
+        env["AGENT_KIRO_LIMIT"] = str(limit)
     r = __import__("subprocess").run([agents.GIT_BASH, "agents/run_agent.sh", "agents/brief_S.md", "S", str(tries)],
                                      cwd=w, env=env, capture_output=True, encoding="utf-8", timeout=120)
     log = (w / "calls.log").read_text(encoding="utf-8") if (w / "calls.log").exists() else ""
@@ -1108,6 +1110,24 @@ if Path(agents.GIT_BASH).exists():
     ok(_res["result"] == "done s01" and _res["is_error"] is False and _res["num_turns"] == 7 and _res["via"] == "agy",
        f"kết quả agy phải đổi về dạng của claude -p: {_res}")
     ok(agents._result(w / "agents", "S")["status"] == "ok", "agents._result phải đọc được kết quả agy")
+    # Kiro chạy quá giờ: bị dừng, báo "kiro: slow", lần sau làm tiếp bằng agy
+    _fc, _FAKE_CLAUDE = _FAKE_CLAUDE, "#!/bin/bash\necho claude >> calls.log\nsleep 30\n"
+    _t0 = time.time()
+    r, log, w = run_sh("ok", tries=2, limit=2)
+    _FAKE_CLAUDE = _fc
+    ok(r.returncode == 0 and r.stdout.splitlines() == ["kiro: slow", "try 1: noparse", "model: gemini-4-neon-xhigh", "try 2: ok"]
+       and time.time() - _t0 < 25 and "You are resuming an interrupted task" in log, f"Kiro quá giờ phải chuyển sang agy: {r.stdout} {r.stderr}")
+    _js = jobs.Job("0" * 10, "x", "agent", {"name": "S"}, total=2)
+    for _l in ("kiro: slow", "try 1: noparse", "model: gemini-4-neon-xhigh"):
+        agents._agent_line(_js, _l)
+    ok("quá giờ" in _js.message and modelfwd.kiro_down(), f"quá giờ thì agent sau chạy thẳng agy: {_js.message}")
+    modelfwd._SLOW_AT = 0.0
+    # agy hết hạn mức: đọc đúng giờ có lại, agent sau chạy qua cliproxy
+    ok(not modelfwd.note_agy("API Error: agy ERROR: 503 capacity") and not modelfwd.agy_out(), "lỗi khác không phải hết hạn mức")
+    ok(modelfwd.note_agy("API Error: agy ERROR: Individual quota reached. Please upgrade. Resets in 1h55m8s.") and modelfwd.agy_out()
+       and abs(modelfwd._AGY_BACK - time.time() - 6908) < 3, f"đọc sai giờ có lại hạn mức: {modelfwd._AGY_BACK - time.time()}")
+    ok(modelfwd.note_agy("quota reached") and modelfwd._AGY_BACK > time.time() + 3000, "không ghi giờ thì nghỉ 1 tiếng")
+    modelfwd._AGY_BACK = 0.0
     r, log, w = run_sh("fatal")
     ok(r.returncode == 1 and r.stdout.splitlines() == ["try 1: api", "model: gemini-4-neon-xhigh", "try 2: fatal"]
        and log.count("agy") == 1, f"agy báo không thử lại được thì phải dừng ngay: {r.stdout} {log}")
@@ -1803,6 +1823,8 @@ ok(film_sets.missing("bep_thu", _fr) == ["dong_ghe.v.bin", "dong_ghe.i.bin", "do
 for _f in film_sets.missing("bep_thu", _fr):
     (_fr / "data" / "bep_thu" / _f).write_bytes(b"x")
 _fm = "\n".join(film_sets.catalogue(_fr))
+(_fr / "data" / "bep_thu" / "dong_ghe.v.bin").write_bytes(__import__("struct").pack("<24f", .5, .8, 0, *[0] * 9, 1.4, 1.2, 1.1, *[0] * 9))
+ok("faces rotz 180, as parked it reaches x -1.5…+1.2, y -0.6…+0.6 from the pivot, top z 3.3" in "\n".join(film_sets.catalogue(_fr)), "phải ghi kích thước đồ cử động")
 ok("ghe = ghế xoay, pivot at [3.00, 3.00], normally faces rotz 180" in _fm and "move={{ ghe: { rotz: deg } }}" in _fm and "keyAt={…}" in _fm, f"API3D.md phải chỉ cách xoay đồ: {_fm}")
 _cj.write_text(json.dumps({**json.loads(_c0), "mirrors": {"guong1": {"name": "gương nhà tắm", "at": [0, 2, 1.5], "n": [0, -1, 0], "w": 1, "h": .8}}}), encoding="utf-8")
 ok(film_sets.missing("bep_thu", _fr) == ["guong.v.bin", "guong.i.bin"], "gương chưa nướng thì phòng chưa dùng được")
@@ -1925,11 +1947,21 @@ try:
     raises(ProjectError, pipeline.revise_sets, "st1", "  ")
     pipeline.revise_sets("st1", "thêm xe máy cạnh cửa")
     ok("thêm xe máy cạnh cửa" in (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8") and P("st1")["step"] == "sets", "góp ý phải vào brief")
+    # agent chỉ viết kế hoạch rồi dừng, mã y nguyên -> không mở cổng, giao lại kèm lời của user
+    finish(LAUNCHED[-1])
+    _bs = (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8")
+    ok(P("st1")["step"] == "sets" and P("st1")["status"] == "running" and "thêm xe máy cạnh cửa" in _bs and "NOT done" in _bs,
+       "góp ý chưa làm thì phải tự giao lại")
+    for _ in range(pipeline.SETS_RELAUNCH):
+        finish(LAUNCHED[-1])
+    ok(P("st1")["status"] == "failed", "không sửa gì mãi thì báo lỗi")
+    pipeline.retry("st1")
+    ok(P("st1")["status"] == "running" and "thêm xe máy cạnh cửa" in (_d1 / "agents" / "brief_SETS.md").read_text(encoding="utf-8"), "chạy lại vẫn giữ góp ý của user")
     make_set(_d1, "phong_khach", ma="x = 2\n", xem=False)  # sửa mã mà không render lại -> ảnh cũ không được tính
     ok(any("ảnh xem thử" in x for x in film_sets.plan(_d1, project="st1")[1]), "ảnh cũ của bản mã khác phải bị từ chối")
     make_set(_d1, "phong_khach", ma="x = 2\n")
     finish(LAUNCHED[-1])
-    ok(P("st1")["step"] == "approve_sets" and not P("st1").get("sets_feedback"), "sửa xong quay lại cổng")
+    ok(P("st1")["step"] == "approve_sets" and not any(P("st1").get(k) for k in ("sets_feedback", "sets_note", "sets_before")), "sửa xong quay lại cổng")
     # phòng gần trùng một phòng trong kho: phải dùng lại hoặc nêu lý do
     _ds = [x["name"] for x in json.loads((_fr / "sets" / "bep_thu" / "set.json").read_text(encoding="utf-8"))["solids"]]
     make_set(_d1, "phong_khach", ma="x = 2\n", do=_ds)

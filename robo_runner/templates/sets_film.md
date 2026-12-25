@@ -6,6 +6,10 @@ rooms the library already has, and build what is missing. All places are in **pr
 Touch nothing except sets.json, sets/<name>/ (canh.py, helper .py files, kho_chon.json) and agents/progress_SETS.md.
 Do not run a bake or a video render. Do not browse the web, download or install anything.
 $feedback_block
+How to work: one reply that gets too long is cut off and everything in it is lost (this cost 10+ minutes each time in earlier runs).
+Never plan the whole task in one long thought. Decide one file (or one part of a file), write it at once, then go on to the
+next; refine by editing what is on disk.
+
 ## Read first
 - script.txt: the final script, one sentence per line (idea.md: the idea behind it).
 - agents/SETS_API.md: every function you may use, with signatures. agents/samples/canh_mau.py: a complete example set
@@ -116,7 +120,8 @@ $python "$tool" xem sets/<name>$wide_flag
 ```
 builds the room, runs automatic checks and renders 8+ draft views with dummies of the actors' size into sets/<name>/xem/
 (~40 s). Options: `--goc toan,nguoi_giua` only those views (quick loops), `--dep` cleaner render. Use a Bash timeout of 600000 ms.
-Add your own close views through `goc=[...]` in xong(...). Run one preview at a time.
+Add your own close views through `goc=[...]` in xong(...); a 5th element moves `dong` props for that view only
+(`{"tau": {"at": (7, 0, 0), "rotz": 90}}`, metres): use it to check a train at the crossing, an opened lid, a knocked-over stall. Run one preview at a time.
 1. Fix every "! LỖI" line. For "! chú ý" lines look at the picture and decide.
 2. Read sets/<name>/xem/sheet.jpg and then the single pictures of interest. Compare with the kitchen and write down, in
    agents/progress_SETS.md, the 3–5 worst things you SEE (not what you intended): empty walls, everything the same

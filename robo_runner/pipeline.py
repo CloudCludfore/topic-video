@@ -992,8 +992,23 @@ def _sets_end(project: str, job: Job) -> None:
             _accept_sets(project, s)
 
 
-def _accept_sets(project: str, s: dict) -> bool:
+def _sets_sig(project: str) -> dict:
+    """Dấu vân tay mã của các bối cảnh trong project: biết agent có sửa thật theo góp ý hay không."""
+    root = project_dir(project) / "sets"
+    return {c.parent.name: film_sets.source_hash(c.parent) for c in sorted(root.glob("*/canh.py"))}
+
+
+def _sets_check(project: str, s: dict) -> tuple[dict, list[str]]:
+    """Kiểm bối cảnh; có góp ý của user mà mã y nguyên thì chưa xong (agent hay viết kế hoạch rồi dừng)."""
     plan, probs = film_sets.plan(project_dir(project), project=project)
+    if s.get("sets_before") and s["sets_before"] == _sets_sig(project):
+        probs = ["the user's request above is NOT done: no canh.py was changed in your last run. Make the edits in canh.py now, "
+                 "in this run; a description or a plan of the edits does not count", *probs]
+    return plan, probs
+
+
+def _accept_sets(project: str, s: dict) -> bool:
+    plan, probs = _sets_check(project, s)
     if probs:
         if s.get("sets_tries", 0) < SETS_RELAUNCH:
             s["sets_tries"] = s.get("sets_tries", 0) + 1
@@ -1006,8 +1021,8 @@ def _accept_sets(project: str, s: dict) -> bool:
         _save(project, s)
         return False
     _set(s, "sets", "ok")
-    s.pop("sets_feedback", None)
-    s.pop("sets_tries", None)
+    for k in ("sets_feedback", "sets_tries", "sets_before", "sets_note"):
+        s.pop(k, None)
     if not plan["todo"]:
         for n in ("approve_sets", "bake"):
             _set(s, n, "skipped")
@@ -1044,8 +1059,14 @@ def revise_sets(project: str, note: str) -> dict:
     with _LOCK:
         s = _load(project)
         s = _require(_reconcile(project, s) if s else None, "approve_sets", ("waiting",))
-        s["sets_feedback"] = "The user looked at the pictures and asks (Vietnamese): " + note
+        s["sets_note"] = "The user looked at the pictures and asks (Vietnamese): " + note
+        s["sets_feedback"] = s["sets_note"]
+        s["sets_before"] = _sets_sig(project)
         s.pop("sets_tries", None)
+        prog = project_dir(project) / "agents" / f"progress_{SETS}.md"
+        if prog.is_file():  # agent đọc thấy "Xong" của vòng trước thì hay dừng luôn
+            with open(prog, "a", encoding="utf-8") as f:
+                f.write("\n- NEW ROUND: the user asked for changes (see REVISION in the brief); everything above is about the old version.\n")
         _reset_from(s, "sets")
         _launch(project, s, "sets")
     return view(project)
@@ -1267,6 +1288,10 @@ def _run_direct(project: str, s: dict) -> None:
         write_kits(project)
     if is_long(project):
         make_wide(project)
+    do_dang = ""
+    if three and (d / "three" / "cast.tsx").is_file() and not (d / "shotlist.md").exists():  # lần trước bị dừng giữa chừng: làm tiếp
+        do_dang = ("\n## An earlier run was stopped half way\nthree/cast.tsx is already written by it (see agents/progress_DIRECTOR.md). Read it, keep it, "
+                   "fix only what is wrong, and go on with shotlist.md, agents/brief_common.md and the scene briefs.\n")
     w, h = (1280, 720) if is_long(project) else (720, 1280)
     _brief(project, "director_three.md" if three else "director.md", name=DIRECTOR, seconds=f"{dur:g}",
            n_shots=n_shots(project, dur), blender=str(jobs.BLENDER).replace("\\", "/"),
@@ -1275,7 +1300,7 @@ def _run_direct(project: str, s: dict) -> None:
            safe=("the upper 55% of the frame (captions sit at 60–72% height)" if not is_long(project) else
                  "the upper 70% of the frame (captions sit near 78–90% height)"),
            cine_block=_cine_block(project) if three else "",
-           vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR))
+           vibe_block=_vibe_note(project, s, DIRECTOR) + _extra_block(project, DIRECTOR) + do_dang)
     job = _agent(project, DIRECTOR, DIRECTOR_TRIES, lambda j: _direct_end(project, j))
     _set(s, "direct", "running", job=job.id)
     s["steps"]["direct"]["invalid"] = False
@@ -1501,6 +1526,12 @@ def _scene_end(project: str, name: str, job: Job) -> None:
                 a.update(status="pending", job=None, error=None, proxy_relaunch=n + 1,
                          note=f"Proxy báo 400 orphaned tool_result ở cả {SCENE_TRIES} lần thử → tự chạy lại phiên mới "
                               f"({n + 1}/{SCENE_PROXY_RELAUNCH})")
+                _fill(project, s)
+                _save(project, s)
+                return
+            if job.params.get("agy_out") and not a.get("agy_relaunch") and not sc_cancelled(s):
+                a.update(status="pending", job=None, error=None, agy_relaunch=1,
+                         note="agy hết hạn mức giữa chừng → tự chạy tiếp phần dở qua cliproxy")
                 _fill(project, s)
                 _save(project, s)
                 return
@@ -2269,8 +2300,8 @@ def _tts_end(project: str, job: Job) -> None:
         _set(s, "tts", "ok")
         s["dur"] = job.params.get("dur")
         if is_film(project):
-            s.pop("sets_feedback", None)
-            s.pop("sets_tries", None)
+            for k in ("sets_feedback", "sets_tries", "sets_before", "sets_note"):
+                s.pop(k, None)
             _advance(project, s, "sets")
             return
         for n in FILM_STEPS:
@@ -2531,12 +2562,12 @@ def retry(project: str) -> dict:
                 raise ProjectError("Shotlist/brief vẫn chưa hợp lệ: " + (s["steps"]["direct"]["error"] or ""))
         s.pop("pause", None)
         if step == "sets" and s["steps"]["sets"]["status"] == "failed":  # agent chạy lại phải biết lần trước hỏng ở đâu
-            probs = film_sets.plan(project_dir(project), project=project)[1]
+            probs = _sets_check(project, s)[1]
             if not probs:  # lỗi ở phút chót nhưng bối cảnh đã đủ và đạt: đi tiếp
                 _accept_sets(project, s)
                 return view(project)
             if (project_dir(project) / "sets.json").is_file():
-                s["sets_feedback"] = "The automatic check still reports:\n" + "\n".join("- " + x for x in probs)
+                s["sets_feedback"] = (s.get("sets_note", "") + "\nThe automatic check still reports:\n" + "\n".join("- " + x for x in probs)).strip()
         if step == "ideas" and _accept_ideas(project, s):  # agent báo lỗi nhưng đã ghi đủ 5 ý tưởng
             return view(project)
         if step == "scenes":  # giữ kết quả agent đã xong

@@ -14,6 +14,8 @@
 #   AGENT_AGY_ALLOW       extra agy permission rules, comma separated (e.g. "command(ffmpeg)")
 #   AGENT_FWD_PORT        forwarder port on 127.0.0.1 (default 8319)
 #   AGENT_START_FALLBACK  1 = start directly on the fallback model (runner sets it while Kiro looks down)
+# AGENT_KIRO_LIMIT     seconds one Kiro try may take (default 0 = no limit); over it the try is stopped, "kiro: slow" is
+#                         printed and the next try resumes the work on the fallback model.
 # KIRO_WATCH: Kiro tries also go through the forwarder (/k/<name>-<pid>-<try>) when it is up; it answers 400 as soon
 # as Kiro breaks the conversation or the proxy keeps answering 503 "no auth available", so the CLI stops within
 # seconds (instead of retrying ~10 minutes) and the next try runs on the fallback model.
@@ -35,6 +37,8 @@ AGY=${AGY_BIN:-}
 [ -z "$AGY" ] && AGY=$(command -v agy 2>/dev/null)
 [ -z "$AGY" ] && FALLBACK=""   # no agy on this machine: no fallback
 ON_FALLBACK=0
+KIRO_LIMIT=${AGENT_KIRO_LIMIT:-0}
+[ -z "$FALLBACK" ] && KIRO_LIMIT=0   # nobody to take over: let Kiro finish
 EXTRA=()
 WIN_PWD=$(pwd -W 2>/dev/null || pwd)
 BLENDER_EXE="C:/Program Files/Blender Foundation/Blender 5.1/blender.exe"
@@ -94,7 +98,9 @@ print('ok' if ok else 'fatal' if '\"retryable\":false' in err.replace(' ', '') e
     [ "$ERR" = ok ] && exit 0
     [ "$ERR" = fatal ] && exit 1   # agy says retrying cannot help (e.g. account blocked)
   else
-  claude -p "$PROMPT" --model claude-opus-5.5 --effort "${AGENT_EFFORT:-high}" "${EXTRA[@]}" "${SYS_EXTRA[@]}" --permission-mode acceptEdits     --allowedTools "Read,Write,Edit,Glob,Grep,Bash,Skill" --add-dir "$PWD" --output-format json     < /dev/null > "agents/${NAME}_try$i.json" 2>> "agents/$NAME.err"
+  timeout -k 15 "$KIRO_LIMIT" claude -p "$PROMPT" --model claude-opus-5.5 --effort "${AGENT_EFFORT:-high}" "${EXTRA[@]}" "${SYS_EXTRA[@]}" --permission-mode acceptEdits     --allowedTools "Read,Write,Edit,Glob,Grep,Bash,Skill" --add-dir "$PWD" --output-format json     < /dev/null > "agents/${NAME}_try$i.json" 2>> "agents/$NAME.err"
+  RC=$?
+  if [ "$KIRO_LIMIT" != 0 ] && { [ "$RC" = 124 ] || [ "$RC" = 137 ]; }; then echo "kiro: slow"; fi
   cp "agents/${NAME}_try$i.json" "agents/$NAME.json"
   ERR=$(python -c "import json,sys
 try: d=json.load(open('agents/${NAME}_try$i.json', encoding='utf-8'))

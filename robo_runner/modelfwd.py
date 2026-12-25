@@ -40,6 +40,8 @@ KEEP_KEYS = 3600        # giây: dọn trạng thái khoá cũ
 _LOCK = threading.Lock()
 _KEYS: dict[str, dict] = {}   # khoá -> {"t": lần cuối, "noauth": [thời điểm 503], "dead": lý do | None}
 _DOWN_AT = 0.0
+SLOW_FOR = 2 * 3600
+_SLOW_AT = 0.0
 
 
 def _key(k: str) -> dict:
@@ -76,9 +78,36 @@ def note_result(k: str, status: int, body: bytes = b"") -> str | None:
         return st["dead"]
 
 
+def mark_slow() -> None:
+    """Một agent vừa chạy quá giờ qua Kiro: các agent sau trong SLOW_FOR giây chạy thẳng bằng model dự phòng."""
+    global _SLOW_AT
+    _SLOW_AT = time.time()
+
+
+_AGY_BACK = 0.0  # lúc hạn mức agy có lại
+_AGY_QUOTA_RE = re.compile(r"quota (?:reached|exceeded|exhausted)", re.I)
+
+
+def note_agy(text: str) -> bool:
+    """Ghi nhận lỗi agy hết hạn mức ("… quota reached … Resets in 1h55m8s"); True nếu đúng là lỗi đó."""
+    global _AGY_BACK
+    if not _AGY_QUOTA_RE.search(text or ""):
+        return False
+    m = re.search(r"Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", text)
+    wait = sum(int(x or 0) * k for x, k in zip(m.groups(), (3600, 60, 1))) if m else 3600
+    _AGY_BACK = time.time() + wait
+    return True
+
+
+def agy_out() -> bool:
+    """True khi agy đang hết hạn mức: agent mới phải chạy qua cliproxy (Kiro)."""
+    return time.time() < _AGY_BACK
+
+
 def kiro_down() -> bool:
-    """True nếu vừa thấy Kiro sập (503 không còn tài khoản) trong DOWN_FOR giây gần đây."""
-    return time.time() - _DOWN_AT < DOWN_FOR
+    """True nếu vừa thấy Kiro sập (503 không còn tài khoản) trong DOWN_FOR giây, hoặc quá chậm trong SLOW_FOR giây gần đây."""
+    now = time.time()
+    return now - _DOWN_AT < DOWN_FOR or now - _SLOW_AT < SLOW_FOR
 
 
 # Block system Claude CLI tự chèn: upstream Gemini trả 429 "Resource has been exhausted" khi thấy dòng định danh SDK

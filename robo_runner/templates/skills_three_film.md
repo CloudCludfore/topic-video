@@ -1,5 +1,9 @@
 # three.js Phim (renderer "film": baked light + many passes per frame, WebGL)
 
+How to work: one reply that gets too long is cut off and everything in it is lost (this cost 10+ minutes each time in earlier runs).
+Never plan the whole task in one long thought. Decide one file (or one part of a file), write it at once, then go on to the
+next; refine by editing what is on disk.
+
 The engine already does what three.js skills teach: soft area-light shadows, bounced light, reflections, real depth of
 field, motion blur, anti-aliasing and the AgX grade. Do NOT load any three.js skill in this mode. Read agents/API3D.md
 ("Baked film sets", film.tsx, cine/camera.ts) and agents/samples/film_*.tsx instead.
@@ -47,6 +51,16 @@ Rules that win over everything else:
   wide shot per short video (one in eight shots of a long one).
 - "không thấy mặt ai" = the shot shows only backs. Turn the main person to the camera, shoot from the side they look to, or catch the face in the mirror. A person who
   walks into the room walks toward the camera or across the frame, never away from it, above all in the first shot.
+- An action shot has ONE hero object or event (the runaway cart, the crash, the rope, the passing train). Name it before placing the camera; in every test frame
+  it must be readable at a glance, not covered by a bystander, 35–60 % of the frame width, in the upper 55 %. Recipe that works on a street: camera about 7–9 units
+  AHEAD of the moving object and 4–5 to one side, height 3–4.5, looking back at it, lens 28–36, so it charges at the viewer; the people who chase it stand
+  behind it and beside it (≥ 2.5 units off its line), one left, one right, all facing the camera. Never put a bystander between camera and hero, never a big back in front,
+  never a lone arm at the edge (move that person out of the shot).
+- Place people by arithmetic before the first render: with f = unit(target − cam), right = unit(f.y, −f.x, 0), up = right × f and k = (P − cam)·f, a point P is
+  drawn at x = 0.5 + (P − cam)·right / k / (18 / lens) / 2 and y = 0.5 − (P − cam)·up / k / (32 / lens) / 2 (tall 9:16 frame, 0…1 from top left). An adult is 2.2 wide with arms and 4.9 high. Keep
+  every body between 0.03 and 0.97 and the bodies' x ranges apart; check the first, middle and last moment of the shot.
+- Someone on a `walk` / `run` path always faces the way they move: `face` only acts after they arrive. To see a runner's face, put the camera ahead of them (further along
+  the path) or give them `lookBack`; changing `face` or `rotz` does nothing while they run.
 - Mirrors listed for a set are real: they show the room behind the camera and all actors. A person facing the mirror: camera behind and beside them,
   `const face = filmMirror("<set>", [x, y, z of the face])`, `{ ...filmCam("<set>", [{ at, h, sit }], { from, keep: [face] }), focus: face }`. Give filmCam only
   the person who looks into the mirror; a tall frame has no space for a second one, who stands on the far side of the chair or out of the frame, never between the

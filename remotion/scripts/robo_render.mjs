@@ -19,7 +19,7 @@
 // GIỚI HẠN RENDER THỬ: khi --out là agents/out_<NAME> (agent cảnh), mỗi shot được render thử tối đa ROBO_TEST_LIMIT
 // lần (mặc định 4; đếm trong <out>/.test_counts.json). Quá giới hạn: vẫn typecheck nhưng không render nữa.
 import { bundle } from "@remotion/bundler";
-import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
+import { makeCancelSignal, openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
 import { build as esbuild } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -48,7 +48,7 @@ const pos = [];
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--out" || argv[i] === "--frames" || argv[i] === "--every") opts[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === "--out" || argv[i] === "--frames" || argv[i] === "--every" || argv[i] === "--range") opts[argv[i].slice(2)] = argv[++i];
     else pos.push(argv[i]);
   }
 }
@@ -304,7 +304,16 @@ fs.mkdirSync(out, { recursive: true });
 
 const failedLog = {}; // shot → lỗi runtime bắt được qua console
 const checks = {}; // shot → cảnh báo chồng hình (không trùng)
+// Card đồ hoạ có thể mất ngữ cảnh WebGL giữa chừng (hết VRAM, driver khởi động lại): trang vẫn chạy và cho ra khung trắng trơn.
+let lost = false;
+let onLost = null;
+/** Phim: ảnh thật 1–2 MB, ảnh trắng trơn ~19 KB ở 720×1280. */
+const blank = (f) => film && fs.statSync(f).size < W * H * scale * scale * 0.05;
 const onBrowserLog = (log) => {
+  if (/WebGLRenderer: Context Lost/i.test(log.text ?? "")) {
+    lost = true;
+    onLost?.();
+  }
   if (process.env.ROBO_LOG) say(`[trang] ${String(log.text ?? "").slice(0, 600)}`);
   const m = /!!! FAILED (s\d{2}): ([\s\S]*)/.exec(log.text ?? "");
   if (m && !failedLog[m[1]]) failedLog[m[1]] = m[2];
@@ -577,7 +586,7 @@ const reportFailed = (id, detail) => {
 if (mode === "test") {
   const renderIds = ids.filter((id) => times[id] && !compileErrors[id] && !overLimit.has(id));
   const inputProps = props(renderIds);
-  const browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
+  let browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
   const rendered = {};
   const styleFile = path.join(out, ".style_stats.json");
   let style = {};
@@ -605,7 +614,15 @@ if (mode === "test") {
       try {
         for (const [u, tag] of shotsAt) {
           const output = path.join(out, tag ? `.tmp${tag}.png` : `test_${id}.png`);
-          await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, ...browserOpts, onBrowserLog, overwrite: true, logLevel: "error", ...wait });
+          for (let k = 0; ; k++) {
+            lost = false;
+            await renderStill({ composition, serveUrl, inputProps, output, frame: fr(u), scale, imageFormat: "png", puppeteerInstance: browser, chromiumOptions, ...browserOpts, onBrowserLog, overwrite: true, logLevel: "error", ...wait });
+            if (!lost && !blank(output)) break;
+            if (k === 2) throw new Error("ảnh ra trắng trơn 3 lần liền: card đồ hoạ mất ngữ cảnh WebGL (hết VRAM?) — không phải lỗi của shot");
+            say(`! ${id}: card đồ hoạ mất ngữ cảnh, mở lại trình duyệt rồi chụp lại`);
+            await browser.close({ silent: true });
+            browser = await openBrowser("chrome", { chromiumOptions, ...browserOpts });
+          }
           pngs.push(output);
         }
       } catch (e) {
@@ -720,20 +737,61 @@ if (mode === "test") {
   say(`QC_SUMMARY nặng=${heavy} nhẹ=${light} shots=${heavyShots.join(",") || "-"}`);
   say("DONE");
 } else {
-  const tmp = path.join(out, ".robo_render");
+  const tmp = path.join(out, `.robo_render_${process.pid}`); // riêng từng lượt: hai lượt lỡ chạy chồng nhau không xoá ảnh của nhau
   fs.rmSync(tmp, { recursive: true, force: true });
   const pad = (n) => String(n).padStart(4, "0");
   const inputProps = props(ids.filter((id) => times[id]));
   const composition = await selectComposition({ serveUrl, id: "Robo", inputProps, chromiumOptions, ...browserOpts, ...wait });
-  await renderFrames({
-    composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error",
-    concurrency, ...wait,
-    onStart: () => say(`built all (${total} khung, ${composition.width}x${composition.height})`),
-    onFrameUpdate: (_n, idx) => say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`),
-  });
-  for (const f of fs.readdirSync(tmp)) {
-    const m = /(\d+)\.png$/.exec(f);
-    if (m) fs.renameSync(path.join(tmp, f), path.join(out, `${pad(Number(m[1]) + 1)}.png`));
+  // --range a-b (số khung đếm từ 1): chỉ render đoạn đó, các khung khác giữ nguyên
+  const [ra, rb] = (opts.range ?? "").split("-").map(Number);
+  const end = Math.min(total, rb || total) - 1;
+  let next = Math.max(0, (ra || 1) - 1);
+  let fakeAt = Number(process.env.ROBO_FAKE_LOST) || 0; // thử nghiệm: giả vờ mất ngữ cảnh ở khung này (một lần)
+  say(`built all (${total} khung, ${composition.width}x${composition.height})`);
+  for (let stuck = 0, crash = 0; next <= end; ) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    const good = new Set();
+    const { cancelSignal, cancel } = makeCancelSignal();
+    lost = false;
+    onLost = cancel;
+    try {
+      await renderFrames({
+        composition, serveUrl, outputDir: tmp, inputProps, imageFormat: "png", scale, chromiumOptions, ...browserOpts, onBrowserLog, logLevel: "error",
+        concurrency, ...wait, frameRange: [next, end], cancelSignal,
+        onStart: () => {},
+        onFrameUpdate: (_n, idx) => {
+          if (lost) return;
+          // cất từng khung ngay khi xong (tên tệp = số khung thật, từ 0): lượt này có chết giữa chừng cũng không mất gì
+          const f = fs.readdirSync(tmp).find((x) => Number(/(\d+)\.png$/.exec(x)?.[1] ?? -1) === idx);
+          if (!f || blank(path.join(tmp, f))) {
+            lost = true;
+            cancel();
+            return;
+          }
+          fs.renameSync(path.join(tmp, f), path.join(out, `${pad(idx + 1)}.png`));
+          good.add(idx);
+          say(`Saved: '${out.split(path.sep).join("/")}/${pad(idx + 1)}.png'`);
+          if (fakeAt && idx + 1 >= fakeAt) {
+            fakeAt = 0;
+            lost = true;
+            cancel();
+          }
+        },
+      });
+    } catch (e) {
+      if (!lost && (!film || ++crash > 3)) throw e;
+      lost = true;
+    }
+    onLost = null;
+    let n = 0;
+    while (good.has(next + n)) n++;
+    if (lost && n > 0) n--; // khung ngay trước lúc hỏng có thể vẽ dở: làm lại cho chắc
+    next += n;
+    if (next > end) break;
+    stuck = n ? 0 : stuck + 1;
+    if (stuck >= 4) throw new Error(`card đồ hoạ mất ngữ cảnh WebGL liên tục ở khung ${next + 1} (hết VRAM?) — đóng bớt chương trình dùng card rồi render lại`);
+    say(`! khung ${next + 1}: card đồ hoạ mất ngữ cảnh (ảnh trắng), mở lại trình duyệt rồi render tiếp từ đây`);
+    await new Promise((ok) => setTimeout(ok, 5000));
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   const tsErrors = await tscDone;

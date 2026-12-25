@@ -1,0 +1,686 @@
+{
+ "title": "Dốc chợ ven đê có đường tàu",
+ "about": "NGOÀI TRỜI: phố chợ dưới chân đê Hà Nội một buổi chiều nắng vàng, lòng phố 16 × 6 m chạy ngang (trục x): đầu trái là con dốc từ mặt đê đổ xuống (nhà trên đê, lan can), đầu phải là đường tàu cắt ngang có đường ngang lát bê tông và biển CHÚ Ý TÀU HOẢ. Hai bên: sạp cam dưới mái bạt đỏ, hàng nón lá, cửa hàng kính nhôm có giá kính, tạp hoá, tiệm sửa xe, quán phở gà, xe đạp hoa, hàng trà đá; xe đẩy hoa quả chất cam giữa phố có tấm bạt xanh rời lật mở được (dưới bạt là ổ khăn trống cho mèo con), tấm kính lớn khung gỗ cho hai người khiêng, xe máy xe ôm. Tường hồi hai dãy nhà sát ray có cửa sổ song sắt, vệt ố, dây leo. Đoàn tàu hoả (đầu máy + 2 toa) chờ khuất sau dãy nhà xa phía +Y, shot dời mã tau dọc ray x = 6,8 m để lao qua đường ngang. Hợp cảnh rượt đuổi, chợ đông, đường tàu.",
+ "unit": 3,
+ "collection": "DOC_CHO_DUONG_TAU",
+ "prefix": {
+  "beam": "Tia_nang",
+  "dust": "Bui_nang",
+  "steam": "Hoi_nuoc"
+ },
+ "emis": [
+  "K_bong_den",
+  "K_tuyp"
+ ],
+ "floorMat": "K_san",
+ "ngoai": true,
+ "texScale": {
+  "K_voi_vang": 0.6,
+  "K_voi_kem": 0.6,
+  "K_voi_hong": 0.6,
+  "K_voi_xanh": 0.6,
+  "K_voi_ngoc": 0.6,
+  "K_voi_xi": 0.6,
+  "K_ngo_xa": 0.35,
+  "K_khuat": 0.08,
+  "K_toi": 0.2,
+  "K_la": 0.5,
+  "K_la_dam": 0.5
+ },
+ "bounds": [
+  [
+   -8.0,
+   -3.0,
+   0.0
+  ],
+  [
+   8.0,
+   3.0,
+   9.0
+  ]
+ ],
+ "area": [
+  "Key_nguoi"
+ ],
+ "gloss": [
+  "Key_nguoi"
+ ],
+ "sun": "Nang",
+ "baked": [
+  "Tuyp_kinh",
+  "Den_sap_cam"
+ ],
+ "pointOnPeople": [
+  "Den_sap_cam"
+ ],
+ "sunNear": {
+  "c": [
+   0.0,
+   0.0,
+   1.2
+  ],
+  "r": 4.8,
+  "d": 30
+ },
+ "sunFar": {
+  "c": [
+   0.0,
+   0.0,
+   4.5
+  ],
+  "r": 11.16,
+  "d": 30
+ },
+ "pano": [
+  0.0,
+  -0.2,
+  1.0
+ ],
+ "probes": {
+  "min": [
+   -7.7,
+   -2.75,
+   0.12
+  ],
+  "max": [
+   7.7,
+   2.6,
+   2.1
+  ],
+  "n": [
+   8,
+   7,
+   4
+  ]
+ },
+ "view": {
+  "min": [
+   -7.75,
+   -2.85,
+   0.2
+  ],
+  "max": [
+   7.75,
+   2.15,
+   5.0
+  ],
+  "n": [
+   4,
+   4,
+   2
+  ]
+ },
+ "key": {
+  "light": "Key_nguoi",
+  "target": [
+   0.3,
+   0.1,
+   1.0
+  ]
+ },
+ "solids": [
+  {
+   "name": "biển báo đường tàu",
+   "min": [
+    4.99,
+    -3.0,
+    0.0
+   ],
+   "max": [
+    5.31,
+    -2.068,
+    2.908
+   ]
+  },
+  {
+   "name": "cột điện",
+   "min": [
+    -7.5,
+    -2.88,
+    0.0
+   ],
+   "max": [
+    -6.0,
+    -2.242,
+    8.0
+   ]
+  },
+  {
+   "name": "cột điện",
+   "min": [
+    4.3,
+    2.242,
+    0.0
+   ],
+   "max": [
+    5.8,
+    2.88,
+    8.0
+   ]
+  },
+  {
+   "name": "xe đẩy hoa quả",
+   "min": [
+    -3.373,
+    -0.41,
+    0.0
+   ],
+   "max": [
+    -1.472,
+    0.71,
+    1.02
+   ],
+   "dong": "xe_day"
+  },
+  {
+   "name": "tấm bạt xanh",
+   "min": [
+    -3.12,
+    -0.325,
+    0.592
+   ],
+   "max": [
+    -2.25,
+    0.625,
+    0.892
+   ],
+   "dong": "bat"
+  },
+  {
+   "name": "tấm kính khung gỗ",
+   "min": [
+    -3.97,
+    1.66,
+    0.0
+   ],
+   "max": [
+    -2.03,
+    1.84,
+    1.3
+   ],
+   "dong": "kinh"
+  },
+  {
+   "name": "sạp cam",
+   "min": [
+    0.33,
+    1.853,
+    0.0
+   ],
+   "max": [
+    1.67,
+    2.53,
+    0.882
+   ],
+   "dong": "sap_cam"
+  },
+  {
+   "name": "xe máy",
+   "min": [
+    -5.39,
+    -2.601,
+    0.0
+   ],
+   "max": [
+    -3.61,
+    -1.809,
+    1.237
+   ],
+   "dong": "xe_om"
+  },
+  {
+   "name": "hàng nón lá",
+   "min": [
+    2.983,
+    2.046,
+    0.0
+   ],
+   "max": [
+    4.335,
+    2.764,
+    1.62
+   ]
+  },
+  {
+   "name": "ghế nhựa thấp",
+   "min": [
+    4.559,
+    1.609,
+    0.0
+   ],
+   "max": [
+    4.941,
+    1.991,
+    0.27
+   ]
+  },
+  {
+   "name": "giá kính",
+   "min": [
+    -2.805,
+    2.14,
+    0.0
+   ],
+   "max": [
+    -1.395,
+    2.814,
+    1.8
+   ]
+  },
+  {
+   "name": "thùng xốp rau",
+   "min": [
+    -6.4,
+    2.252,
+    0.0
+   ],
+   "max": [
+    -5.701,
+    2.789,
+    0.503
+   ]
+  },
+  {
+   "name": "túi đi chợ",
+   "min": [
+    -4.178,
+    2.195,
+    0.0
+   ],
+   "max": [
+    -3.656,
+    2.655,
+    0.33
+   ]
+  },
+  {
+   "name": "ghế nhựa",
+   "min": [
+    -3.734,
+    2.366,
+    0.0
+   ],
+   "max": [
+    -3.355,
+    2.745,
+    0.36
+   ]
+  },
+  {
+   "name": "thùng nước",
+   "min": [
+    -5.516,
+    2.193,
+    0.0
+   ],
+   "max": [
+    -5.084,
+    2.507,
+    0.232
+   ]
+  },
+  {
+   "name": "xe đạp hoa",
+   "min": [
+    -1.532,
+    -2.771,
+    0.003
+   ],
+   "max": [
+    0.248,
+    -1.527,
+    1.075
+   ]
+  },
+  {
+   "name": "hàng trà đá",
+   "min": [
+    -7.36,
+    1.86,
+    0.0
+   ],
+   "max": [
+    -6.64,
+    2.34,
+    0.605
+   ]
+  },
+  {
+   "name": "ghế nhựa thấp",
+   "min": [
+    -7.776,
+    2.044,
+    0.0
+   ],
+   "max": [
+    -7.464,
+    2.356,
+    0.27
+   ]
+  },
+  {
+   "name": "ghế nhựa thấp",
+   "min": [
+    -6.605,
+    2.055,
+    0.0
+   ],
+   "max": [
+    -6.195,
+    2.465,
+    0.27
+   ]
+  },
+  {
+   "name": "ghế nhựa thấp",
+   "min": [
+    -7.371,
+    1.359,
+    0.0
+   ],
+   "max": [
+    -6.929,
+    1.801,
+    0.27
+   ]
+  },
+  {
+   "name": "ghế nhựa thấp",
+   "min": [
+    -6.852,
+    1.398,
+    0.0
+   ],
+   "max": [
+    -6.448,
+    1.802,
+    0.27
+   ]
+  },
+  {
+   "name": "thùng xốp rau",
+   "min": [
+    2.705,
+    -2.722,
+    0.0
+   ],
+   "max": [
+    3.294,
+    -2.269,
+    0.471
+   ]
+  }
+ ],
+ "movers": {
+  "xe_day": {
+   "name": "xe đẩy hoa quả",
+   "at": [
+    -2.3,
+    0.15,
+    0.0
+   ],
+   "rotz": 90
+  },
+  "bat": {
+   "name": "tấm bạt xanh",
+   "at": [
+    -2.26,
+    0.15,
+    0.592
+   ],
+   "rotz": 90
+  },
+  "kinh": {
+   "name": "tấm kính khung gỗ",
+   "at": [
+    -3.0,
+    1.75,
+    0.03
+   ],
+   "rotz": 0
+  },
+  "sap_cam": {
+   "name": "sạp cam",
+   "at": [
+    1.0,
+    2.2,
+    0.0
+   ],
+   "rotz": 0
+  },
+  "xe_om": {
+   "name": "xe máy",
+   "at": [
+    -4.5,
+    -2.15,
+    0.0
+   ],
+   "rotz": 78
+  },
+  "tau": {
+   "name": "đoàn tàu hoả",
+   "at": [
+    6.8,
+    30.0,
+    0.272
+   ],
+   "rotz": 0
+  }
+ },
+ "spots": {
+  "giua": {
+   "at": [
+    1.2,
+    -0.6
+   ],
+   "rotz": 0,
+   "note": "giữa phố chợ, đẹp nhất cho trung/cận cảnh"
+  },
+  "trai": {
+   "at": [
+    -0.75,
+    0.3
+   ],
+   "rotz": 25,
+   "note": "bên trái, nói chuyện với giua (cạnh xe đẩy)"
+  },
+  "phai": {
+   "at": [
+    3.9,
+    0.15
+   ],
+   "rotz": -25,
+   "note": "bên phải, trước sạp cam"
+  },
+  "xe_day": {
+   "at": [
+    -10.95,
+    0.45
+   ],
+   "rotz": 90,
+   "note": "đứng sau tay đẩy xe hoa quả, quay về phía đường tàu"
+  },
+  "ban_non": {
+   "at": [
+    14.25,
+    5.4
+   ],
+   "rotz": -15,
+   "sit": 0.81,
+   "note": "bà bán nón ngồi ghế nhựa thấp cạnh hàng nón"
+  },
+  "sap_cam": {
+   "at": [
+    3.0,
+    3.75
+   ],
+   "rotz": 0,
+   "note": "đứng trước sạp cam"
+  },
+  "truoc_ray": {
+   "at": [
+    13.8,
+    -0.6
+   ],
+   "rotz": 90,
+   "note": "sát đường ngang, nhìn sang đường ray"
+  },
+  "dau_doc": {
+   "at": [
+    -21.9,
+    0
+   ],
+   "rotz": 90,
+   "note": "chân dốc đê (chạy xuống từ đây)"
+  }
+ },
+ "cam": {
+  "x": [
+   -23.25,
+   23.25
+  ],
+  "y": [
+   -8.55,
+   6.45
+  ],
+  "z": [
+   0.6,
+   15.0
+  ],
+  "note": "ngoài trời: máy quay ở trong lòng ngõ"
+ },
+ "goc": [
+  [
+   "len_doc",
+   [
+    5.2,
+    -1.5,
+    1.5
+   ],
+   [
+    -4.0,
+    0.6,
+    2.0
+   ],
+   24
+  ],
+  [
+   "ve_duong_tau",
+   [
+    -4.6,
+    -1.3,
+    1.5
+   ],
+   [
+    4.0,
+    0.3,
+    1.1
+   ],
+   24
+  ],
+  [
+   "xe_day",
+   [
+    -0.7,
+    -1.7,
+    1.3
+   ],
+   [
+    -2.4,
+    0.3,
+    0.8
+   ],
+   28
+  ],
+  [
+   "hang_non",
+   [
+    2.3,
+    -0.9,
+    1.4
+   ],
+   [
+    3.9,
+    2.2,
+    0.9
+   ],
+   28
+  ],
+  [
+   "duong_ray",
+   [
+    4.0,
+    -0.9,
+    1.5
+   ],
+   [
+    7.4,
+    0.5,
+    0.2
+   ],
+   24
+  ],
+  [
+   "tau_duong_ngang",
+   [
+    0.6,
+    -2.3,
+    1.7
+   ],
+   [
+    6.8,
+    0.4,
+    1.9
+   ],
+   20,
+   {
+    "tau": {
+     "at": [
+      6.8,
+      -9.0,
+      0.272
+     ],
+     "rotz": 0
+    }
+   }
+  ],
+  [
+   "bat_mo",
+   [
+    -1.3,
+    -1.1,
+    1.5
+   ],
+   [
+    -2.5,
+    0.2,
+    0.65
+   ],
+   30,
+   {
+    "bat": {
+     "at": [
+      -2.26,
+      0.15,
+      0.592
+     ],
+     "rotz": 270
+    }
+   }
+  ],
+  [
+   "tuong_hoi",
+   [
+    4.4,
+    -1.2,
+    1.6
+   ],
+   [
+    5.4,
+    4.7,
+    2.6
+   ],
+   24
+  ]
+ ]
+}

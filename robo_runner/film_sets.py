@@ -11,6 +11,7 @@ Nguồn (vào git): remotion/film/sets/<tên>/{canh.py, set.json}. Dữ liệu n
 remotion/film/data/<tên>/. Máy mới, hoặc đổi đồ đạc/đèn trong canh.py → chạy lại build (vài phút, cần GPU).
 """
 import ast
+import array
 import hashlib
 import json
 import os
@@ -86,6 +87,19 @@ def _vai(root: Path) -> list[str]:
             "- Use one only when the script or the user asks for that character. Ordinary people stay `<Actor>`. At most 2 custom characters in one shot (each is ~1.4 million vertices)."]
 
 
+def _co(root: Path, name: str, k: str, m: dict, u: float) -> str:
+    """Kích thước một món đồ cử động quanh trục của nó (đọc từ lưới đã nướng), để đạo diễn chừa đủ khoảng trống."""
+    try:
+        a = array.array("f", (root / "data" / name / f"dong_{k}.v.bin").read_bytes())
+    except (OSError, ValueError):
+        return ""
+    if len(a) < 12:
+        return ""
+    (x0, x1), (y0, y1), (_, z1) = ((min(a[i::12]) * u, max(a[i::12]) * u) for i in range(3))
+    px, py = m["at"][0] * u, m["at"][1] * u
+    return f", as parked it reaches x {x0 - px:+.1f}…{x1 - px:+.1f}, y {y0 - py:+.1f}…{y1 - py:+.1f} from the pivot, top z {z1:.1f}"
+
+
 def catalogue(root: Path = ROOT) -> list[str]:
     """Đoạn API3D.md: các bối cảnh nướng sẵn dùng được trên máy này, toạ độ theo đơn vị robo (kiểu Blender)."""
     out = ["## Baked film sets (use with <FilmSet name=\"…\" />)"]
@@ -103,7 +117,9 @@ def catalogue(root: Path = ROOT) -> list[str]:
             for s in c["solids"]))
         if c.get("movers"):
             out.append(f"- Furniture that can MOVE (everything else is fixed): " + "; ".join(
-                f"{k} = {m['name']}, pivot at [{m['at'][0] * u:.2f}, {m['at'][1] * u:.2f}], normally faces rotz {m['rotz']:g}" for k, m in c["movers"].items()))
+                f"{k} = {m['name']}, pivot at [{m['at'][0] * u:.2f}, {m['at'][1] * u:.2f}], normally faces rotz {m['rotz']:g}{_co(root, n, k, m, u)}" for k, m in c["movers"].items()))
+            out.append("  Before you write a path for one of them add these sizes to its pivot: two movers, or a mover and a person, that pass or stop next to each "
+                       "other need a real gap between their EDGES (a train is much wider than its rails).")
             k = next(iter(c["movers"]))
             out.append(f"  Turn or slide it with `<FilmSet name=\"{n}\" keyAt={{…}} move={{{{ {k}: {{ rotz: deg }} }}}} />` (rotz is absolute and means the same as an "
                        "actor's rotz; `at: [x, y]` and `z` move it, `lean` / `pitch` in degrees tip it over sideways / forwards). Someone sitting in it: give the SAME number to the furniture and to the actor "

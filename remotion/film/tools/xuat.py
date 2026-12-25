@@ -41,6 +41,7 @@ T0 = time.time()
 TEX = {"san": (8192, 4864), "do": (8192, 8192)}  # cỡ texture; sàn theo tỉ lệ dài:rộng ~ 1.7
 LM = {"san": (2048, 1216), "do": (4096, 4096)}
 TEX_DONG = (2048, 2048)  # mỗi đồ cử động một bộ texture riêng
+TEX_DONG_TO = (4096, 4096)  # đồ cử động to (đoàn tàu, xe tải: hơn 60 m2 mặt)
 LUT = 48
 
 
@@ -72,7 +73,10 @@ def mat_row(m):
         e = next(n for n in m.node_tree.nodes if n.type == "EMISSION")
         c, s = e.inputs[0].default_value, e.inputs[1].default_value
         return [c[0] * s, c[1] * s, c[2] * s, 0]
-    return [b.inputs[k].default_value for k in ("Metallic", "Coat Weight", "Subsurface Weight", "IOR")]
+    r = [b.inputs[k].default_value for k in ("Metallic", "Coat Weight", "Subsurface Weight", "IOR")]
+    if (trong := b.inputs["Transmission Weight"].default_value) > .05:  # kính: số âm = độ trong (đồ cử động vẽ nhìn xuyên được)
+        r[2] = -min(trong, .95)
+    return r
 
 
 # ---------- lưới ----------
@@ -198,6 +202,19 @@ def view_points():
     return np.stack(np.meshgrid(*ax, indexing="ij"), -1).reshape(-1, 3)
 
 
+def quanh_do(o):
+    """Điểm nhìn cho đồ cử động dựng ở chỗ khuất ngoài vùng máy quay (đoàn tàu chờ sau dãy nhà): vòng quanh món đồ, cách 2 m, vì lúc quay nó sẽ chạy
+    tới gần máy. Đồ đã nằm trong vùng quay thì trả None (đo từ vùng máy quay như đồ thường)."""
+    bb = np.array([v.co[:] for v in o.data.vertices])
+    lo, hi, v = bb.min(0), bb.max(0), CFG["view"]
+    if all(lo[i] < v["max"][i] + 1.5 and hi[i] > v["min"][i] - 1.5 for i in (0, 1)):
+        return None
+    (a, b), (c, d) = ((lo[i] - 2, hi[i] + 2) for i in (0, 1))
+    xs, ys = (np.linspace(p, q, max(2, int((q - p) / 3) + 1)) for p, q in ((a, b), (c, d)))
+    vong = [(x, y) for x in xs for y in (c, d)] + [(x, y) for y in ys[1:-1] for x in (a, b)]
+    return np.array([(x, y, z) for x, y in vong for z in (lo[2] + 1.2, hi[2] + 1.0)], np.float32)
+
+
 def uv_floor(o):
     uv = o.data.uv_layers.new(name="atlas")
     bb = np.array([v.co[:] for v in o.data.vertices])
@@ -207,7 +224,7 @@ def uv_floor(o):
         uv.data[l.index].uv = ((c.x - lo[0]) / (hi[0] - lo[0]), (c.y - lo[1]) / (hi[1] - lo[1]))
 
 
-def uv_atlas(o):
+def uv_atlas(o, nhin=None):
     """Trải UV cả đồ đạc vào một atlas; mật độ điểm ảnh theo khoảng cách tới vùng máy quay (CFG.view), mặt khuất rất thấp."""
     me = o.data
     uv = me.uv_layers.new(name="atlas")
@@ -240,7 +257,7 @@ def uv_atlas(o):
     # cự ly gần nhất tới một điểm nhìn THẤY được mặt đó (dò tia: sau tường, trong gầm, sau lưng đồ đạc = khuất)
     bvh = BVHTree.FromPolygons([v.co[:] for v in me.vertices], [p.vertices[:] for p in me.polygons])
     near = np.full(len(pts), np.inf)
-    for c in view_points():
+    for c in view_points() if nhin is None else nhin:
         d = c - pts
         dist = np.linalg.norm(d, axis=1)
         cand = np.nonzero(((d * nor[own]).sum(1) > 0) & (dist < near * 0.8))[0]  # chỉ dò khi gần hơn hẳn điểm đã có
@@ -304,7 +321,7 @@ def uv_atlas(o):
     o.data.uv_layers["atlas"].data.foreach_get("uv", q)
     ua = uv_area(q.reshape(-1, 2))
     big = (w > 0.9) & (ar > 1e-4)
-    log("xếp UV: lấp", round(float(ua.sum()), 3), "| điểm ảnh/m ở cự ly 2 m:", round(float(np.median(np.sqrt(ua[big] / ar[big]) / w[big])) * TEX["do"][0]))
+    log("xếp UV: lấp", round(float(ua.sum()), 3), "| điểm ảnh/m ở cự ly 2 m:", round(float(np.median(np.sqrt(ua[big] / ar[big]) / w[big])) * TEX["do"][0]) if big.any() else "không mặt nào ở gần")
 
 
 # ---------- các bước ----------
@@ -328,7 +345,7 @@ def hinh():
             continue
         if g == "do" or g.startswith("dong_"):
             fix_flipped(o)
-            uv_atlas(o)
+            uv_atlas(o, quanh_do(o) if g != "do" else None)
         elif g == "san":
             uv_floor(o)
         if g != "em":
@@ -444,7 +461,7 @@ def tex():
     only(["TINH_" + g for g in ds])
     for g in ds:
         o = bpy.data.objects["TINH_" + g]
-        z = TEX.get(g, TEX_DONG)
+        z = TEX.get(g) or (TEX_DONG_TO if sum(p.area for p in o.data.polygons) > 60 else TEX_DONG)
         nrm, rough, colr = new_image(g + "_n", z), new_image(g + "_r", z), new_image(g + "_c", z, "sRGB")
         bake(o, nrm, "NORMAL", 4, normal_space="TANGENT")
         bake(o, rough, "ROUGHNESS", 4)

@@ -206,6 +206,22 @@ def goc_mac_dinh():
     return g + [tuple(q) for q in CFG.get("goc", [])]
 
 
+def doi_dong(doi):
+    """Dời đồ cử động (dong / movers) cho MỘT góc xem: doi = {mã: {"at": (x, y, z) mét, "rotz": độ}}; món không nêu thì về chỗ cũ."""
+    for ma, m in CFG.get("movers", {}).items():
+        q = doi.get(ma, {})
+        dat = lambda at, r: Matrix.Translation(at) @ Matrix.Rotation(math.radians(r), 4, "Z")  # noqa: E731
+        moi = dat(q.get("at", m["at"]), q.get("rotz", m["rotz"])) @ dat(m["at"], m["rotz"]).inverted()
+        for o in COL.objects:
+            if o.get("dong") == ma:
+                if o.name not in GOC_CU:
+                    GOC_CU[o.name] = o.matrix_world.copy()
+                o.matrix_world = moi @ GOC_CU[o.name]
+    if la := [k for k in doi if k not in CFG.get("movers", {})]:
+        loi(f"góc xem dời món {la} nhưng không có dong() nào tên đó")
+    bpy.context.view_layer.update()
+
+
 def do_sang(fn, ten):
     im = bpy.data.images.load(fn, check_existing=False)
     a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
@@ -244,7 +260,8 @@ chon = [] if CHON == "all" else CHON.split(",")
 if chon and (la := [c for c in chon if c not in {g[0] for g in ds}]):
     loi(f"không có góc {la}; có: {', '.join(g[0] for g in ds)}")
 anh = []
-for ten, mat, nhin, lens in ds:
+GOC_CU = {}
+for ten, mat, nhin, lens, *doi in ds:
     if chon and ten not in chon:
         continue
     t = time.time()
@@ -253,6 +270,9 @@ for ten, mat, nhin, lens in ds:
         if o.name.startswith("NGUOI"):
             c = CFG["spots"][o["cho"]]["at"]
             o.hide_render = o["cho"] not in hien or math.dist((c[0] / 3, c[1] / 3), mat[:2]) < 1.3
+    if CFG.get("movers"):
+        doi_dong(doi[0] if doi else {})
+        DG = bpy.context.evaluated_depsgraph_get()
     huong = (V(nhin) - V(mat)).normalized()
     if (q := SC.ray_cast(DG, V(mat), huong, distance=.45))[0] and not q[4].name.startswith("NGUOI"):
         loi(f"góc {ten}: máy quay bị \"{q[4].name}\" chắn sát ống kính", False)

@@ -30,7 +30,7 @@ EFFORT_VAR = '--effort "${AGENT_EFFORT:-high}"'
 
 RUNNER_TEMPLATE = Path(__file__).resolve().parent / "templates" / "run_agent.sh"
 # có trong run_agent.sh bản mới (effort + Kiro qua bộ theo dõi lỗi + model dự phòng Gemini chạy bằng agy)
-RUNNER_MARK = "AGENT_SKILLS"
+RUNNER_MARK = "AGENT_KIRO_LIMIT"
 # sha256 (LF) của các bản run_agent.sh cũ do runner ghi (d81ebd4, add280a, bản KIRO_WATCH dự phòng qua CLIProxy):
 # được thay bằng bản mới
 OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e",
@@ -39,7 +39,11 @@ OLD_RUNNERS = {"6a8d16b7c350ab942727dfdf8c6808a1d5eaa65fd5166a97fae5b130dbdc653e
                "d2686e110cd7f1882c5c053d73ac436ed19f6e41b58a97bc468df3795937f8ae",  # bản AGY_FALLBACK (32345cb)
                "e04640fb2cd1495edcaae49e9d719d8954f4f9f898f4214260b7e5ab2a462910",  # bản NODE_ALLOW (agy setting "permission" cũ)
                "8d1325844d43adb1586268f64bea9f3bffd6829a49ef246f1418e49b64c1728b",  # bản AGY_PERMISSIONS (luật lệnh hẹp)
-               "f545317c5dc858defdb412b137b0988fc438f8673a2400934b45aedbc8b81d1f"}  # bản AGY_CMD_ALL (chưa có skill)
+               "f545317c5dc858defdb412b137b0988fc438f8673a2400934b45aedbc8b81d1f",  # bản AGY_CMD_ALL (chưa có skill)
+               "53ea15609e3ebf6820c4498880908a9a8f49ca224c4ec609fd223a8d47698397"}  # bản AGENT_SKILLS (Kiro chạy không giới hạn giờ)
+# phút tối đa cho một lần chạy qua cliproxy (Kiro); quá thì dừng, lần sau làm tiếp bằng Gemini qua agy. Agent cảnh: "" (tên A, B, …)
+KIRO_LIMIT = {"WRITER": 15, "SETS": 75, "DIRECTOR": 35, "SOUND": 30, "PUBLISHER": 15, "": 45}
+USE_AGY = "dung_agy"  # file agents/dung_agy có mặt: mọi agent của video này chạy thẳng bằng agy
 TEMPLATE_PROJECT = os.getenv("ROBO_TEMPLATE", "khong_trong_luc")  # = scaffold.TEMPLATE (không import để tránh vòng)
 PROTECTED = {"demo", "mua_dua", "khong_trong_luc", TEMPLATE_PROJECT}
 
@@ -203,7 +207,12 @@ def brief(project: str, name: str) -> dict:
 def _agent_line(job: Job, line: str) -> None:
     if m := MODEL_LINE_RE.match(line.strip()):
         job.params["model"] = m.group(1)
-        job.message = f"Kiro lỗi → chuyển sang {m.group(1)}"
+        why = ("Chạy bằng" if job.params.get("start_fallback") else "cliproxy quá giờ → chuyển sang" if job.params.get("slow") else
+               "Kiro lỗi → chuyển sang")
+        job.message = f"{why} {m.group(1)}"
+    elif line.strip() == "kiro: slow":
+        job.params["slow"] = True
+        modelfwd.mark_slow()
     elif m := TRY_RE.match(line):
         n, res = int(m.group(1)), m.group(2)
         job.done = n
@@ -220,6 +229,7 @@ def _agent_end(job: Job) -> None:
     d = project_dir(job.project) / "agents"
     r = _result(d, job.params["name"])
     if job.status == "error" and r and r.get("problem"):
+        job.params["agy_out"] = modelfwd.note_agy(r["problem"]["label"])
         job.message = f"Lỗi: {r['problem']['label']}"
     elif job.status == "done":
         job.message = f"Xong sau {job.done} lần chạy" if job.done else "Xong"
@@ -272,7 +282,9 @@ def start_agent(project: str, name: str, tries: int, after=None, effort: str | N
         env = {"AGENT_EFFORT": effort} if effort else {}
         if read:  # Gemini (agy) chạy ngầm chỉ đọc được trong project: mở thêm quyền CHỈ ĐỌC cho các chỗ brief bắt đọc
             env["AGENT_AGY_ALLOW"] = ",".join(f"read_file({Path(p).as_posix()})" for p in read)
-        if modelfwd.kiro_down():  # Kiro vừa sập: khởi động thẳng bằng model dự phòng thay vì chờ lỗi lại
+        agy_out = modelfwd.agy_out()  # agy hết hạn mức: chạy qua cliproxy, không giới hạn giờ (không có ai làm thay)
+        env["AGENT_KIRO_LIMIT"] = "0" if agy_out else str(60 * KIRO_LIMIT.get(name, KIRO_LIMIT[""]))
+        if not agy_out and (modelfwd.kiro_down() or (ad / USE_AGY).exists()):  # Kiro vừa sập / quá chậm: khởi động thẳng bằng model dự phòng thay vì chờ lại
             env["AGENT_START_FALLBACK"] = "1"
             job.params["start_fallback"] = True
         return jobs._start(job, cmd, d, _agent_line, env=env or None)

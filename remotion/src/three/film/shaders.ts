@@ -57,7 +57,15 @@ void main(){int k=int(pid+.5);vec4 a=part(k,0),b=part(k,1),c=part(k,2);
   vO=position*vec3(length(u),length(v),length(w));vUv=uv2;vTint=tint;vK=k;int f=int(part(k,4).w+.5);
   if((uCast==1&&(f&F_NOSHADOW)!=0)||(uCast==2&&(f&(F_NOSHADOW|F_BIG))!=0)){gl_Position=vec4(0.,0.,-2.,1.);return;}
   gl_Position=uVP*(uRef*vec4(vP,1.));}`;
-export const FS_SHADOW = `out vec4 o;void main(){o=vec4(1.);}`;
+export const FS_SHADOW = `
+#ifdef MOVE
+in vec4 vMat;
+#endif
+out vec4 o;void main(){
+#ifdef MOVE
+  if(vMat.z<0.)discard; // kính trong: không đổ bóng
+#endif
+  o=vec4(1.);}`;
 
 export const FS_MAIN = /* glsl */ `
 in vec3 vP,vN;in vec2 vUv;
@@ -145,6 +153,9 @@ void main(){
   if(uHasSet)ind=bounce(P,N);
   else ind=mix(uGnd,uSky,N.z*.5+.5)+uFillC[0]*max(dot(N,uFillD[0]),0.)+uFillC[1]*max(dot(N,uFillD[1]),0.);
 #else
+#ifdef MOVE
+  if(vMat.z<0.&&r0.w>mix(1.+vMat.z,1.,F1(max(dot(N,V),0.))))discard; // kính trong (xuat.py ghi -độ trong): thưa lượt vẽ, nhìn xiên thì phản chiếu rõ hơn
+#endif
   vec3 Ns=N;
   alb=texture(tCol,vUv).rgb;vec3 nr=texture(tNR,vUv).rgb;rough=nr.b;metal=vMat.x;coat=vMat.y;crough=.03;f0=pow((vMat.w-1.)/(vMat.w+1.),2.);
 #ifndef MOVE
