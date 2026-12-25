@@ -243,8 +243,9 @@ export const filmCam = (set: string, people: FilmPerson[], o: { from?: number; s
   return best.cam;
 };
 
-/** Chỗ mới của một đồ cử động: rotz tuyệt đối (độ, cùng nghĩa với rotz của Actor), at = trục ở đâu (Blender x, y), z = nâng lên. */
-export type FilmMove = { rotz?: number; at?: [number, number]; z?: number };
+/** Chỗ mới của một đồ cử động: rotz tuyệt đối (độ, cùng nghĩa với rotz của Actor), at = trục ở đâu (Blender x, y), z = nâng lên.
+ *  lean = ngã nghiêng sang bên quanh chân món đồ (độ; > 0 = về phía tay trái của món đồ, xe máy nằm đất chừng 64); pitch = chúi tới (> 0) / bật ngửa (< 0). */
+export type FilmMove = { rotz?: number; at?: [number, number]; z?: number; lean?: number; pitch?: number };
 
 const invisible = new THREE.MeshBasicMaterial();
 /** Bối cảnh nướng sẵn: trọn căn phòng có vân bề mặt, nắng, ánh sáng dội, tia nắng, hơi nước. Mỗi shot đặt ĐÚNG MỘT, không
@@ -260,7 +261,10 @@ export const FilmSet = ({ name, keyAt, move }: { name: string; keyAt?: [number, 
     const v = move?.[k] ?? {};
     const to = [v.at ? v.at[0] / c.unit : m.at[0], v.at ? v.at[1] / c.unit : m.at[1], m.at[2] + (v.z ?? 0) / c.unit];
     M[k] = new THREE.Matrix4().makeTranslation(to[0], to[1], to[2])
-      .multiply(new THREE.Matrix4().makeRotationZ((((v.rotz ?? m.rotz) - m.rotz) * Math.PI) / 180))
+      .multiply(new THREE.Matrix4().makeRotationZ(((v.rotz ?? m.rotz) * Math.PI) / 180))
+      .multiply(new THREE.Matrix4().makeRotationY(((v.lean ?? 0) * Math.PI) / 180))
+      .multiply(new THREE.Matrix4().makeRotationX(((v.pitch ?? 0) * Math.PI) / 180))
+      .multiply(new THREE.Matrix4().makeRotationZ((-m.rotz * Math.PI) / 180))
       .multiply(new THREE.Matrix4().makeTranslation(-m.at[0], -m.at[1], -m.at[2]));
   }
   // hộp vô hình theo hình thật của từng món: chỉ bước kiểm chồng hình đọc, quay thật thì khỏi dựng

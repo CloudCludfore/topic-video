@@ -959,6 +959,7 @@ def _run_sets(project: str, s: dict) -> None:
     out = d / "agents" / "samples"
     out.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(TEMPLATES / "film_canh" / "canh_mau.py", out / "canh_mau.py")
+    shutil.copyfile(film_sets.ROOT / "sets" / "ngo_pho_sang_som" / "canh.py", out / "canh_mau_ngoai.py")
     for f in sorted((film_sets.ROOT / "mau").glob("*.jpg")):
         shutil.copyfile(f, out / f.name)
     film_kho.anh_danh_muc(out / "kho_do.jpg")
@@ -1659,9 +1660,20 @@ def _clear_qc_notes(d: Path, names) -> None:
             _write_text(bf, re.sub(re.escape(QC_BEGIN) + r".*?" + re.escape(QC_END) + r"\n?", "", text, flags=re.S))
 
 
+USER_ASK = "THE USER WATCHED THIS SHOT AND ASKS (do exactly this, also when it changes acting, staging, props or camera; story and timing stay): "
+
+
+def _user_notes(project: str) -> dict[str, str]:
+    """{shot: ý user} từ tab Chấm hình: shot chấm Lỗi, hoặc có ghi chú mà chưa chấm Được."""
+    return {k: v.get("note") or "chấm Lỗi, không ghi lý do: xem lại kỹ hình test rồi tự sửa chỗ kém nhất"
+            for k, v in studio.state(project)["review"].items() if v.get("ok") is False or v.get("ok") is None and v.get("note")}
+
+
 def _to_fix(project: str, s: dict) -> dict[str, list[str]]:
-    """{shot: lỗi} phải giao agent sửa: lỗi QC nặng + shot dựng lỗi (sai kiểu, sai thuộc tính, ném lỗi lúc chạy)."""
+    """{shot: lỗi} phải giao agent sửa: ghi chú của user ở tab Chấm hình + lỗi QC nặng + shot dựng lỗi (sai kiểu, sai thuộc tính, ném lỗi lúc chạy)."""
     out = {k: list(v) for k, v in ((s.get("qc") or {}).get("shots") or {}).items()}
+    for k, v in _user_notes(project).items():
+        out.setdefault(k, []).insert(0, USER_ASK + " ".join(v.split()))
     if bad := s.get("test_failed"):
         st = load_test_status(project)
         for x in bad:
@@ -1672,7 +1684,7 @@ def _to_fix(project: str, s: dict) -> dict[str, list[str]]:
 
 def _qc_fix(project: str, s: dict) -> bool:
     """Giao lại agent cảnh của các shot dựng lỗi hoặc có lỗi QC nặng một vòng sửa. False nếu không có gì để giao."""
-    heavy = _to_fix(project, s)
+    heavy, noted = _to_fix(project, s), _user_notes(project)
     sc = s.get("scenes") or {}
     by_agent = {name: [x for x in a["shots"] if x in heavy] for name, a in (sc.get("agents") or {}).items()}
     by_agent = {k: v for k, v in by_agent.items() if v}
@@ -1683,6 +1695,9 @@ def _qc_fix(project: str, s: dict) -> bool:
     for name, shots in by_agent.items():
         _write_qc_note(d, name, _qc_brief_note(rnd, {x: heavy[x] for x in shots}))
         sc["agents"][name].update(status="pending", qc_fix=True, note=f"QC vòng {rnd}: sửa lỗi nặng ở {', '.join(shots)}")
+        for x in shots:  # đã giao: shot sẽ có hình mới, user chấm lại từ đầu
+            if x in noted:
+                studio.review(project, x, None, "")
     s["qc_rounds"] = rnd
     _reset_from(s, "scenes")
     _launch(project, s, "scenes")
@@ -1693,12 +1708,12 @@ def _qc_fix(project: str, s: dict) -> bool:
 
 
 def qc_fix(project: str) -> dict:
-    """Nút "Giao agent sửa lỗi QC" ở cổng duyệt hình (dùng tay, không giới hạn số vòng)."""
+    """Nút "Giao agent sửa" ở cổng duyệt hình: ghi chú của user + lỗi QC nặng (dùng tay, không giới hạn số vòng)."""
     with _LOCK:
         s = _load(project)
         s = _require(_reconcile(project, s) if s else None, "approve_shots", ("waiting",))
         if not _to_fix(project, s):
-            raise ProjectError("Không có shot dựng lỗi hay lỗi QC nặng nào để giao sửa")
+            raise ProjectError("Không có ghi chú, shot dựng lỗi hay lỗi QC nặng nào để giao sửa")
         if not _qc_fix(project, s):
             raise ProjectError("Không tìm thấy agent cảnh của các shot lỗi (chạy lại agent ở tab Agent)")
     return view(project)
@@ -1759,6 +1774,15 @@ def _full_end(project: str, s: dict, job: Job) -> None:
     _advance(project, s, "sound")
 
 
+SOUND_REDO = """## THIS IS A NEW ROUND — do this, the task is NOT finished yet
+audio/make_audio.py exists from an earlier round, but the shots were changed and rendered again after it was written.
+Keep its music and helpers. Go through the SFX part shot by shot, compare every cue with the shot as it is now, move / remove
+the cues that no longer match and add cues for the new moves (falls, kicks, collisions, things that fly or break). You MUST
+save audio/make_audio.py again in this round (also add the line `# round: re-timed` at its top) and run it.
+
+"""
+
+
 def _run_sound(project: str, s: dict) -> None:
     d = project_dir(project)
     dur = duration(d)
@@ -1772,7 +1796,12 @@ def _run_sound(project: str, s: dict) -> None:
         (d / "agents" / "samples").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, d / "agents" / "samples" / "make_audio.py")
     (d / "audio").mkdir(exist_ok=True)
-    _brief(project, "sound.md", name=SOUND, seconds=f"{dur:g}",
+    redo = ""
+    if (d / "audio" / "make_audio.py").is_file():  # render lại sau khi sửa shot: agent hay tưởng việc cũ đã xong rồi dừng
+        redo = SOUND_REDO
+        with open(d / "agents" / f"progress_{SOUND}.md", "a", encoding="utf-8") as f:
+            f.write("\n- NEW ROUND: the shots were changed and rendered again; everything above is about the old picture. Re-time the SFX now.\n")
+    _brief(project, "sound.md", name=SOUND, seconds=f"{dur:g}", redo=redo,
            python=str(audio.PYTHON).replace("\\", "/"))
     job = _agent(project, SOUND, SOUND_TRIES, _on(project, "sound", _sound_end))
     _set(s, "sound", "running", job=job.id)

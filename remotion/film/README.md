@@ -6,6 +6,7 @@ Blender dựng căn phòng một lần, nướng vân bề mặt và ánh sáng 
   `nguon.txt` (nếu có): project đã dựng bối cảnh này; chỉ project đó được ghi đè.
 - `tools/bo_do.py`: bộ đồ nghề dựng phòng (vật liệu, tường/cửa, ánh sáng, `xong()` tự tính `set.json`).
   `tools/ha_noi.py`: đồ đạc nhà Hà Nội ngày nay (salon gỗ, quạt cây, bàn thờ, xe máy, chuồng cọp…).
+  `tools/ngo_pho.py`: phố và ngõ ngoài trời (nhà ống có mặt tiền, cửa hàng mở, mái bạt, biển hiệu, cột điện, cây, hàng rong).
 - `tools/xem.py`: dựng thử + kiểm lỗi tự động + ảnh nháp. `tools/xuat.py`: gộp lưới, trải UV, nướng. Không gọi tay.
 - `tools/khan.py`: mô phỏng vải khăn choàng cắt tóc trên người khối ngồi ghế thật của kho; kết quả ở `mac/khan_cat_toc/` (nhỏ, nằm trong git).
 - `mau/`: ảnh căn bếp, mốc chất lượng để agent so.
@@ -29,7 +30,9 @@ Làm tay:
 2. `python robo_runner/film_sets.py xem remotion/film/sets/<tên mới>` (~40 s): sửa hết dòng "! LỖI", xem `xem/sheet.jpg`.
 3. `python -m robo_runner.film_sets build <tên mới>`, rồi render thử một shot có `<FilmSet name="<tên mới>" />`.
 
-Giới hạn: chỉ phòng trong nhà; tối đa 5 đèn lớn; không có kính trong suốt, ảnh tự phát sáng; sàn là một mặt phẳng.
+**Ngoài trời**: `ngoai_troi(...)` thay cho `phong(...)`, `nang(None, huong=...)`, tự quây kín bốn phía bằng `nha_ong(...)`; mẫu là `sets/ngo_pho_sang_som`.
+
+Giới hạn: tối đa 5 đèn lớn; không có kính trong suốt, ảnh tự phát sáng; sàn là một mặt phẳng.
 Trong `set.json`: `bounds`, `solids`, đèn, `probes` tính bằng mét; `cam` và `spots` tính bằng đơn vị robo (= mét × 3).
 
 Bối cảnh nướng xong tự xuất hiện trong `agents/API3D.md` của project mới; không phải sửa code.
@@ -38,6 +41,7 @@ Bối cảnh nướng xong tự xuất hiện trong `agents/API3D.md` của proj
 Mặc định mọi đồ đứng yên vì đã nướng chung một lưới. Món kịch bản cần xoay/dời (ghế cắt tóc, ghế văn phòng) thì trong `canh.py`
 bọc lệnh dựng: `with dong("ghe"): ghe_cat_toc(...)`. Bước nướng tách nó ra file riêng (`dong_ghe.*`), không để lại bóng của nó trên sàn;
 bóng và ánh sáng dội lên món đó tính lúc render. Trong shot: `<FilmSet name="…" move={{ ghe: { rotz: deg } }} />`, người ngồi dùng cùng `rotz={deg}`.
+Đồ cử động còn đổ được: `lean` (ngã sang bên) và `pitch` (chúi tới), vd. xe máy đổ dây chuyền trong cảnh rượt đuổi.
 
 Bước `hop` (vài giây, không cần GPU) chia hình thật của từng món thành nhiều hộp nhỏ trong `hop.json`, để bước kiểm chồng hình biết
 chỗ ngồi là khoảng trống. Bối cảnh nướng từ trước chỉ cần chạy thêm `build <tên> hop`.

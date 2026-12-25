@@ -1132,18 +1132,20 @@
 
   function approveShotsView(p) {
     const sh = p.sheet;
+    const noted = Object.entries(st.info.studio?.review || {}).filter(([, v]) => v.ok === false || (v.ok == null && v.note)).map(([k]) => k).sort();
+    const heavy = Object.keys(p.qc?.shots || {});
     return el("section", { class: "flow-gate" },
       el("h4", {}, "Duyệt hình"),
-      el("p", { class: "hint" }, "Xem contact sheet, chấm từng shot ở tab Chấm hình (sửa shot lỗi bằng agent hoặc tay rồi test lại). ",
+      el("p", { class: "hint" }, "Xem contact sheet, chấm từng shot ở tab Chấm hình. Shot chưa ưng: ghi rõ muốn sửa gì ở đó rồi bấm Giao agent sửa. ",
         "Shot còn chấm \"Lỗi\" thì không duyệt được."),
       sh ? el("img", { class: "flow-sheet", src: `${API}/file/state/${st.project}/sheet.jpg?t=${sh.mtime}`,
         alt: `Contact sheet ${sh.count} shot` }) : null,
       qcView(p.qc),
       el("div", { class: "actions" },
         gotoTab("shots", "Đến tab Chấm hình"),
-        p.qc?.shots && Object.keys(p.qc.shots).length ? el("button", { type: "button", class: "secondary", on: { click: () => flowAction("qc_fix",
-          "Giao lại agent cảnh của các shot có lỗi QC nặng để sửa (shot giữ nguyên chuyện, chỉ sửa vị trí/camera)? Sau đó runner render test và QC lại.") } },
-          "Giao agent sửa lỗi QC") : null,
+        noted.length || heavy.length ? el("button", { type: "button", class: "secondary", on: { click: () => flowAction("qc_fix",
+          `Giao lại agent cảnh để sửa${noted.length ? ` theo ghi chú của bạn ở ${noted.join(", ")}` : ""}${heavy.length ? `${noted.length ? " và" : ""} lỗi QC nặng ở ${heavy.sort().join(", ")}` : ""}? Sau đó runner render test và QC lại.`) } },
+          noted.length ? `Giao agent sửa theo ghi chú (${noted.length} shot)` : "Giao agent sửa lỗi QC") : null,
         el("button", { type: "button", on: { click: () => flowAction("approve_shots",
           "Duyệt hình cho toàn bộ shot hiện tại? Sửa shot/shotlist/lib.py/build2.py sau đó sẽ mất duyệt.") } }, "Duyệt hình")));
   }

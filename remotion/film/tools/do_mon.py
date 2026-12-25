@@ -20,9 +20,11 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 import bo_do  # noqa: E402
 import chung  # noqa: E402
 import ha_noi  # noqa: E402
+import ngo_pho  # noqa: E402
 
 bo_do.bat_dau("DO_MON", seed=3)
 ha_noi.vat_lieu()
+ngo_pho.vat_lieu_pho()
 SC, COL = bpy.context.scene, bo_do.COL
 chung.settings(24)
 SC.render.resolution_x = SC.render.resolution_y = 288
@@ -51,6 +53,8 @@ SC.camera = cam
 def tai(py, ham):
     if py.endswith("ha_noi.py"):
         return getattr(ha_noi, ham), {}
+    if py.endswith("ngo_pho.py"):
+        return getattr(ngo_pho, ham), {}
     if py.endswith("bo_do.py"):
         return getattr(bo_do, ham), {}
     sp = importlib.util.spec_from_file_location("mon_" + ham, py)

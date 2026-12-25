@@ -40,6 +40,16 @@ export default {
   jump {height}. Gestures: wave, cheer, point, pointUp, raiseHand, shrug, facepalm, think, clap, nod, headShake,
   laugh, jolt (startled jump-back), cry, present, crossArms, handsOnHead, scared, sad, proud, bow, dance, stomp
   (side: "L" for the left hand). Hold any POSES entry with { do: "pose", pose: "armsUp" } or your own Pose.
+- **Action moves** (stack them on top of a `run`/`walk`: the legs keep running while body, arms and head act): stumble (trips, arms grab for balance),
+  flail (loses balance, arms windmill), dodge (leans hard aside), duck (crouches, arms over the head), lookBack (over the shoulder while fleeing), reach (lunges, hand out to
+  grab), shakeFist (angry, chasing a debt), shove (pushes with both hands), kick (draws the knee in, kicks straight), dizzy (sways after a spin), fallDown (lands on the
+  bottom), jumpScare, panic, shiver, hooray; side "L" mirrors them. `{ do: "leap", from, to, height }` jumps over an obstacle during a run (0.7–0.8 s, height
+  1–1.5 × the obstacle): start it before the obstacle and check from the run path that the landing is behind it.
+  `<Ga t={t} at={[-13, 0]} rotz={90} act={[{ do: "run", from: 5, to: 8.4, path: [[-13, 0], [16, 0]] }, { do: "lookBack", from: 5.3, to: 6.1 },`
+  `  { do: "leap", from: 6.1, to: 6.9, height: 4 }, { do: "stumble", from: 7.2, to: 8 }]} />`
+  A run that is already going when the shot starts has `from` before the shot and `to` after its end (otherwise the person starts and stops inside the shot).
+- An action shot: two or more people act on each other, bystanders react 0.1–0.3 s after the event, and something in the place moves because of them.
+  Flying things follow a throw: position = p0 + v·d − ½·g·d² (g ≈ 19), spin while in the air, stop on the floor. One person with one move is not enough.
 - Whoever speaks a line in your shot gets a `talk` act for the time they speak (shotlist.md says who speaks when);
   listeners react (nod, laugh, jolt, crossArms…). Every character on screen does at least one act per shot.
 - Props and cameras: `keys(t, [[t0, v0], [t1, v1, "outBack"]])` / `keysV` give Blender-like eased keyframes;

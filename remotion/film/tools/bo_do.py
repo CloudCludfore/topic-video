@@ -640,6 +640,14 @@ def phong(x0, x1, y0, y1, h, cua=(), tuong="tuong", san="san", tran="tran", day=
             hop_tuong("Len", t, u, r1, -.014, 0, z0, z0 + spec[1], spec[0], .003)
 
 
+def ngoai_troi(x0, x1, y0, y1, san="san", cao=9.0):
+    """Khoảng NGOÀI TRỜI thay cho phong(): chỉ có mặt nền phẳng z=0, không tường không trần. x0–x1 × y0–y1 = chỗ người và máy quay hoạt động (ngõ: 14–18 m × 4.5–6 m).
+    Phải tự quây kín bốn phía bằng nha_ong(...) của ngo_pho (hai dãy nhà + hai đầu ngõ), nền phía ngoài bằng tấm "ngo_xa". Nắng: nang(None, huong=...)."""
+    PHONG.clear()
+    PHONG.update(x0=x0, x1=x1, y0=y0, y1=y1, h=cao, cua=[], day=0.0, san=san, tuong="", tran="", ngoai=True)
+    obj("San", [(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], [(0, 1, 2, 3)], san, smooth=False)
+
+
 def khung_cua(c, mat, rong=.06, nho=.02, d=None):
     """Khung bao quanh một ô cửa, nhô vào phòng `nho` mét."""
     t, a, b, z0, z1 = c["tuong"], c["a"], c["b"], c["z0"], c["z1"]
@@ -781,7 +789,7 @@ def pho_doi_dien(t="sau", xa=6.0, tang=0, mau=((.62, .47, .20), (.58, .54, .44),
 def _tran_nang(t, u0, u1, d):
     """Độ cao thấp nhất của chùm nắng (qua ô cửa của nang) khi đi ngang dải u0–u1 cách tường t một khoảng d; không đi qua = vô cực."""
     c = DEN.get("sun_cua")
-    if not c or c["tuong"] != t or DEN["sun_manh"] < 1.6:  # đêm, trời mù: không có vệt nắng nào để giữ
+    if not c or c.get("tuong") != t or DEN["sun_manh"] < 1.6:  # đêm, trời mù: không có vệt nắng nào để giữ
         return 1e9
     o = V(_p(t, 0, 0, 0))
     U, N, h = V(_p(t, 1, 0, 0)) - o, V(_p(t, 0, 1, 0)) - o, V(DEN["sun_dir"])
@@ -869,11 +877,11 @@ def troi(mau=(.50, .68, .90), manh=1.6):
 
 def nang(cua, huong=(.25, -.72, -.64), manh=7.5, mau=(1, .80, .56), mem=.011):
     """Mặt trời (bắt buộc gọi đúng 1 lần). huong = chiều tia nắng ĐI (z âm); phải đi VÀO phòng qua ô `cua`. Trời mù/nồm: manh .5–1.5,
-    mem .15; ban đêm: manh .02."""
+    mem .15; ban đêm: manh .02. Ngoài trời (ngoai_troi): cua=None, huong chếch theo ngõ, vd. (-.45, .5, -.8) cho nắng rọi lên mặt tiền dãy "sau"."""
     h = V(huong).normalized()
     o = light("Nang", "SUN", (0, 0, 6), manh, mau, angle=mem)
     o.rotation_euler = h.to_track_quat("-Z", "Y").to_euler()
-    DEN.update(sun="Nang", sun_cua=cua, sun_dir=tuple(h), sun_manh=manh)
+    DEN.update(sun="Nang", sun_cua=cua or ({"ngoai": True} if PHONG.get("ngoai") else None), sun_dir=tuple(h), sun_manh=manh)
     return o
 
 
@@ -1016,10 +1024,11 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
     if lac := [o.name for o in COL.objects if o.get("guong") and not any(o in g["objs"] for g in NHOM)]:
         raise SystemExit(f"tam_guong phải nằm trong một khoi(...): {lac}")
     may = may or {}
-    cam = {k: [round(v * 3, 2) for v in may.get(k, d)] for k, d in (("x", (x0 + .25, x1 - .25)), ("y", (y0 + .15, y1 - .85)), ("z", (.2, h - .25)))}
+    cam = {k: [round(v * 3, 2) for v in may.get(k, d)] for k, d in (("x", (x0 + .25, x1 - .25)), ("y", (y0 + .15, y1 - .85)), ("z", (.2, min(h - .25, 5.0))))}
     c = DEN["sun_cua"]
     if not c or not DEN["key"]:
         raise SystemExit("thiếu nang(...) hoặc den_nguoi(...): mỗi bối cảnh cần đúng một mặt trời và một đèn nhân vật")
+    ngoai = q.get("ngoai", False)
     n = [max(3, min(8, round((b - a) / d))) for a, b, d in ((x0, x1, 1.05), (y0, y1, .9), (0, 2.6, .65))]
     dung = {s.material.name[2:] for o in COL.objects if o.type in ("MESH", "FONT", "CURVE") for s in o.material_slots if s.material}
     phat = [k for k, m in MAT.items() if k in dung and k not in EMIS_PHU and not any(z.type == "BSDF_PRINCIPLED" for z in m.node_tree.nodes)]
@@ -1027,11 +1036,15 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
         "title": ten, "about": mo_ta, "unit": 3, "collection": COL.name,
         "prefix": {"beam": "Tia_nang", "dust": "Bui_nang", "steam": "Hoi_nuoc"},
         "emis": ["K_" + k for k in phat], "floorMat": "K_" + q["san"],
-        "texScale": {**{"K_" + k: .55 for k in {q["tuong"]}}, "K_" + q["tran"]: .3, **{"K_" + k: .4 for k in dung if k.startswith("pho_")}},
+        **({"ngoai": True} if ngoai else {}),
+        "texScale": {**({} if ngoai else {"K_" + q["tuong"]: .55, "K_" + q["tran"]: .3}), **{"K_" + k: .4 for k in dung if k.startswith("pho_")},
+                     **{"K_" + k: v for k, v in {"voi_vang": .6, "voi_kem": .6, "voi_hong": .6, "voi_xanh": .6, "voi_ngoc": .6, "voi_xi": .6, "ngo_xa": .35, "khuat": .08, "toi": .2, "la": .5, "la_dam": .5}.items()
+                        if ngoai and k in dung}},
         "bounds": [r3((x0, y0, 0)), r3((x1, y1, h))],
         "area": DEN["area"], "gloss": DEN["gloss"], "sun": DEN["sun"], "baked": DEN["baked"], "pointOnPeople": DEN["points"][:4],
-        "sunNear": {"c": r3(_p(c["tuong"], (c["a"] + c["b"]) / 2, 0, (c["z0"] + c["z1"]) / 2)), "r": round(max(c["b"] - c["a"], c["z1"] - c["z0"]) / 2 + .12, 3), "d": 4},
-        "sunFar": {"c": r3(((x0 + x1) / 2, (y0 + y1) / 2, h / 2)), "r": round(math.dist((x0, y0, 0), (x1, y1, h)) / 2 + 1.5, 2), "d": 9},
+        # ngoài trời: bản đồ bóng nét phủ đoạn giữa ngõ, bản xa phủ cả ngõ; lùi đủ xa để nhà cao phía nắng vẫn đổ bóng
+        "sunNear": {"c": r3(((x0 + x1) / 2, (y0 + y1) / 2, 1.2)), "r": 4.8, "d": 30} if ngoai else {"c": r3(_p(c["tuong"], (c["a"] + c["b"]) / 2, 0, (c["z0"] + c["z1"]) / 2)), "r": round(max(c["b"] - c["a"], c["z1"] - c["z0"]) / 2 + .12, 3), "d": 4},
+        "sunFar": {"c": r3(((x0 + x1) / 2, (y0 + y1) / 2, h / 2)), "r": round(math.dist((x0, y0, 0), (x1, y1, h)) / 2 + 1.5, 2), "d": 30 if ngoai else 9},
         "pano": r3(((x0 + x1) / 2, (y0 + y1) / 2 - .2, 1.0)),
         "probes": {"min": r3((x0 + .3, y0 + .25, .12)), "max": r3((x1 - .3, y1 - .4, min(2.1, h - .4))), "n": n},
         "view": {"min": [round(cam[k][0] / 3, 2) for k in "xyz"], "max": [round(cam[k][1] / 3, 2) for k in "xyz"], "n": [4, 4, 2]},
@@ -1040,7 +1053,7 @@ def xong(ten, mo_ta, cho, may=None, ghi_may="", goc=None):
         **({"mirrors": mirrors} if mirrors else {}),
         "spots": {k: {"at": [round(v["at"][0] * 3, 2), round(v["at"][1] * 3, 2)], "rotz": v["huong"], **({"sit": round(v["ngoi"] * 3, 2)} if v["ngoi"] else {}), "note": v["ghi"]}
                   for k, v in cho.items()},
-        "cam": {**cam, "note": ghi_may or "máy quay phải ở trong phòng"},
+        "cam": {**cam, "note": ghi_may or ("ngoài trời: máy quay ở trong lòng ngõ" if ngoai else "máy quay phải ở trong phòng")},
         "goc": [[g[0], list(g[1]), list(g[2]), g[3]] for g in goc or []],
     }
     return CFG_OUT

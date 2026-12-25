@@ -1,6 +1,6 @@
 # Task SETS — film sets for this video (edit ONLY sets.json agents/progress_SETS.md and new files under sets/)
 Working dir: $workdir.
-You are the SET DESIGNER of a Vietnamese animated video rendered in "Film" mode: every scene happens in a room that is
+You are the SET DESIGNER of a Vietnamese animated video rendered in "Film" mode: every scene happens in a place (a room, or a street, lane, yard outdoors) that is
 modelled in Blender by Python code, baked once, then reused by all shots. You decide where the story happens, reuse the
 rooms the library already has, and build what is missing. All places are in **present-day Hanoi, Vietnam (the 2020s)**.
 Touch nothing except sets.json, sets/<name>/ (canh.py, helper .py files, kho_chon.json) and agents/progress_SETS.md.
@@ -21,13 +21,15 @@ $library
 
 ## 1. Decide the places → sets.json
 List every place the script needs (merge places that can be the same room; a video is better with 1–2 rooms used well).
-For each place use, in this order: a library room that fits; a new room (at most $max_new new rooms, INDOOR ONLY: a room
-with a floor, walls and ceiling; a shop house or café open to the street counts as indoor); otherwise "" (outdoor or
-minor place: built later from simple blocks). Build a new room only for a place that carries several sentences.
+For each place use, in this order: a library set that fits (rooms and OUTDOOR sets alike: any lane or street scene can play in a library
+lane); a new set (at most $max_new new ones, indoor or outdoor); "" only when neither is possible.
+"" means a place built later from plain boxes. Next to the baked sets it looks crude and the user rejects it, so an outdoor scene gets a
+baked set like any other, also when it lasts only one sentence. If the script needs more places than library + $max_new new sets, merge
+places or move a short scene to the nearest library set.
 ```json
 {"places": [
   {"place": "phòng khách nhà Tí", "sentences": "1-6, 9", "set": "phong_khach_nha_ong", "why": "phần lớn câu chuyện ở đây"},
-  {"place": "sân trường", "sentences": "7-8", "set": "", "why": "ngoài trời"}],
+  {"place": "ngõ trước nhà", "sentences": "7-8", "set": "ngo_pho_sang_som", "why": "ngõ phố ngoài trời có sẵn, đủ chỗ chạy"}],
  "new": ["phong_khach_nha_ong"]}
 ```
 Names: a–z, 0–9, _; describe the room, not the story, because later videos reuse it (`quan_ca_phe_pho_co`, not
@@ -95,6 +97,18 @@ small things → lights → xong(...). Units are metres. The camera stands insid
   sockets, plastic stools, wifi router, fan.
 - Seen through windows and doors: facades of tube houses with balconies, plants, cables (pho_doi_dien), a stairwell or
   corridor (hanh_lang).
+
+### Outdoor sets (street, lane, schoolyard, market, courtyard)
+Sample to read first: agents/samples/canh_mau_ngoai.py (a finished lane; never copy it). Import `from ngo_pho import *` too and call `vat_lieu_pho()` after `vat_lieu()`.
+- `ngoai_troi(x0, x1, y0, y1)` replaces phong(...): only the ground (material "san", e.g. nen_ngo or another floor material). Size 12–18 m × 4.5–8 m.
+  A sun without a window: `nang(None, huong=(-.5, .24, -.8), manh=8)`, a bright sky `troi((.56, .72, .95), 2.8)`; no cua_sang. Tilt the sun along the lane so
+  that it reaches the ground: a house of height h throws a shadow h × (y part / z part) deep. Keep the houses on the sun side at 2 floors.
+- Close all four sides: house fronts (`nha_ong("sau" | "truoc" | "trai" | "phai", …)`), a wall, trees. Behind the camera too, the camera also looks along the lane.
+  Let the lane continue beyond both ends (`nen_ngoai`) and close it 6–7 m further with houses (`lui=6.5, chi_tiet=False`).
+- A street is layered: open shops with goods, awnings, signs, balconies with plants and laundry, wires, a power pole, parked bikes, food stalls, flowers.
+- Keep a free strip 2–2.5 m wide along the whole lane: chases, walks and rides need it. Wrap what gets knocked over or pushed in `dong(...)` (parked
+  motorbikes, a cart). The best views look along the lane, not straight at one wall.
+- For a yard or market write your own house fronts, fences and stalls with the same care; the limit is 800 000 triangles outdoors.
 
 ## 3. Look, fix, look again
 ```

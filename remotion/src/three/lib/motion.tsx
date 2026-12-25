@@ -142,9 +142,15 @@ type Gesture0 =
  *  panic = hai tay ôm đầu hoảng loạn; palmFace = úp tay lên mặt; shiver = ôm người run cầm cập; jumpScare = giật nảy người
  *  rồi co rúm; slumpOnDesk = gục xuống bàn (khi ngồi); hooray = nhảy reo hai nắm tay; thinkChin = chống cằm suy nghĩ;
  *  nervousFidget = xoắn tay bồn chồn, liếc ngang. */
-export type GestureV2 = "panic" | "palmFace" | "shiver" | "jumpScare" | "slumpOnDesk" | "hooray" | "thinkChin" | "nervousFidget";
+export type GestureV2 = "panic" | "palmFace" | "shiver" | "jumpScare" | "slumpOnDesk" | "hooray" | "thinkChin" | "nervousFidget" | ActionGesture;
+/** Động tác HÀNH ĐỘNG (chồng được lên run/walk: chân vẫn chạy, thân và tay diễn): stumble = vấp chúi người, hai tay quờ giữ thăng bằng;
+ *  flail = quay tay loạn xạ, ngả ra sau (trượt chân, bị xoay); dodge = né nghiêng hẳn sang một bên; duck = thụp xuống ôm đầu; lookBack = ngoái lại
+ *  sau vai (khi chạy trốn); reach = nhào tới với tay chộp; shakeFist = giơ nắm đấm dứ dứ đòi nợ; shove = đẩy mạnh hai tay; kick = co chân đạp
+ *  thẳng; dizzy = chóng mặt lảo đảo; fallDown = ngã ngồi bệt xuống đất. side "L" để đổi bên. */
+export type ActionGesture = "stumble" | "flail" | "dodge" | "duck" | "lookBack" | "reach" | "shakeFist" | "shove" | "kick" | "dizzy" | "fallDown";
 export type Gesture = Gesture0 | GestureV2;
-const V2: readonly string[] = ["panic", "palmFace", "shiver", "jumpScare", "slumpOnDesk", "hooray", "thinkChin", "nervousFidget"];
+const V2: readonly string[] = ["panic", "palmFace", "shiver", "jumpScare", "slumpOnDesk", "hooray", "thinkChin", "nervousFidget",
+  "stumble", "flail", "dodge", "duck", "lookBack", "reach", "shakeFist", "shove", "kick", "dizzy", "fallDown"];
 /** Ghi đè khuỷu tay (rad, gập ra trước) + dáng bàn tay cho một cánh tay; w = trọng số trộn của động tác. */
 export type ArmOv = { elbow: number; w: number; hand?: "relax" | "open" | "point" | "fist" };
 /** Đi / chạy / rón rén theo path (Blender x,y; điểm đầu = chỗ đang đứng); face = rotz khi tới nơi.
@@ -161,6 +167,7 @@ export type Act =
   | StandUpAct
   | { do: "turn"; from: number; to: number; rotz: number } // xoay người tới rotz (độ)
   | { do: "jump"; from: number; to?: number; height?: number } // bật nhảy tại chỗ (height Blender, mặc định 0.8)
+  | { do: "leap"; from: number; to?: number; height?: number } // nhảy vượt chướng ngại KHI ĐANG CHẠY (đặt chồng lên một act run): xoạc chân, tay dang, đáp đất nhún
   | { do: "talk"; from: number; to: number; hands?: boolean } // nói: miệng mở/đóng, đầu gật nhẹ, tay vung nhẹ (hands mặc định true)
   | { do: "pose"; from: number; to: number; pose: Pose | PoseName; ease?: Ease } // giữ một tư thế (vào/ra mượt)
   | { do: Gesture; from: number; to: number; side?: "L" | "R" };
@@ -177,6 +184,66 @@ const D = (v: V3): V3 => [R(v[0]), R(v[1]), R(v[2])];
 const gestureV2 = (g: GestureV2, d: number): Out => {
   const tr = (hz: number, a: number, ph = 0) => R(a) * osc(d, hz, ph);
   switch (g) {
+    case "stumble": {
+      // chúi tới rồi gượng lại: tay quờ hai bên lệch nhịp
+      const k = Math.exp(-2.2 * d), w = 2 * Math.PI * 2.4 * d;
+      return {
+        pose: { torso: [R(12 + 30 * k), R(10) * Math.sin(w), R(12) * Math.sin(w * 0.6) * k], head: [R(-18 * k), 0, R(6) * Math.sin(w)], armL: [R(-60 + 50 * Math.sin(w)), 0, R(70)], armR: [R(-60 - 50 * Math.sin(w)), 0, R(-70)] },
+        elbowL: R(20), elbowR: R(20), handL: "open", handR: "open", lift: -0.12 * k,
+      };
+    }
+    case "flail": {
+      const w = 2 * Math.PI * 2.8 * d;
+      return {
+        pose: { torso: [R(-16) + tr(1.7, 6), tr(1.4, 8), tr(1.9, 8)], head: [R(-10), tr(2.1, 10), tr(1.6, 6)], armL: [R(-90) + R(80) * Math.sin(w), 0, R(60) + R(30) * Math.cos(w)], armR: [R(-90) - R(80) * Math.sin(w), 0, R(-60) + R(30) * Math.cos(w)] },
+        elbowL: R(15), elbowR: R(15), handL: "open", handR: "open",
+      };
+    }
+    case "dodge":
+      return {
+        pose: { torso: [R(8), R(14), R(-26)], head: [0, R(-10), R(12)], armL: [R(-30), 0, R(105)], armR: [R(-75), 0, R(-30)], legL: [0, 0, R(26)] },
+        elbowL: R(25), elbowR: R(80), handL: "open", handR: "open", lift: -0.1 + 0.3 * Math.max(0, Math.sin(Math.PI * clamp01(d / 0.3))), gaze: 0.7,
+      };
+    case "duck":
+      return {
+        pose: { torso: [R(34) + tr(7, 1), 0, 0], head: [R(18) + tr(6, 2), 0, 0], armL: [R(-150), R(-45), R(5)], armR: [R(-150), R(45), R(-5)] },
+        elbowL: R(105), elbowR: R(105), handL: "open", handR: "open", squash: 0.8,
+      };
+    case "lookBack":
+      return { pose: { torso: [R(10), R(-42), 0], head: [R(-4), R(-66) + tr(1.2, 4), R(-4)], armL: [R(-45) + tr(2.6, 25), 0, R(12)] }, elbowL: R(70), handL: "fist", gaze: -0.8 };
+    case "reach": {
+      const s = tr(3.2, 5);
+      return {
+        pose: { torso: [R(24), R(16), 0], head: [R(-16), R(-10), 0], armR: [R(-104) + s, 0, R(4)], armL: [R(25), 0, R(28)] },
+        elbowR: R(4), elbowL: R(35), handR: "open", handL: "open",
+      };
+    }
+    case "shakeFist":
+      return {
+        pose: { armR: [R(-128) + tr(3.4, 16), 0, R(-10)], armL: [R(8), 0, R(24)], torso: [R(8), tr(1.7, 5), 0], head: [R(-4) + tr(3.4, 4), 0, 0] },
+        elbowR: R(62) + tr(3.4, 22), elbowL: R(75), handR: "fist", handL: "fist",
+      };
+    case "shove": {
+      const k = d < 0.16 ? -0.35 * (d / 0.16) : ease.outBack(clamp01((d - 0.16) / 0.18)); // co lại rồi bung ra
+      return { pose: { armL: [R(-80), 0, R(-6)], armR: [R(-80), 0, R(6)], torso: [R(20) * k, 0, 0], head: [R(-8) * k, 0, 0] }, elbowL: R(80 * (1 - Math.max(0, k))), elbowR: R(80 * (1 - Math.max(0, k))), handL: "open", handR: "open" };
+    }
+    case "kick": {
+      // co gối lấy đà 0.18 s, đạp thẳng, giữ, thu chân
+      const k = d < 0.18 ? 0.45 * ease.inOut(d / 0.18) : 0.45 + 0.55 * ease.outBack(clamp01((d - 0.18) / 0.12));
+      return { pose: { legR: [R(-92) * k, 0, 0], torso: [R(-22) * k, 0, 0], head: [R(10) * k, 0, 0], armL: [R(-30), 0, R(62) * k], armR: [R(20), 0, R(-62) * k] }, elbowL: R(30), elbowR: R(30), handL: "fist", handR: "fist" };
+    }
+    case "dizzy": {
+      const w = 2 * Math.PI * 1.1 * d;
+      return { pose: { torso: [R(8) * Math.sin(w), 0, R(10) * Math.cos(w)], head: [R(10) + R(12) * Math.cos(w), 0, R(16) * Math.sin(w)], armL: [R(-20) + tr(0.8, 14), 0, R(38)], armR: [R(-20) - tr(0.8, 14), 0, R(-38)] }, elbowL: R(25), elbowR: R(25), handL: "open", handR: "open" };
+    }
+    case "fallDown": {
+      // chân hất lên, ngồi bệt; nảy nhẹ một cái
+      const k = ease.in(clamp01(d / 0.28)), b = d > 0.28 ? 0.35 * Math.exp(-7 * (d - 0.28)) * Math.abs(Math.sin(11 * (d - 0.28))) : 0;
+      return {
+        pose: { legL: [R(-84) - R(25) * b, 0, R(9)], legR: [R(-84) - R(25) * b, 0, R(-9)], torso: [R(-14) + R(10) * b, 0, 0], head: [R(6), tr(1.1, 5), 0], armL: [R(28), 0, R(32)], armR: [R(28), 0, R(-32)] },
+        elbowL: R(12), elbowR: R(12), handL: "open", handR: "open", lift: -1.86 * k + b,
+      };
+    }
     case "panic": {
       // ôm đầu: lắc đầu nhanh, tay run, người lắc lư, thở gấp
       const sh = tr(7.5, 2.2), sway = tr(1.6, 4);
@@ -576,7 +643,8 @@ export const perform = (
   // 2) động tác (trộn theo cửa sổ thời gian)
   for (const a of acts) {
     if (a.do === "walk" || a.do === "run" || a.do === "tiptoe" || a.do === "turn" || a.do === "sitDown" || a.do === "standUp") continue;
-    if (a.do === "jump") {
+    if (a.do === "jump" || a.do === "leap") {
+      const leap = a.do === "leap";
       const dur = (a.to ?? a.from + 0.75) - a.from;
       const H = (a.height ?? 0.8) / o.scale;
       const pre = 0.14; // nhún lấy đà
@@ -587,7 +655,9 @@ export const perform = (
           const u = d / dur;
           lift += H * 4 * u * (1 - u);
           squash *= 1 + 0.12 * (1 - Math.abs(2 * u - 1)) ** 0.5 * (1 - 0.6 * Math.min(1, Math.max(0, (u - 0.35) / 0.3)));
-          pose = mixPose(pose, { armL: [0, 0, R(60)], armR: [0, 0, R(-60)], legL: [R(-18), 0, 0], legR: [R(12), 0, 0] }, Math.sin(Math.PI * u));
+          pose = leap
+            ? mixPose(pose, { torso: [R(26 - 34 * u), R(8), 0], head: [R(-14 + 20 * u), 0, 0], armL: [R(-118), 0, R(34)], armR: [R(38), 0, R(-52)], legL: [R(48 - 20 * u), 0, 0], legR: [R(-86 + 34 * u), 0, 0] }, clamp01(Math.sin(Math.PI * u) * 2.2))
+            : mixPose(pose, { armL: [0, 0, R(60)], armR: [0, 0, R(-60)], legL: [R(-18), 0, 0], legR: [R(12), 0, 0] }, Math.sin(Math.PI * u));
         } else squash *= 1 - 0.16 * Math.exp(-9 * (d - dur)) * Math.cos(16 * (d - dur));
       }
       continue;

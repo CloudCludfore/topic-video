@@ -106,8 +106,9 @@ def kiem():
     vs, fs = luoi(tinh)
     nt = sum(len(f) - 2 for f in fs)
     noi(f"{nt} tam giác, {len(mats)} vật liệu, {len(CFG['solids'])} hộp đồ đạc, đèn lớn {len(CFG['area'])}")
-    if nt > 600000:
-        loi(f"{nt} tam giác là quá nhiều (tối đa 600 000): giảm seg, bớt lá")
+    toi_da = 800000 if CFG.get("ngoai") else 600000  # ngoài trời: hai dãy nhà + hai đầu ngõ
+    if nt > toi_da:
+        loi(f"{nt} tam giác là quá nhiều (tối đa {toi_da // 1000} 000): giảm seg, bớt lá, nhà xa dùng chi_tiet=False")
     cay = BVHTree.FromPolygons(vs, fs)
 
     # chỗ đứng / ngồi: khối người rộng .9 sâu .35 không được chạm đồ

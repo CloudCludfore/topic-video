@@ -19,7 +19,11 @@ Two kinds of shot:
      Never build a cape, blanket or robe around a person from cones or boxes: arms and shoes poke through and QC rejects it. While worn, arms and
      torso stay still under the cloth: act with the head and face only.
    - Optional: at most ONE `<FilmArea>` as a rim/accent light. pointLight only for a small practical.
-2. Own set for places with no baked set: Room/Yard/furniture blocks + DayLights (or NightLights) + one `<FilmArea>` as a
+   - Outdoor sets (marked OUTDOOR in API3D.md) work the same way. Their sky and sun are baked in: no Sky, Ground, DayLights. For action put the
+     camera in the lane looking along it, with lens 24–30 and `follow`; filmCam is for people who stand and talk.
+   - Movable things can also fall: `move={{ xe1: { at: [x, y], rotz, lean: keys(t, [[t0, 0], [t0 + 0.4, 62, "in"]]), z: 0.2 } }}` (lean > 0 = to its own left side;
+     a motorbike lies on the ground at about 62; `pitch` tips forwards).
+2. Own set for places with no baked set (last choice, only if the shotlist row really has none): Room/Yard/furniture blocks + DayLights (or NightLights) + one `<FilmArea>` as a
    soft key. Rendered with the same camera and soft shadows but without bounced light, so it looks simpler: use a warm
    wall colour, fill the background with furniture, avoid big empty walls.
 

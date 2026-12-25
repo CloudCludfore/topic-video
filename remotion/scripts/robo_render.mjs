@@ -596,7 +596,11 @@ if (mode === "test") {
       // khung giữa luôn là test_sNN.png; --frames 3 thêm đầu/cuối shot rồi ghép test_sNN_strip.jpg (đầu | giữa | cuối)
       // JPEG: dải PNG ~340 KB (~450 KB base64) — agent đọc 2 dải một lượt là vượt ~900 KB, Kiro cắt hội thoại
       // và báo TOOL_USE_RESULT_MISMATCH; JPEG q3 chỉ ~50–80 KB
-      const shotsAt = nFrames === 3 ? [[0.1, `_${id}_1`], [0.5, ""], [0.9, `_${id}_3`]] : [[0.5, ""]];
+      // ROBO_TEST_AT="0.1,0.3,0.5,0.7,0.9": tự chọn các điểm (tỉ lệ trong shot, ≥ 3 điểm) để soi cảnh hành động dày hơn
+      const at = nFrames === 3 ? (process.env.ROBO_TEST_AT ?? "").split(",").map(Number).filter((x) => x > 0 && x < 1) : [];
+      const us = at.length >= 3 ? at : [0.1, 0.5, 0.9];
+      const mid = us.length >> 1;
+      const shotsAt = nFrames === 3 ? us.map((u, i) => [u, i === mid ? "" : `_${id}_${i + 1}`]) : [[0.5, ""]];
       const pngs = [];
       try {
         for (const [u, tag] of shotsAt) {
@@ -617,15 +621,15 @@ if (mode === "test") {
         } catch {}
         styleMs += performance.now() - t0;
       }
-      if (pngs.length === 3) {
+      if (nFrames === 3 && pngs.length === shotsAt.length) {
         const strip = path.join(out, `test_${id}_strip.jpg`);
         try {
-          execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-i", pngs[0], "-i", pngs[1], "-i", pngs[2], "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=3`, "-q:v", "3", strip], { stdio: "ignore" });
+          execFileSync(ffmpeg, ["-y", "-loglevel", "error", ...pngs.flatMap((p) => ["-i", p]), "-filter_complex", `${long ? "vstack" : "hstack"}=inputs=${pngs.length}`, "-q:v", "3", strip], { stdio: "ignore" });
           rendered[id] = `strip ${id}: ${strip.split(path.sep).join("/")} (đầu | giữa | cuối shot)`;
         } catch {
           rendered[id] = `strip ${id}: không ghép được (thiếu ffmpeg?) — xem test_${id}.png`;
         }
-        for (const p of [pngs[0], pngs[2]]) fs.rmSync(p, { force: true });
+        for (const p of pngs.filter((p) => p !== main)) fs.rmSync(p, { force: true });
       }
       if (agentOut) counts[id] = (counts[id] ?? 0) + 1;
     }

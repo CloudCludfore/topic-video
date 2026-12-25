@@ -6,9 +6,11 @@ You may create/edit ONLY: audio/make_audio.py, the single `KEY = ...` line of ma
 agents/progress_SOUND.md. Do not edit any other file, do not run Blender, do not browse the web, do not download
 anything. Never write audio/mix.m4a or captions.ass yourself (the runner does that next).
 
-## Read first
+$redo## Read first
 - script.txt (one sentence per line), vieneu/starts.json (`starts[i] = [t0, t1]`, seconds, sentence i+1),
   words.json (per-word timing) and shotlist.md (what happens on screen and when).
+- three/sNN.tsx (when the folder exists): the `act` lists and time constants give the exact second of every move, hit and
+  fall. When they differ from shotlist.md, the shot file is right.
 - agents/samples/make_audio.py: a finished make_audio.py from an older project. Use it as a model for structure and
   synthesis helpers only — compose NEW music and SFX for this story (different melody, chords and cues).
 

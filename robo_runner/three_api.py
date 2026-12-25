@@ -26,6 +26,8 @@ def _doc(lines: list[str], i: int) -> str:
 
 def _signature(text: str, start: int) -> str:
     """Từ chữ 'export' tới hết tham số / định nghĩa kiểu (cân ngoặc), gọn về một dòng."""
+    if m := re.compile(r"export type \w+ =\n((?: +\|.*\n?)+)").match(text, start):  # kiểu gộp viết nhiều dòng (Act): lấy đủ các nhánh
+        return " ".join(re.sub(r"//.*", "", m.group(0)).split()).rstrip(";")
     depth, k, seen = 0, start, False
     while k < len(text):
         ch = text[k]

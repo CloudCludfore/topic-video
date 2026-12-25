@@ -640,7 +640,12 @@ ok(s["status"] == "running" and not s["steps"]["sound"].get("wait") and len(LAUN
    and LAUNCHED[-1].params["name"] == "SOUND" and s["steps"]["sound"]["job"] == LAUNCHED[-1].id,
    f"có chỗ phải tự chạy SOUND: {s}")
 finish(LAUNCHED[-1])  # vẫn chưa ghi file -> failed như trước
+_bs = d / "agents" / "brief_SOUND.md"
+ok("NEW ROUND" not in _bs.read_text(encoding="utf-8"), "lần đầu soạn tiếng: brief không có mục làm lại")
+(d / "audio" / "make_audio.py").write_text("# cu\n", encoding="utf-8")  # render lại sau khi sửa shot: phải dặn agent khớp lại tiếng
+os.utime(d / "audio" / "make_audio.py", (1, 1))
 pipeline.retry("thu")
+ok("THIS IS A NEW ROUND" in _bs.read_text(encoding="utf-8") and "NEW ROUND" in (d / "agents" / "progress_SOUND.md").read_text(encoding="utf-8"), "SOUND chạy lại phải biết là vòng mới")
 (d / "audio" / "make_audio.py").write_text("# synth\n", encoding="utf-8")
 cap = (d / "make_captions.py").read_text(encoding="utf-8")
 ok("KEY = set()" in cap, "make_captions.py mẫu không có KEY = set()")
@@ -1892,6 +1897,12 @@ try:
     _api = (_d1 / "agents" / "SETS_API.md").read_text(encoding="utf-8")
     ok(all(f"`{x}(" in _api for x in ("phong", "cua_so", "xong", "nang", "salon_go", "xe_may", "box", "lathe")) and "`_" not in _api, "SETS_API.md thiếu hàm")
     ok((_d1 / "agents" / "samples" / "canh_mau.py").is_file() and (_d1 / "agents" / "samples" / "bep_cao.jpg").is_file(), "mẫu cho agent SETS")
+    # ngoài trời: agent có bộ đồ nghề phố + mẫu ngõ phố, agent cảnh có các động tác hành động
+    ok((_d1 / "agents" / "samples" / "canh_mau_ngoai.py").is_file(), "mẫu bối cảnh ngoài trời cho agent SETS")
+    _api = film_sets.api_text()
+    ok(all(f"`{x}(" in _api for x in ("nha_ong", "quan_pho", "cot_dien", "ngoai_troi")), "SETS_API phải có đồ nghề ngoài trời")
+    _acts = __import__("three_api").catalogue()
+    ok(all(f'"{x}"' in _acts for x in ("stumble", "dodge", "kick", "fallDown", "leap")), "danh mục động tác phải có các động tác hành động")
     ok(agents.brief_files(agents._title(_d1 / "agents" / "brief_SETS.md")) and "SETS" in pipeline.RESERVED, "SETS không phải agent cảnh")
     # agent xong nhưng chưa có gì: tự giao lại SETS_RELAUNCH lần kèm lỗi, rồi mới báo lỗi
     finish(LAUNCHED[-1])
@@ -2250,6 +2261,15 @@ s = P("qc1")
 ok(s["step"] == "approve_shots" and s["status"] == "waiting" and "QC lỗi" in s["message"], f"QC lỗi: {s['message']}")
 raises(ProjectError, pipeline.qc_fix, "qc1")  # không có lỗi nặng để giao
 ok(pipeline.qc_summary("qc1")["shots"] == {"s02": ["t=5.00 [cắt đầu] đầu Tí bị cắt"]}, "qc_summary sai")
+# ghi chú của user ở tab Chấm hình được giao cho đúng agent, rồi xoá dấu chấm để chấm lại hình mới
+studio.review("qc1", "s02", False, "cảnh này chỉ có một người,\nthêm người đuổi theo")
+studio.review("qc1", "s03", True, "đẹp rồi")
+ok(list(pipeline._user_notes("qc1")) == ["s02"], f"chỉ lấy shot chưa ưng: {pipeline._user_notes('qc1')}")
+pipeline.qc_fix("qc1")
+_bn = next(f for f in sorted((_dq / "agents").glob("brief_?.md")) if "WATCHED" in f.read_text(encoding="utf-8")).read_text(encoding="utf-8")
+ok("- s02: THE USER WATCHED" in _bn and "một người, thêm người đuổi theo" in _bn and "s03: THE USER" not in _bn, "brief phải có ghi chú của user")
+ok(P("qc1")["step"] == "scenes" and "s02" not in studio.state("qc1")["review"] and studio.state("qc1")["review"]["s03"]["ok"], "giao xong thì chấm lại s02")
+finish(LAUNCHED[-1])
 # project Blender: không chạy QC
 ok(not hasattr(jobs, "_never") and jobs.start_qc is fake_qc, "fake qc")
 raises(ProjectError, REAL_START_QC, "thu")

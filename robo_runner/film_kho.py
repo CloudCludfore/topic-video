@@ -180,15 +180,15 @@ def _dau_ma(x: ast.FunctionDef) -> str:
 # ---------- danh mục đã có: bộ đồ nghề + kho ----------
 
 def _goc(root: Path = ROOT) -> list[dict]:
-    """Món có sẵn trong bo_do.py / ha_noi.py."""
+    """Món có sẵn trong bo_do.py / ha_noi.py / ngo_pho.py."""
     ra = []
-    for f in ("ha_noi.py", "bo_do.py"):
+    for f in ("ha_noi.py", "ngo_pho.py", "bo_do.py"):
         for x in ast.parse((root / "tools" / f).read_text(encoding="utf-8")).body:
             if not isinstance(x, ast.FunctionDef) or x.name.startswith("_") or x.name in BO_QUA:
                 continue
             a, doc = x.args.args, " ".join((ast.get_docstring(x) or "").split())
             la_anh = x.name.startswith("ve_") and len(a) == len(x.args.defaults)
-            if f == "bo_do.py" and x.name not in BO_DO_MAU or f == "ha_noi.py" and not la_anh and not (a and a[0].arg == "loc"):
+            if f == "bo_do.py" and x.name not in BO_DO_MAU or f != "bo_do.py" and not la_anh and not (a and a[0].arg == "loc"):
                 continue
             ra.append({"id": x.name, "loai": "anh" if la_anh else "do", "ten": BO_DO_TEN.get(x.name) or _ten_mon(x), "mo_ta": doc, "nguon": f,
                        "py": str(root / "tools" / f), "them": BO_DO_MAU.get(x.name, {}), "goi": f"{x.name}({ast.unparse(x.args)})", "dau_ma": _dau_ma(x)})

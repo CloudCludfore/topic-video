@@ -30,6 +30,16 @@ You may create/edit ONLY: shotlist.md, three/cast.tsx, agents/brief_common.md, a
   directly behind another), heads fully inside the frame with headroom, the main character at least ~35 % of frame
   height, nobody cut by the frame edge. In cine mode write group shots as frameGroup([...]) and keep cameras inside
   the room (safeCam). Test renders print "! bố cục sNN …" lines with the fix; scene agents must clear them.
+- **Action must be alive.** Chase, fight, fall, theft, panic, race: one figure doing one move in front of still scenery is rejected. In every such row plan:
+  1. at least two people who act on each other in the same frame (runner + pursuer, thief + victim), plus 1–3 bystanders who react where the place
+     has people: jump aside, drop what they carry, stand up, shout, shake a fist, run after. Extra people get a look in cast.tsx like everybody else.
+  2. a chain of 3+ different moves per main person within the shot, each 0.3–0.9 s and overlapping, for example run + `lookBack` → `leap` → land →
+     `stumble`; pursuer run + `reach` → `dodge` → `shakeFist`. `run` alone is not acting. List of action moves: brief_common.md "Action moves".
+  3. something in the place that moves because of them: movable furniture of the set tips over (`move={{ xe1: { lean } }}`), a tray, hat, papers, cups or
+     vegetables fly and land, curtains swing, dust at each impact. Cause and effect at an exact time, with 0.05–0.15 s delays along a chain.
+  4. a camera inside the action: moving backwards in front of the runner, following beside or behind, low (z 2–3), lens 24–30, `follow` with lag
+     0.1–0.2, `handheld` 0.5–0.8, a short `shake` at impacts; people run towards or past the camera, in depth, not across a flat wall.
+  Two action rows in a row never use the same camera direction, the same distance or the same main move. Quiet rows stay quiet: the contrast makes the action strong.
 - A sets section: each place built once with concrete helpers and coordinates (Room size/colours, furniture with
   `at`, windows, lights day/night) so every agent builds the same place the same way.
 - A table `| # | t (s) | Lời | Bối cảnh / hành động | Camera (p0 → p1, target, lens) |` with rows numbered 1, 2, 3, …

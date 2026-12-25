@@ -92,7 +92,7 @@ def catalogue(root: Path = ROOT) -> list[str]:
     for n, c in ready(root).items():
         u, (lo, hi) = c["unit"], c["bounds"]
         out += [f"### {n} — {c['title']}", c["about"],
-                f"- Room: x {lo[0] * u:.1f}…{hi[0] * u:.1f}, y {lo[1] * u:.1f}…{hi[1] * u:.1f}, height {hi[2] * u:.1f}.",
+                f"- {'OUTDOOR set (street/lane, open sky)' if c.get('ngoai') else 'Room'}: x {lo[0] * u:.1f}…{hi[0] * u:.1f}, y {lo[1] * u:.1f}…{hi[1] * u:.1f}, height {hi[2] * u:.1f}.",
                 f"- Camera must stay inside x {c['cam']['x']}, y {c['cam']['y']}, z {c['cam']['z']}. {c['cam']['note']}",
                 f"  Camera: `filmCam(\"{n}\", people, {{ from }})` first (already inside the room). Any other camera: `safeCam(cam, {{ ceil: {c['cam']['z'][1]}, bounds: [{', '.join(str(v) for k in 'xy' for v in c['cam'][k])}] }})`.",
                 "- Spots (filmSpot(\"%s\", \"<name>\") returns at/rotz/sit):" % n]
@@ -106,7 +106,7 @@ def catalogue(root: Path = ROOT) -> list[str]:
                 f"{k} = {m['name']}, pivot at [{m['at'][0] * u:.2f}, {m['at'][1] * u:.2f}], normally faces rotz {m['rotz']:g}" for k, m in c["movers"].items()))
             k = next(iter(c["movers"]))
             out.append(f"  Turn or slide it with `<FilmSet name=\"{n}\" keyAt={{…}} move={{{{ {k}: {{ rotz: deg }} }}}} />` (rotz is absolute and means the same as an "
-                       "actor's rotz; `at: [x, y]` and `z` move it). Someone sitting in it: give the SAME number to the furniture and to the actor "
+                       "actor's rotz; `at: [x, y]` and `z` move it, `lean` / `pitch` in degrees tip it over sideways / forwards). Someone sitting in it: give the SAME number to the furniture and to the actor "
                        "(`const deg = keys(t, …)`; no `turn` act), and repeat the last angle in every later shot until it is turned back.")
         if c.get("mirrors"):
             m = c["mirrors"]
@@ -339,17 +339,17 @@ def preview(d: Path, name: str) -> dict:
 
 
 def api_text(root: Path = ROOT) -> str:
-    """Danh mục hàm của bộ đồ nghề (bo_do.py + ha_noi.py): chữ ký + docstring, cho agent SETS."""
-    out = ["# Set-building toolkit (auto-extracted). In canh.py: `from bo_do import *` and `from ha_noi import *`.",
+    """Danh mục hàm của bộ đồ nghề (bo_do.py + ha_noi.py + ngo_pho.py): chữ ký + docstring, cho agent SETS."""
+    out = ["# Set-building toolkit (auto-extracted). In canh.py: `from bo_do import *` and `from ha_noi import *`; outdoors also `from ngo_pho import *`.",
            "Metres, Z up, camera on the -Y side. Colours are LINEAR RGB 0-1 (not sRGB): white paint is about .7, dark wood .1-.2.",
-           f"Full sources (read a function when you want to vary it): {(root / 'tools').as_posix()}/bo_do.py, ha_noi.py", ""]
+           f"Full sources (read a function when you want to vary it): {(root / 'tools').as_posix()}/bo_do.py, ha_noi.py, ngo_pho.py", ""]
     note = {"pbr": "vật liệu chung: c màu, r độ nhám, metal, var độ loang màu, scale cỡ loang, bump/bscale mặt sần (m / tần số), c2 màu loang, coat lớp bóng, sss tán xạ (nhựa, lá, hoa quả), stretch kéo vân",
             "emis": "vật liệu phát sáng màu c mạnh s", "weave": "mây tre đan, chiếu cói: màu nan c1/c2, số nan fu × fv theo UV (dùng với lathe/tam)",
             "obj": "khối tự do từ đỉnh + mặt", "box": "hộp từ góc a đến góc b, bo cạnh bevel", "lathe": "tiện tròn quanh Z theo biên dạng [(bán kính, z)…] (bát, chai, chậu, đèn)",
             "tube": "ống đi qua các điểm; r một số hoặc danh sách (thuôn)", "ring": "vòng tròn bán kính R, ống r", "text": "chữ nổi tiếng Việt; đứng trên tường: rot=(pi/2,0,0)",
             "join": "gộp nhiều khối thành một", "copy": "bản sao rẻ của một vật", "pot": "nồi nhôm/inox có vung, quai", "bowl": "bát sứ viền xanh", "basket": "rổ rá tre",
             "greens": "bó rau: n lá, dài L, xoè spread", "stool": "ghế nhựa thấp", "garlic": "củ tỏi", "chili": "quả ớt", "leafmesh": "(đỉnh, mặt) một chiếc lá L × W"}  # hàm gốc của căn bếp; hàm không có mô tả = nội bộ, không liệt kê
-    for f in ("bo_do.py", "ha_noi.py"):
+    for f in ("bo_do.py", "ha_noi.py", "ngo_pho.py"):
         src = (root / "tools" / f).read_text(encoding="utf-8")
         tree = ast.parse(src)
         out += [f"## {f}", (ast.get_docstring(tree) or "").strip(), ""]
