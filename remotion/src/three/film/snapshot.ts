@@ -1,6 +1,7 @@
 // Chụp cảnh React (R3F) tại một thời điểm thành dữ liệu phẳng cho renderer "film": mọi mesh gộp vào MỘT lưới, ma trận +
 // vật liệu từng mảnh nằm trong một texture thông số. Nhờ vậy mỗi khung vẽ vài trăm lượt mà chỉ tốn vài lệnh vẽ mỗi lượt.
 import * as THREE from "three";
+import { diu } from "../lib/nguoi";
 import { FLAG, PART_ROW, PART_W } from "./shaders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,7 +33,7 @@ export type Snapshot = {
 /** Đổi toạ độ three (Y lên, đơn vị robo) → mét kiểu Blender (Z lên). */
 export const toMetres = (unit: number) => new THREE.Matrix4().set(1 / unit, 0, 0, 0, 0, 0, -1 / unit, 0, 0, 1 / unit, 0, 0, 0, 0, 0, 1);
 
-const SURF: Record<string, number> = { plaster: 1, ceiling: 2, wood: 3, tile: 4, fabric: 5, rug: 6, woodgrain: 7, metal: 8 };
+const SURF: Record<string, number> = { plaster: 1, ceiling: 2, wood: 3, tile: 4, fabric: 5, rug: 6, woodgrain: 7, metal: 8, vai: 9, da: 10, cheo: 11, giay: 12, tron: 13, toc: 14 };
 const STRIDE = 11; // vị trí 3, pháp tuyến 3, uv 2, màu đỉnh 3
 const flats = new WeakMap<THREE.BufferGeometry, Flat>();
 const flatten = (g: THREE.BufferGeometry): Flat | null => {
@@ -123,7 +124,7 @@ export class MapArray {
   }
 }
 
-type Part = { f: Flat; m: THREE.Matrix4; mat: any; start: number; count: number; cast: boolean; key: string; sk?: THREE.Skeleton; b0?: number };
+type Part = { f: Flat; m: THREE.Matrix4; mat: any; start: number; count: number; cast: boolean; key: string; sk?: THREE.Skeleton; b0?: number; mac?: string };
 const bits = (v: THREE.Texture | null | undefined) => (v ? `${v.uuid}${v.repeat.x},${v.repeat.y},${v.offset.x},${v.offset.y},${v.rotation}` : "");
 
 let cache: Batch[] = [];
@@ -201,7 +202,7 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
   if (g) s.look = new THREE.Vector3(...g).applyMatrix4(C);
 
   const parts: Part[] = [];
-  const add = (o: THREE.Mesh, world: THREE.Matrix4, tag: string) => {
+  const add = (o: THREE.Mesh, world: THREE.Matrix4, tag: string, mac?: string) => {
     const f = flatten(o.geometry);
     if (!f) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -210,12 +211,13 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
       const mat = mats[r.materialIndex ?? 0] as any;
       if (!mat || mat.visible === false || (mat.transparent && mat.opacity <= 0.003)) continue;
       const count = Math.min(r.count, f.index.length - r.start);
-      parts.push({ f, m: world, mat, start: r.start, count, cast: o.castShadow, sk: f.sk ? (o as THREE.SkinnedMesh).skeleton : undefined, key: `${o.geometry.uuid}/${f.ver}/${r.start}/${mat.vertexColors ? 1 : 0}/${bits(mat.map)}${tag}` });
+      parts.push({ f, m: world, mat, mac, start: r.start, count, cast: o.castShadow, sk: f.sk ? (o as THREE.SkinnedMesh).skeleton : undefined, key: `${o.geometry.uuid}/${f.ver}/${r.start}/${mat.vertexColors ? 1 : 0}/${bits(mat.map)}${tag}` });
     }
   };
-  const walk = (o: THREE.Object3D) => {
+  const walk = (o: THREE.Object3D, mac?: string) => {
     if (!o.visible) return;
     const u = o.userData;
+    if (u.nguoiMac) mac = u.nguoiMac; // đồ mặc thêm (nơ, tạp dề, mũ…) trên người kiểu mới: xem lib/nguoi.tsx
     if (u.filmSet) {
       s.set = u.filmSet;
       if (u.filmKey) s.key = u.filmKey;
@@ -241,9 +243,9 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     }
     if (l.isInstancedMesh) {
       const im = new THREE.Matrix4();
-      for (let i = 0; i < l.count; i++) l.getMatrixAt(i, im), add(l, C.clone().multiply(o.matrixWorld).multiply(im), "i");
-    } else if (l.isMesh && o.layers.mask & 1) add(l, C.clone().multiply(o.matrixWorld), "");
-    for (const c of o.children) walk(c);
+      for (let i = 0; i < l.count; i++) l.getMatrixAt(i, im), add(l, C.clone().multiply(o.matrixWorld).multiply(im), "i", mac);
+    } else if (l.isMesh && o.layers.mask & 1) add(l, C.clone().multiply(o.matrixWorld), "", mac);
+    for (const c of o.children) walk(c, mac);
   };
   walk(scene);
   if (!parts.length) return s;
@@ -290,11 +292,13 @@ export const snapshot = (scene: THREE.Scene, camera: THREE.PerspectiveCamera, ma
     const nv = m.userData?.nhanVat as { fur?: boolean; mau?: number; nr?: number; van?: number } | undefined; // vật liệu của lib/nhanvat.tsx
     if (nv?.fur) fl |= FLAG.fur;
     if (nv?.mau !== undefined) fl |= FLAG.atlas;
-    const c = (m.color as THREE.Color | undefined) ?? new THREE.Color(1, 1, 1);
+    const nhua = p.mac && !m.userData?.surface && !nv && !m.isMeshBasicMaterial && !m.map && !m.transparent && !(m.metalness > 0.3);
+    let c = (m.color as THREE.Color | undefined) ?? new THREE.Color(1, 1, 1);
+    if (nhua) c = diu(c);
     d[k++] = c.r, d[k++] = c.g, d[k++] = c.b, d[k++] = m.opacity ?? 1;
     d[k++] = m.roughness ?? 0.6, d[k++] = m.metalness ?? 0, d[k++] = m.map ? maps.layer(m.map) : -1, d[k++] = fl;
     const em = m.emissive as THREE.Color | undefined, ei = (m.emissiveIntensity ?? 1) * 1.6; // AgX tối hơn ACES: bù độ sáng vật phát quang
-    const surf = SURF[m.userData?.surface as string] ?? 0;
+    const surf = nhua ? (SURF[p.mac!] ?? SURF.tron) : SURF[m.userData?.surface as string] ?? 0;
     d[k++] = em ? em.r * ei : 0, d[k++] = em ? em.g * ei : 0, d[k++] = em ? em.b * ei : 0, d[k++] = surf;
     // nhựa đồ chơi: thêm lớp phủ bóng mỏng như bản dựng mẫu
     const toy = !surf && !(m.metalness > 0.3) && (m.roughness ?? 0.6) <= 0.62;

@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import * as THREE from "three";
 import { Box, R, type V3, plastic } from "./kit";
+import { NguoiPhim, nguoiMoi } from "./nguoi";
 
 export type Face = "happy" | "laugh" | "smile" | "surprised" | "shock" | "sleep" | "stern";
 export type Hair = "spiky" | "bob" | "short" | "gray" | "pigtails" | "cap" | "none";
@@ -351,6 +352,7 @@ export type CharProps = {
 };
 
 export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale = 1, face, blink, mouth, name, sitting, talking, lift = 0, squash = 1, head, body, hip, handR, handL }: CharProps) => {
+  const phim = nguoiMoi();
   const skin = plastic(look.skin, 0.42);
   const shirt = plastic(look.shirt, 0.55);
   const sleeve = plastic(look.sleeve ?? look.shirt, 0.55);
@@ -374,6 +376,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
   return (
     <group position={pos} rotation={[0, rotY, 0]} scale={scale} userData={{ robo: { kind: "actor", name: name ?? `vai áo ${look.shirt}`, sit: !!sitting, lift, talk: !!talking } }}>
      <group position={[0, lift, 0]} scale={[1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash)]}>
+      {phim ? <NguoiPhim {...{ look, pose, face, blink, mouth, head, body, hip, handR, handL }} /> : <>
       {leg(1, pose.legL)}
       {leg(-1, pose.legR)}
       {hip}
@@ -416,6 +419,7 @@ export const RobloxChar = ({ look, pose = {}, pos = [0, 0, 0], rotY = 0, scale =
           </group>
         </group>
       </group>
+      </>}
      </group>
     </group>
   );

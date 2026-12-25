@@ -17,7 +17,7 @@ export type SetConfig = {
   movers?: Record<string, { name: string; at: number[]; rotz: number }>;
   mirrors?: Record<string, { name: string; at: number[]; n: number[]; w: number; h: number }>;
 };
-export type FilmProps = { url: string; sets: Record<string, SetConfig>; spp: number; sub: number; debug?: number; nhanVat?: string[] };
+export type FilmProps = { url: string; sets: Record<string, SetConfig>; spp: number; sub: number; debug?: number; nhanVat?: string[]; nguoi?: string };
 
 type Lamp = { m: THREE.Matrix4; sx: number; sy: number; e: number; c: THREE.Vector3; spec: number };
 type SetData = {

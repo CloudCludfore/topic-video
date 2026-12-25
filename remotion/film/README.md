@@ -45,6 +45,13 @@ chỗ ngồi là khoảng trống. Bối cảnh nướng từ trước chỉ c�
 Khăn choàng: `acc={{ barberCape: { on, color } }}` của Actor. Mô phỏng lại (đổi dáng tay, cỡ khăn trong `mac/khan_cat_toc/tu_the.json`):
 `blender -b --factory-startup -P remotion/film/tools/khan.py -- tre_em 0.736 <thư mục mac/khan_cat_toc>` và `nguoi_lon 0.92` (~1 phút mỗi cỡ).
 
+## Người trong phim
+
+`story.json` có `"film_nguoi": "chat_lieu"` thì mọi `<Actor>` vẫn dáng Roblox nhưng áo quần là vải may, da mờ màu người, tóc từng sợi, màu dịu
+(`src/three/lib/nguoi.tsx`). Runner tự ghi khoá này khi tạo video Phim mới; video cũ không có khoá thì giữ nhân vật nhựa cũ.
+Muốn đổi một video: thêm hoặc xoá dòng đó rồi render lại. `ROBO_FILM_NGUOI=0` (kiểu cũ) hoặc `chat_lieu` ghi đè cho một lần chạy.
+Đồ mặc thêm tự dựng đưa qua `body` / `hip` của Actor thì tự thành vải; trên đầu (`head`) thì bọc `<group userData={{ nguoiMac: "vai" }}>`.
+
 ## Nhân vật dựng riêng
 
 `nhan_vat/<id>/` (nằm trong git, ~11 MB mỗi vai): lưới có xương (`*.gz`, `khung.json`), ảnh màu và vân (`*.avif`), lông từng sợi (`long.gz`),

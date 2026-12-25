@@ -127,7 +127,19 @@ void main(){
     else if(sf==3||sf==7){float g=vnoise(vO*vec3(3.,70.,70.))*.6+vnoise(vO*vec3(9.,240.,240.))*.4;alb*=.80+.40*g;rough=clamp(rough*(.8+.4*g),.2,1.);h=g*.0004;}
     else if(sf==4){rough=.16+.10*fbm(vO*9.,3);h=fbm(vO*7.,2)*.0012;}
     else if(sf<=6){float n=vnoise(vO*vec3(520.,520.,520.));alb*=(.86+.28*n)*(.93+.14*fbm(vO*5.,3));h=n*(sf==6?.0016:.0007);rough=.95;}
-    else {rough=clamp(rough+.12*(fbm(vO*30.,3)-.5),.08,1.);}
+    else if(sf==8){rough=clamp(rough+.12*(fbm(vO*30.,3)-.5),.08,1.);}
+    else if(sf==10){float n=fbm(vO*38.,3);alb*=vec3(.97+.06*n,.94+.12*n,.93+.14*n);h=vnoise(vO*900.)*.00012+n*.0004;rough=clamp(rough+.14*(n-.5),.3,1.);alb*=1.+vec3(.22,.10,.06)*pow(1.-max(dot(N,V),0.),2.5);} // da: lỗ chân lông mịn, rìa ửng ấm
+    else if(sf==9||sf==11){ // vải may của người kiểu Phim: 9 = dệt trơn, 11 = dệt chéo (kaki, bò)
+      vec3 no=abs(cross(dFdx(vO),dFdy(vO)));vec2 u=no.x>no.y&&no.x>no.z?vO.zy:no.y>no.z?vO.xz:vO.xy;float px=max(length(q0),length(q1));
+      vec2 q=u*(sf==9?430.:520.);float sd=hash3(ivec3(floor(q.x),0,3)),sn=hash3(ivec3(0,floor(q.y),5));float ck=mod(floor(q.x)+floor(q.y),2.);
+      float so=sf==9?mix(abs(sin(PI*q.x)),abs(sin(PI*q.y)),ck):abs(sin(PI*(q.x+q.y)*.5));float mo=1.-smoothstep(.35,1.1,px*(sf==9?430.:520.));
+      float bs=fbm(vO*vec3(14.,14.,14.),4),xo=vnoise(vO*260.);
+      alb*=mix(1.,(sf==9?.72+.42*so:.66+.5*so)*(.9+.2*mix(sd,sn,ck)),mo)*(.88+.24*bs)*(.95+.10*xo);
+      h=so*.00035*mo+bs*.0011+xo*.00018;rough=.92;alb+=alb*.35*pow(1.-max(dot(N,V),0.),3.); // lông tơ bắt sáng ở rìa
+    }
+    else if(sf==14){float g=vnoise(vO*vec3(150.,5.,150.))*.6+vnoise(vO*vec3(420.,9.,420.))*.4;alb*=.45+1.05*g;h=g*.0016;rough=.55;} // tấm tóc dài, bím: rãnh sợi chạy dọc
+    else if(sf==12){float n=fbm(vO*vec3(120.),3);alb*=.9+.2*n;h=n*.0005;rough=clamp(rough+.25*(n-.5),.2,1.);}
+    else rough=clamp(rough+.1*(fbm(vO*30.,3)-.5),.08,1.);
     if(h!=0.)N=bumpN(N,q0,q1,h);
   }
   if(uHasSet)ind=bounce(P,N);
@@ -176,6 +188,9 @@ void main(){
 #endif
     spc+=min(L,vec3(12.))*F*G1(nl,a)*(1.-cF);}
    if(coat>0.){vec3 h2=vndf(V,N,ac,r1.xy),r2=reflect(-V,h2);if(dot(N,r2)>0.)spc+=min(pano(P,r2,1.5),vec3(12.))*socc*coat*(.04+.96*F1(dot(V,h2)))*G1(dot(N,r2),ac);}}
+#ifdef DYN
+  if(sf==14&&(fl&F_FUR)!=0)spc*=mix(vec3(.16),alb*1.6,.35); // sợi tóc: ánh bóng mỏng, ngả theo màu tóc; ngược sáng cửa sổ không hoá bạc
+#endif
   spc=min(spc,vec3(metal>.5?6.:3.));vec3 c=alb*kd*dif+spc+emi;
   if(uDebug>.5)c=uDebug<1.5?ind:uDebug<2.5?alb:uDebug<3.5?N*.5+.5:uDebug<4.5?spc:uDebug<5.5?dif-ind*m:vec3(m);
   o=vec4(c,dist);

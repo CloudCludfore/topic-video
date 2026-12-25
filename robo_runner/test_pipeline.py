@@ -1814,6 +1814,16 @@ _df = project_dir("fm1")
 pipeline.start("fm1", "idea", "Chuyện bữa sáng", "", 40, eng="three_film")
 ok(pipeline.read_story(_df).get("renderer") == "film" and _renderer(_df) == "film" and _engine(_df) == "three",
    "start three_film phải ghi engine three + renderer film")
+pipeline._write_story("fm1", voice="Trúc Ly")  # bước giọng ghi lại story.json: không được làm rơi kiểu nhân vật
+ok(json.loads((_df / "story.json").read_text(encoding="utf-8")).get("film_nguoi") == "chat_lieu", "video Phim mới phải dùng nhân vật vải/da/tóc thật")
+for _i, _e in enumerate(("three", "three_cine")):
+    scaffold.create(f"fn{_i}")
+    pipeline.start(f"fn{_i}", "idea", "Chuyện khác", "", 40, eng=_e)
+    ok("film_nguoi" not in pipeline.read_story(project_dir(f"fn{_i}")), f"{_e} không có kiểu nhân vật Phim")
+pipeline._write_story("fn0", engine="three", renderer="film")
+ok("film_nguoi" not in pipeline.read_story(project_dir("fn0")), "video Phim cũ giữ nhân vật cũ")
+for _i in range(2):  # không để lại cho các bài đếm video gần đây
+    shutil.rmtree(project_dir(f"fn{_i}"))
 for _f, _t in (("script.txt", "Câu một.\n"), ("words.json", "[]"), ("vieneu/starts.json", "[[0, 1]]")):
     (_df / _f).parent.mkdir(parents=True, exist_ok=True)
     (_df / _f).write_text(_t, encoding="utf-8")

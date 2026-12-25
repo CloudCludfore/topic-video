@@ -27,6 +27,9 @@ Rules that win over everything else:
 - Characters are the plain `<Actor>` components from ./cast; the only exception is `<NhanVat id="…" t={t} … />` for a character listed under
   "Custom characters" in API3D.md, when the shotlist asks for it. No CineActor, no Cine* set, no gpu.tsx block, no
   "three/webgpu" or "three/tsl".
+- People: the engine gives every Actor woven clothes, matte warm skin, strand hair and softened colours by itself (videos made before this keep the
+  plain plastic look). Never rebuild clothes, hair or faces. Worn items: `acc` first; one you model yourself (scarf, apron, bag) goes in the
+  Actor's `body` / `hip` prop and becomes cloth by itself. On the head (`head` prop) wrap cloth in `<group userData={{ nguoiMac: "vai" }}>`.
 - Materials: meshStandardMaterial / meshPhysicalMaterial / meshBasicMaterial with colour, roughness, metalness,
   emissive and a colour `map`. Custom ShaderMaterial, onBeforeCompile, sprites and points are not drawn.
 - Opacity is dithered (fine for small fades); do not build glass boxes or smoke out of transparent shells.

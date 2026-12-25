@@ -266,7 +266,8 @@ def read_story(d: Path) -> dict:
         return {}
     if not isinstance(x, dict):
         return {}
-    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine", "renderer") if isinstance(x.get(k), str)}
+    out = {k: x[k] for k in ("form", "ending", "voice", "setting", "series", "length", "engine", "renderer", "film_nguoi")
+           if isinstance(x.get(k), str)}
     if isinstance(x.get("episode"), int) and not isinstance(x.get("episode"), bool):
         out["episode"] = x["episode"]
     if isinstance(x.get("dialogue"), bool) and x["dialogue"]:
@@ -1141,6 +1142,9 @@ FILM_BLOCK = (
     "`<FilmArea>` as a soft key light. They render softly lit but simpler: keep them to the shots that need them.\n"
     "- Cast: plain `<Actor>` in three/cast.tsx (no CineActor, no gpu.tsx blocks). Only when the story calls for a character listed under "
     "\"Custom characters\" in agents/API3D.md, wrap `<NhanVat id=\"…\" …>` in cast.tsx instead and pass `t`.\n"
+    "- Looks: the engine itself turns every Actor into woven clothes, matte warm skin and strand hair, and softens the colours. Write normal "
+    "clear `look` colours with a good difference between the characters; do not pre-mute them and do not model clothes, hair or faces in cast.tsx. "
+    "Extra worn items: `acc` first; one you build yourself (scarf, apron) goes in the Actor's `body` / `hip` prop and becomes cloth by itself.\n"
     "- Staging: put people with `filmSpot(set, spot)` or on the free floor area listed for the set, never inside a listed "
     "solid. Keep the camera inside the camera bounds listed for the set, for its whole move: outside there is only the "
     "back of a wall.\n"
@@ -2330,6 +2334,9 @@ CINE_ENGINE = "three_cine"  # lựa chọn "three.js Điện ảnh" ở form (st
 FILM_ENGINE = "three_film"  # lựa chọn "three.js Phim" (engine three + renderer film)
 THREE_RENDERER = {CINE_ENGINE: "cine", FILM_ENGINE: "film"}  # lựa chọn khác: webgpu
 START_ENGINES = (*ENGINES, CINE_ENGINE, FILM_ENGINE)
+# người trong video Phim làm mới: dáng Roblox nhưng vải, da, tóc thật (remotion/src/three/lib/nguoi.tsx). Ghi vào story.json
+# lúc tạo, nên video Phim làm trước đó (không có khoá này) render lại vẫn ra nhân vật cũ.
+FILM_NGUOI = "chat_lieu"
 
 
 def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: bool = False, note: str = "",
@@ -2379,7 +2386,8 @@ def start(project: str, mode: str, text: str, mood: str, seconds: int, auto: boo
         if eng != "blender":
             # ghi trước: make_wide / series / brief đọc engine từ story.json; project three.js mới render bằng WebGPU
             # three_cine = "three.js Điện ảnh": engine three, renderer cine (WebGPU + hậu kỳ điện ảnh + lib/cine)
-            _write_story(project, engine="three", renderer=THREE_RENDERER.get(eng, "webgpu"))
+            _write_story(project, engine="three", renderer=THREE_RENDERER.get(eng, "webgpu"),
+                         film_nguoi=FILM_NGUOI if eng == FILM_ENGINE else "")
         if series_name:
             _write_story(project, series=series_name, episode=episode)
         if length == "long":

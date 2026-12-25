@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { B, Box, R, type V3, plastic } from "./kit";
 import { type Act, perform } from "./motion";
+import { nguoiMoi } from "./nguoi";
 import { type CharProps, type Look, type Pose, RobloxChar } from "./Roblox";
 import { CapeMesh, capePose } from "./wear";
 
@@ -63,9 +64,9 @@ export const Cape = ({ color = "#15151c", dots, sway = 0 }: { color?: string; do
 export const LongHair = ({ color = "#e6e8f0", len = 5.0, trail = true, flow = 0 }: { color?: string; len?: number; trail?: boolean; flow?: number }) => {
   const m = plastic(color, 0.55);
   return (
-    <group position={[0, 0.5, -0.66]} rotation={[-flow, 0, 0]}>
+    <group position={[0, 0.5, -0.66]} rotation={[-flow, 0, 0]} userData={{ nguoiMac: "toc" }}>
       <Box size={[0.9, len, 0.12]} pos={[0, -len / 2, 0]} mat={m} r={0.04} />
-      {[-0.25, 0, 0.25].map((x) => (
+      {!nguoiMoi() && [-0.25, 0, 0.25].map((x) => (
         <Box key={x} size={[0.05, len - 0.3, 0.13]} pos={[x, -len / 2, -0.01]} color="#c8cad6" r={0} shadow={false} />
       ))}
       {trail && <Box size={[0.9, 0.12, 1.4]} pos={[0, -len + 0.06, -0.65]} mat={m} r={0.04} />}
@@ -74,7 +75,7 @@ export const LongHair = ({ color = "#e6e8f0", len = 5.0, trail = true, flow = 0 
 };
 
 export const Bow = ({ color = "#ff3d8b", wobble = 0 }: { color?: string; wobble?: number }) => (
-  <group position={[0, 0.88, 0]} rotation={[0, wobble, 0]}>
+  <group position={[0, 0.88, 0]} rotation={[0, wobble, 0]} userData={{ nguoiMac: "vai" }}>
     <Box size={[0.62, 0.42, 0.16]} pos={[-0.36, 0.06, 0]} rot={[0, 0, R(20)]} color={color} r={0.08} />
     <Box size={[0.62, 0.42, 0.16]} pos={[0.36, 0.06, 0]} rot={[0, 0, R(-20)]} color={color} r={0.08} />
     <Box size={[0.24, 0.24, 0.2]} pos={[0, 0.02, 0]} color="#e02a76" r={0.06} />
@@ -82,12 +83,12 @@ export const Bow = ({ color = "#ff3d8b", wobble = 0 }: { color?: string; wobble?
 );
 
 export const Braid = ({ color = "#7a4a2a", n = 8, tie = "#ff3d8b" }: { color?: string; n?: number; tie?: string }) => (
-  <>
+  <group userData={{ nguoiMac: "toc" }}>
     {Array.from({ length: n }, (_, i) => (
       <Box key={i} size={[0.26, 0.3, 0.26]} pos={[0, -0.2 - i * 0.28, -0.72 - i * 0.02]} color={color} r={0.08} />
     ))}
     <Box size={[0.3, 0.14, 0.3]} pos={[0, -0.2 - n * 0.28 + 0.06, -0.72 - n * 0.02]} color={tie} r={0.05} />
-  </>
+  </group>
 );
 
 export const Ruler = ({ len = 2.4 }: { len?: number }) => (
@@ -127,7 +128,7 @@ export const Glasses = ({ color = "#1d1d22" }: { color?: string }) => (
 );
 
 const Hat = ({ color, brim = true }: { color: string; brim?: boolean }) => (
-  <group position={[0, 0.72, 0]}>
+  <group position={[0, nguoiMoi() ? 0.92 : 0.72, 0]} scale={nguoiMoi() ? 1.12 : 1} userData={{ nguoiMac: "vai" }}>
     <mesh castShadow>
       <cylinderGeometry args={[0.6, 0.66, 0.5, 20]} />
       <meshStandardMaterial color={color} roughness={0.6} />

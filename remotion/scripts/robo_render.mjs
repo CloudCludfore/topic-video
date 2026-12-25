@@ -86,6 +86,9 @@ const cineLook = look === "cine" && cineLookRaw === "bright" ? "bright" : undefi
 // renderer "film": số lượt vẽ mỗi khung (ROBO_FILM_SPP ghi đè). Bước kiểm (qc) không cần ảnh đẹp → ít lượt nhất.
 const film = story.renderer === "film";
 const FILM = path.join(REMOTION, "film");
+// chỉ renderer "film": story.json "film_nguoi" = "chat_lieu" → người vẫn dáng Roblox nhưng vải, da, tóc thật (lib/nguoi.tsx); ROBO_FILM_NGUOI ghi đè ("0" = kiểu cũ)
+const nguoiRaw = process.env.ROBO_FILM_NGUOI ?? story.film_nguoi, nguoi = nguoiRaw && nguoiRaw !== "0" ? String(nguoiRaw) : "";
+if (nguoi && nguoi !== "chat_lieu") fail(`film_nguoi phải là "chat_lieu", không phải ${JSON.stringify(nguoi)}`);
 const filmSpp = Math.max(1, Number(process.env.ROBO_FILM_SPP) || { test: 64, anim: 128, qc: 1 }[mode]);
 const CHROME = process.env.ROBO_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 if ((gpu || film) && !fs.existsSync(CHROME)) fail(`renderer ${story.renderer} cần Chrome cài trên máy: không thấy ${CHROME} (đặt ROBO_CHROME)`);
@@ -281,7 +284,7 @@ if (film) {
   });
   await new Promise((ok, no) => srv.once("error", no).listen(0, "127.0.0.1", ok));
   srv.unref();
-  filmProps = { url: `http://127.0.0.1:${srv.address().port}`, sets, spp: filmSpp, sub: mode === "qc" ? 1 : 8, debug: Number(process.env.ROBO_FILM_DEBUG) || 0, nhanVat };
+  filmProps = { url: `http://127.0.0.1:${srv.address().port}`, sets, spp: filmSpp, sub: mode === "qc" ? 1 : 8, debug: Number(process.env.ROBO_FILM_DEBUG) || 0, nhanVat, nguoi: nguoi || undefined };
 }
 
 // ---------- render ----------
